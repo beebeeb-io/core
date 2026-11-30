@@ -781,7 +781,7 @@ impl PakeKeys {
             confirm_new_device: expand(PAKE_CONFIRM_NEW_DEVICE_INFO)?,
             confirm_approver: expand(PAKE_CONFIRM_APPROVER_INFO)?,
             seal: expand(PAKE_KEY_INFO)?,
-            short_code: short_code_from(&expand(PAKE_SHORT_CODE_INFO)?),
+            short_code: short_code_from(&*expand(PAKE_SHORT_CODE_INFO)?),
         })
     }
 
