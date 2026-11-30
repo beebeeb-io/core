@@ -178,8 +178,11 @@ fn short_code_matches_on_both_sides_and_is_keyed() {
     assert_eq!(code.as_bytes()[3], b' ');
     assert!(code.bytes().enumerate().all(|(i, b)| i == 3 || b.is_ascii_digit()));
     // A fresh exchange (new SPAKE2 secrets) gives an independent code.
-    let (other, _) = exchange(None, None, NAME);
-    let _ = other.unwrap().short_code();
+    // (Six digits can collide by chance, so take several.)
+    let others: Vec<String> = (0..4)
+        .map(|_| exchange(None, None, NAME).0.unwrap().short_code().to_string())
+        .collect();
+    assert!(others.iter().any(|o| *o != code), "codes must vary per exchange");
 }
 
 #[test]

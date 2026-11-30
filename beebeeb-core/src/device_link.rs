@@ -390,6 +390,7 @@ impl NewDeviceLink {
                 session_id: self.session_id,
                 seal_key: keys.seal,
                 approver_tag,
+                #[cfg(test)]
                 short_code: keys.short_code,
             },
             outbound,
@@ -750,7 +751,7 @@ struct PakeKeys {
 
 /// Six-digit code (`123 456`) both screens show, keyed by the confirmed PAKE key.
 fn short_code_from(key: &[u8; 32]) -> String {
-    let n = u32::from_be_bytes([key[0], key[1], key[2], key[3]]) % 1_000_000;
+    let n = (u64::from_be_bytes([key[0], key[1], key[2], key[3], key[4], key[5], key[6], key[7]]) % 1_000_000) as u32;
     format!("{:03} {:03}", n / 1000, n % 1000)
 }
 
@@ -911,8 +912,9 @@ impl std::fmt::Debug for ConfirmedTypedApproval {
 }
 
 impl ConfirmedTypedApproval {
-    /// Six-digit comparison code (`123 456`), derived from the confirmed PAKE key; equals
-    /// [`TypedCodeReceiver::short_code`] only when both sides ran the same exchange.
+    /// Six-digit comparison code (`123 456`), derived from the confirmed PAKE key. It shows
+    /// that both screens ran the same exchange; it is not a defence against a leaked or guessed
+    /// typed code, since whoever knows the code can run the exchange and show the same digits.
     pub fn short_code(&self) -> &str {
         &self.short_code
     }
@@ -938,6 +940,8 @@ pub struct TypedCodeReceiver {
     session_id: [u8; 16],
     seal_key: Zeroizing<[u8; 32]>,
     approver_tag: [u8; TAG_LEN],
+    /// Test-only: readable before the approver's tag is verified, so never exposed.
+    #[cfg(test)]
     short_code: String,
 }
 
@@ -951,9 +955,9 @@ impl std::fmt::Debug for TypedCodeReceiver {
 }
 
 impl TypedCodeReceiver {
-    /// Six-digit comparison code (`123 456`), derived from the confirmed PAKE key; equals
-    /// [`ConfirmedTypedApproval::short_code`] only when both sides ran the same exchange.
-    pub fn short_code(&self) -> &str {
+    /// Test-only: the code before the approver's tag is verified, so not part of the API.
+    #[cfg(test)]
+    pub(crate) fn short_code(&self) -> &str {
         &self.short_code
     }
 
