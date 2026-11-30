@@ -58,9 +58,9 @@ use thiserror::Error;
 use zeroize::Zeroizing;
 
 use super::breach::{BreachCheck, BreachVerdict};
-use super::password::{PasswordEvaluation, PasswordPolicy, evaluate_password};
-use crate::CoreError;
+use super::password::{evaluate_password, PasswordEvaluation, PasswordPolicy};
 use crate::kdf::MasterKey;
+use crate::CoreError;
 use crate::{opaque, opaque_protocol, recovery};
 
 /// Floor for the number of words the user must type back, regardless of what
@@ -431,6 +431,19 @@ impl SignupCeremony {
             return Err(CeremonyError::PhraseUnavailable);
         }
         self.phrase_acknowledged = true;
+        Ok(())
+    }
+
+    /// The "I saved it" tick, in place of typing words back: acknowledges the phrase and counts
+    /// the confirm step as done (no words are checked). The phrase string is wiped; the master
+    /// key is kept for registration. `confirm_phrase` stays for older clients.
+    pub fn acknowledge_phrase_saved(&mut self) -> Result<(), CeremonyError> {
+        if self.phrase.is_none() && !self.phrase_confirmed {
+            return Err(CeremonyError::PhraseUnavailable);
+        }
+        self.phrase_acknowledged = true;
+        self.phrase_confirmed = true;
+        self.phrase = None; // Zeroizing wipes on drop
         Ok(())
     }
 
@@ -960,6 +973,24 @@ mod tests {
         // The key the ceremony holds is exactly the one the phrase recovers.
         let recovered = recovery::recover_from_phrase(&first).unwrap();
         assert_eq!(c.master_key.as_ref().unwrap().as_bytes(), recovered.as_bytes());
+    }
+
+    #[test]
+    fn acknowledge_phrase_saved_replaces_the_confirm_step() {
+        let mut c = SignupCeremony::new(cfg(false));
+        assert!(matches!(
+            c.acknowledge_phrase_saved(),
+            Err(CeremonyError::PhraseUnavailable)
+        ));
+        c.set_password(GOOD_PW, GOOD_PW, None).unwrap();
+        with_fixed_phrase(&mut c);
+        let shown = c.phrase().unwrap();
+        c.acknowledge_phrase_saved().unwrap();
+        assert_eq!(c.step(), CeremonyStep::CreateAccount);
+        assert!(matches!(c.phrase(), Err(CeremonyError::PhraseUnavailable)));
+        assert!(c.start_registration().is_ok());
+        let key = recovery::recover_from_phrase(&shown).unwrap();
+        assert_eq!(c.master_key.as_ref().unwrap().as_bytes(), key.as_bytes());
     }
 
     #[test]

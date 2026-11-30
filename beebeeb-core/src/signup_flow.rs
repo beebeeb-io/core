@@ -26,12 +26,12 @@ use serde_json::json;
 use zeroize::Zeroizing;
 
 use crate::auth_flow::sign_in::{can_submit, canonical_email};
-use crate::auth_flow::{HttpRequest, HttpResponse, RequestAuth, b64, b64_decode};
+use crate::auth_flow::{b64, b64_decode, HttpRequest, HttpResponse, RequestAuth};
 use crate::error::CoreError;
 use crate::kdf::MasterKey;
 use crate::onboarding::{
-    BreachCheck, BreachPolicy, BreachResponse, BreachVerdict, CeremonyConfig, CeremonyError, PasswordEvaluation,
-    PasswordPolicy, SignupCeremony, evaluate_password,
+    evaluate_password, BreachCheck, BreachPolicy, BreachResponse, BreachVerdict, CeremonyConfig, CeremonyError,
+    PasswordEvaluation, PasswordPolicy, SignupCeremony,
 };
 
 pub const ONBOARDING_PATH: &str = "/api/v1/onboarding";
@@ -507,6 +507,11 @@ impl SignupFlow {
 
     pub fn acknowledge_phrase(&mut self) -> Result<(), SignupError> {
         Ok(self.ceremony.acknowledge_phrase()?)
+    }
+
+    /// The "I saved it" tick in place of confirming words.
+    pub fn acknowledge_phrase_saved(&mut self) -> Result<(), SignupError> {
+        Ok(self.ceremony.acknowledge_phrase_saved()?)
     }
 
     /// 1-based positions to ask for (DW-A40), stable for the life of the phrase.
