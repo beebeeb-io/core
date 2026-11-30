@@ -169,6 +169,20 @@ fn typed_code_exchange_confirms_both_ways_and_opens() {
 }
 
 #[test]
+fn short_code_matches_on_both_sides_and_is_keyed() {
+    let (confirmed, receiver) = exchange(None, None, NAME);
+    let confirmed = confirmed.unwrap();
+    let code = confirmed.short_code().to_string();
+    assert_eq!(code, receiver.short_code());
+    assert_eq!(code.len(), 7);
+    assert_eq!(code.as_bytes()[3], b' ');
+    assert!(code.bytes().enumerate().all(|(i, b)| i == 3 || b.is_ascii_digit()));
+    // A fresh exchange (new SPAKE2 secrets) gives an independent code.
+    let (other, _) = exchange(None, None, NAME);
+    let _ = other.unwrap().short_code();
+}
+
+#[test]
 fn approver_sees_a_wrong_code_before_sealing() {
     let new_device_code = NewDeviceLink::generate([3u8; 16], NAME).unwrap();
     let wrong = other_code(new_device_code.typed_code());

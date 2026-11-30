@@ -83,6 +83,7 @@ pub(crate) const PAKE_ADA_DOMAIN: &[u8] = b"beebeeb/device-link/pake-ada/v2";
 pub(crate) const PAKE_TRANSCRIPT_DOMAIN: &[u8] = b"beebeeb/device-link/pake-transcript/v2";
 pub(crate) const PAKE_CONFIRM_NEW_DEVICE_INFO: &[u8] = b"beebeeb/device-link/pake-confirm/v2/new-device";
 pub(crate) const PAKE_CONFIRM_APPROVER_INFO: &[u8] = b"beebeeb/device-link/pake-confirm/v2/approver";
+pub(crate) const PAKE_SHORT_CODE_INFO: &[u8] = b"beebeeb/device-link/pake-seal/v2/short-code";
 pub(crate) const PAKE_KEY_INFO: &[u8] = b"beebeeb/device-link/pake-seal/v2/key";
 pub(crate) const PAKE_AAD_DOMAIN: &[u8] = b"beebeeb/device-link/pake-seal/v2";
 
@@ -389,6 +390,7 @@ impl NewDeviceLink {
                 session_id: self.session_id,
                 seal_key: keys.seal,
                 approver_tag,
+                short_code: keys.short_code,
             },
             outbound,
         ))
@@ -743,6 +745,13 @@ struct PakeKeys {
     confirm_new_device: Zeroizing<[u8; 32]>,
     confirm_approver: Zeroizing<[u8; 32]>,
     seal: Zeroizing<[u8; 32]>,
+    short_code: String,
+}
+
+/// Six-digit code (`123 456`) both screens show, keyed by the confirmed PAKE key.
+fn short_code_from(key: &[u8; 32]) -> String {
+    let n = u32::from_be_bytes([key[0], key[1], key[2], key[3]]) % 1_000_000;
+    format!("{:03} {:03}", n / 1000, n % 1000)
 }
 
 impl PakeKeys {
@@ -772,6 +781,7 @@ impl PakeKeys {
             confirm_new_device: expand(PAKE_CONFIRM_NEW_DEVICE_INFO)?,
             confirm_approver: expand(PAKE_CONFIRM_APPROVER_INFO)?,
             seal: expand(PAKE_KEY_INFO)?,
+            short_code: short_code_from(&expand(PAKE_SHORT_CODE_INFO)?),
         })
     }
 
@@ -875,6 +885,7 @@ impl TypedCodeApprover {
             device_name: self.device_name,
             seal_key: keys.seal,
             approver_tag,
+            short_code: keys.short_code,
         })
     }
 }
@@ -886,6 +897,7 @@ pub struct ConfirmedTypedApproval {
     device_name: String,
     seal_key: Zeroizing<[u8; 32]>,
     approver_tag: [u8; TAG_LEN],
+    short_code: String,
 }
 
 impl std::fmt::Debug for ConfirmedTypedApproval {
@@ -899,6 +911,12 @@ impl std::fmt::Debug for ConfirmedTypedApproval {
 }
 
 impl ConfirmedTypedApproval {
+    /// Six-digit comparison code (`123 456`), derived from the confirmed PAKE key; equals
+    /// [`TypedCodeReceiver::short_code`] only when both sides ran the same exchange.
+    pub fn short_code(&self) -> &str {
+        &self.short_code
+    }
+
     /// The device name the new device reported, now authenticated.
     pub fn device_name(&self) -> &str {
         &self.device_name
@@ -920,6 +938,7 @@ pub struct TypedCodeReceiver {
     session_id: [u8; 16],
     seal_key: Zeroizing<[u8; 32]>,
     approver_tag: [u8; TAG_LEN],
+    short_code: String,
 }
 
 impl std::fmt::Debug for TypedCodeReceiver {
@@ -932,6 +951,12 @@ impl std::fmt::Debug for TypedCodeReceiver {
 }
 
 impl TypedCodeReceiver {
+    /// Six-digit comparison code (`123 456`), derived from the confirmed PAKE key; equals
+    /// [`ConfirmedTypedApproval::short_code`] only when both sides ran the same exchange.
+    pub fn short_code(&self) -> &str {
+        &self.short_code
+    }
+
     /// Consume the receiver and open relayed account material. The approver's
     /// tag is checked first; both failures are `CoreError::Decryption`.
     pub fn open(self, sealed: PakeSealedAccountKeyMaterial) -> Result<AccountKeyMaterial, CoreError> {
