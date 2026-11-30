@@ -390,7 +390,6 @@ impl NewDeviceLink {
                 session_id: self.session_id,
                 seal_key: keys.seal,
                 approver_tag,
-                #[cfg(test)]
                 short_code: keys.short_code,
             },
             outbound,
@@ -940,8 +939,6 @@ pub struct TypedCodeReceiver {
     session_id: [u8; 16],
     seal_key: Zeroizing<[u8; 32]>,
     approver_tag: [u8; TAG_LEN],
-    /// Test-only: readable before the approver's tag is verified, so never exposed.
-    #[cfg(test)]
     short_code: String,
 }
 
@@ -955,9 +952,10 @@ impl std::fmt::Debug for TypedCodeReceiver {
 }
 
 impl TypedCodeReceiver {
-    /// Test-only: the code before the approver's tag is verified, so not part of the API.
-    #[cfg(test)]
-    pub(crate) fn short_code(&self) -> &str {
+    /// Six-digit comparison code (`123 456`) for the user to compare with the approver's screen.
+    /// Readable BEFORE the approver's tag is verified (that happens in [`open`](Self::open)), so it
+    /// is only a display value for human comparison, never proof of the approver.
+    pub fn short_code(&self) -> &str {
         &self.short_code
     }
 
