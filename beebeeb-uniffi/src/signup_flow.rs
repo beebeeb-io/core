@@ -155,6 +155,12 @@ impl SignupFlowHandle {
         self.with(SignupFlow::acknowledge_phrase)
     }
 
+    /// The "I saved it" tick in place of confirming words. Refused until the phrase was read;
+    /// the phrase is unavailable afterwards.
+    pub fn acknowledge_phrase_saved(&self) -> Result<(), SignupFlowFfiError> {
+        self.with(SignupFlow::acknowledge_phrase_saved)
+    }
+
     /// 1-based word positions to ask for.
     pub fn challenge_positions(&self) -> Result<Vec<u32>, SignupFlowFfiError> {
         self.with(|f| f.challenge_positions())
@@ -330,6 +336,18 @@ mod tests {
         assert!(!code.is_empty());
         assert_eq!(flow.phrase_words().unwrap().len(), 12);
         assert_eq!(signup_policy_request().path, "/api/v1/onboarding");
+    }
+
+    #[test]
+    fn acknowledge_phrase_saved_needs_the_phrase_read_and_wipes_it() {
+        let flow = SignupFlowHandle::new(ok(r#"{"policy":{"password":{"min_length":12}}}"#)).unwrap();
+        flow.send_code("anna@example.eu".into()).unwrap();
+        flow.on_code_sent(ok("{}")).unwrap();
+        assert!(flow.set_password("short".into(), "short".into()).is_err());
+        assert!(flow.acknowledge_phrase_saved().is_err());
+        assert_eq!(flow.phrase_words().unwrap().len(), 12);
+        flow.acknowledge_phrase_saved().unwrap();
+        assert!(flow.phrase_words().is_err());
     }
 
     #[test]

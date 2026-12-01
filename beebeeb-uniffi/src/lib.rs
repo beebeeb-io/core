@@ -4942,6 +4942,12 @@ impl SignupCeremonyHandle {
         Ok(self.with(|c| c.acknowledge_phrase())?)
     }
 
+    /// The "I saved it" tick in place of confirming words. Throws until the phrase was read;
+    /// the phrase is unavailable afterwards.
+    pub fn acknowledge_phrase_saved(&self) -> Result<(), OnboardingError> {
+        Ok(self.with(|c| c.acknowledge_phrase_saved())?)
+    }
+
     /// 1-based word positions to ask for, ascending, stable for this phrase.
     pub fn challenge_positions(&self) -> Result<Vec<u32>, OnboardingError> {
         Ok(self.with(|c| c.challenge_positions())?)
@@ -6120,6 +6126,19 @@ mod onboarding_binding_tests {
         assert!(poisoned.is_err());
         assert_eq!(c.step(), CeremonyStepDto::SetPassword);
         c.email_changed();
+    }
+
+    /// The "I saved it" tick is refused until the phrase was read, then wipes the phrase.
+    #[test]
+    fn acknowledge_phrase_saved_needs_the_phrase_read_and_wipes_it() {
+        let c = SignupCeremonyHandle::new(12, false, 3, false, true);
+        c.set_password(GOOD_PW.into(), GOOD_PW.into(), None).unwrap();
+        c.begin_phrase().unwrap();
+        assert!(c.acknowledge_phrase_saved().is_err());
+        c.phrase().unwrap();
+        c.acknowledge_phrase_saved().unwrap();
+        assert!(c.phrase().is_err());
+        assert_eq!(c.step(), CeremonyStepDto::CreateAccount);
     }
 
     /// Whole ceremony through the binding against a real server-side OPAQUE,
