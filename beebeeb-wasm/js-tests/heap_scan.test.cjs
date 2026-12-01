@@ -459,6 +459,15 @@ const CALLS = {
     });
     c.free();
   },
+  'WasmSignupCeremony.acknowledgePhraseSaved': (s) => {
+    const c = new wasm.WasmSignupCeremony(12, false, 4, false, true);
+    c.setPasswordUnchecked(PASSWORD, PASSWORD);
+    c.beginPhrase();
+    c.phrase();
+    s.secret('phrase (in)', phraseBytes);
+    attempt(() => c.acknowledgePhraseSaved());
+    c.free();
+  },
   'WasmSignupCeremony.startRegistration': (s) => {
     const c = new wasm.WasmSignupCeremony(12, false, 4, false, true);
     c.setPasswordUnchecked(PASSWORD, PASSWORD);

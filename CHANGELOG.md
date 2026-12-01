@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sign-up creates the master key first, then the password: `SignupCeremony::set_password` is refused with `StepNotDone` until the 12 words are confirmed or adopted; new `PRE_ACCOUNT_CEREMONY_ORDER` (wasm `ceremonyStepOrder`, uniffi `ceremony_step_order`); `CeremonyStep` order is now verify email, save, confirm, password, create. Texts, the master key kit (title "Your Beebeeb master key") and docs say "master key" for the 12 words; identifiers, error codes and wire strings are unchanged.
 
 ### Added
+- `SignupCeremony::acknowledge_phrase_saved` and `WasmSignupCeremony.acknowledgePhraseSaved()`: the one-tap "I saved it" step, refused until `phrase()` was read (backport of core main).
 - `beebeeb-transfer`, the L2 driver crate for direct S3 downloads (task 2173, plan K2):
   `download()` drives core's `DownloadPlanner` over any `DirectIo` transport (API calls,
   bounded storage GETs, the pinned per-chunk route, injected sleep and clocks), decrypts
