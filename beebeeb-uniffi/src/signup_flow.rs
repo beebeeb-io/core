@@ -328,7 +328,12 @@ mod tests {
         let words = flow.phrase_words().unwrap();
         assert_eq!(words.len(), 12);
         flow.acknowledge_phrase().unwrap();
-        let answers = flow.challenge_positions().unwrap().iter().map(|p| words[*p as usize - 1].clone()).collect();
+        let answers = flow
+            .challenge_positions()
+            .unwrap()
+            .iter()
+            .map(|p| words[*p as usize - 1].clone())
+            .collect();
         flow.confirm_phrase(answers).unwrap();
         let Err(SignupFlowFfiError::Flow { code, .. }) = flow.set_password("short".into(), "short".into()) else {
             panic!("a short password must be refused")
