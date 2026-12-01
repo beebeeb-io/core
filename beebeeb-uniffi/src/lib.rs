@@ -6185,11 +6185,12 @@ mod onboarding_binding_tests {
     #[test]
     fn acknowledge_phrase_saved_needs_the_phrase_read_and_wipes_it() {
         let c = SignupCeremonyHandle::new(12, false, 3, false, true);
-        c.set_password(GOOD_PW.into(), GOOD_PW.into(), None).unwrap();
         c.begin_phrase().unwrap();
         assert!(c.acknowledge_phrase_saved().is_err());
         c.phrase().unwrap();
         c.acknowledge_phrase_saved().unwrap();
+        // The master key comes first: the password step opens once the words are saved.
+        c.set_password(GOOD_PW.into(), GOOD_PW.into(), None).unwrap();
         assert!(c.phrase().is_err());
         assert_eq!(c.step(), CeremonyStepDto::CreateAccount);
     }
