@@ -155,12 +155,13 @@ const AUDITED = [
   { name: 'opaque_login_finish', line: 224 },
   { name: 'evaluate_password', line: 1179 },
   { name: 'WasmBreachCheck.new', line: 1243 },
-  { name: 'WasmSignupCeremony.setPassword', line: 1426 },
-  { name: 'WasmSignupCeremony.setPasswordUnchecked', line: 1440 },
-  { name: 'WasmSignupCeremony.beginPhrase', line: 1460 },
-  { name: 'WasmSignupCeremony.confirmPhrase', line: 1490 },
-  { name: 'WasmSignupCeremony.startRegistration', line: 1504 },
-  { name: 'WasmSignupCeremony.finishRegistration', line: 1514 },
+  { name: 'WasmSignupCeremony.setPassword', line: 1558 },
+  { name: 'WasmSignupCeremony.setPasswordUnchecked', line: 1572 },
+  { name: 'WasmSignupCeremony.beginPhrase', line: 1580 },
+  { name: 'WasmSignupCeremony.acknowledgePhraseSaved', line: 1611 },
+  { name: 'WasmSignupCeremony.confirmPhrase', line: 1624 },
+  { name: 'WasmSignupCeremony.startRegistration', line: 1638 },
+  { name: 'WasmSignupCeremony.finishRegistration', line: 1648 },
   { name: 'generate_recovery_pdf', line: 1639 },
   { name: 'deriveFolderLinkPassphraseStretch', line: 4347 },
   // Generic AEAD and the name/thumbnail/note surfaces.
@@ -437,19 +438,21 @@ const CALLS = {
   'WasmSignupCeremony.setPasswordUnchecked': (s) => {
     const c = new wasm.WasmSignupCeremony(12, false, 4, false, true);
     s.secret('password (in)', PASSWORD);
+    c.beginPhrase();
+    c.phrase();
+    c.acknowledgePhraseSaved();
+    s.secret('password (in)', PASSWORD);
     attempt(() => c.setPasswordUnchecked(PASSWORD, PASSWORD));
     c.free();
   },
   'WasmSignupCeremony.beginPhrase': (s) => {
     const c = new wasm.WasmSignupCeremony(12, false, 4, false, true);
-    c.setPasswordUnchecked(PASSWORD, PASSWORD);
     s.secret('password (in)', PASSWORD);
     attempt(() => c.beginPhrase());
     c.free();
   },
   'WasmSignupCeremony.confirmPhrase': (s) => {
     const c = new wasm.WasmSignupCeremony(12, false, 4, false, true);
-    c.setPasswordUnchecked(PASSWORD, PASSWORD);
     c.beginPhrase();
     s.secret('phrase (in)', phraseBytes);
     attempt(() => {
@@ -461,7 +464,6 @@ const CALLS = {
   },
   'WasmSignupCeremony.acknowledgePhraseSaved': (s) => {
     const c = new wasm.WasmSignupCeremony(12, false, 4, false, true);
-    c.setPasswordUnchecked(PASSWORD, PASSWORD);
     c.beginPhrase();
     // The ceremony draws a random phrase: scan for what phrase() returns, not the fixture.
     const shown = attempt(() => c.phrase());
@@ -471,16 +473,20 @@ const CALLS = {
   },
   'WasmSignupCeremony.startRegistration': (s) => {
     const c = new wasm.WasmSignupCeremony(12, false, 4, false, true);
-    c.setPasswordUnchecked(PASSWORD, PASSWORD);
     c.beginPhrase();
+    c.phrase(); // master key first: read, acknowledge, then the password
+    c.acknowledgePhraseSaved();
+    c.setPasswordUnchecked(PASSWORD, PASSWORD);
     s.secret('password (in)', PASSWORD);
     attempt(() => c.startRegistration());
     attempt(() => c.free());
   },
   'WasmSignupCeremony.finishRegistration': (s) => {
     const c = new wasm.WasmSignupCeremony(12, false, 4, false, true);
-    c.setPasswordUnchecked(PASSWORD, PASSWORD);
     c.beginPhrase();
+    c.phrase(); // master key first: read, acknowledge, then the password
+    c.acknowledgePhraseSaved();
+    c.setPasswordUnchecked(PASSWORD, PASSWORD);
     s.secret('password (in)', PASSWORD);
     attempt(() => c.startRegistration());
     attempt(() => c.finishRegistration(new Uint8Array(96)));
@@ -913,6 +919,9 @@ test('heap scan: no raw secret bytes in the WASM heap after an export returns', 
   // and the scanner MUST find its tail. Used nowhere else in this file.
   const controlPassword = 'control-password-2254-ß';
   const ceremony = new wasm.WasmSignupCeremony(8, false, 12, false, true);
+  ceremony.beginPhrase();
+  ceremony.phrase();
+  ceremony.acknowledgePhraseSaved();
   ceremony.setPasswordUnchecked(controlPassword, controlPassword);
   const liveScan = scan([{ label: 'control password (live)', bytes: Buffer.from(controlPassword, 'utf8') }]);
   ceremony.free();
