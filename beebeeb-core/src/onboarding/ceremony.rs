@@ -1061,7 +1061,6 @@ mod tests {
             c.acknowledge_phrase_saved(),
             Err(CeremonyError::PhraseUnavailable)
         ));
-        c.set_password(GOOD_PW, GOOD_PW, None).unwrap();
         with_fixed_phrase(&mut c);
         assert!(matches!(
             c.acknowledge_phrase_saved(),
@@ -1069,6 +1068,8 @@ mod tests {
         ));
         let _ = c.phrase().unwrap();
         c.acknowledge_phrase_saved().unwrap();
+        // The master key comes first: the password step opens once the words are saved.
+        c.set_password(GOOD_PW, GOOD_PW, None).unwrap();
         assert_eq!(c.step(), CeremonyStep::CreateAccount);
         assert!(matches!(c.phrase(), Err(CeremonyError::PhraseUnavailable)));
         assert!(c.start_registration().is_ok());
