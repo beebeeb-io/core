@@ -144,7 +144,7 @@ const H = (hex) => Buffer.from(hex, 'hex');
 // attribute line in beebeeb-wasm/src/lib.rs at this commit. Its length is N.
 // ---------------------------------------------------------------------------
 const AUDITED = [
-  // Passwords, passphrases, recovery phrase, OPAQUE state/session/export keys.
+  // Passwords, passphrases, the 12 words of the master key, the derived key, OPAQUE state/session/export keys.
   { name: 'derive_master_key', line: 16 },
   { name: 'generate_share_token', line: 30 },
   { name: 'generate_recovery_phrase', line: 140 },
@@ -157,12 +157,12 @@ const AUDITED = [
   { name: 'WasmBreachCheck.new', line: 1243 },
   { name: 'WasmSignupCeremony.setPassword', line: 1426 },
   { name: 'WasmSignupCeremony.setPasswordUnchecked', line: 1440 },
-  { name: 'WasmSignupCeremony.beginPhrase', line: 1448 },
-  { name: 'WasmSignupCeremony.confirmPhrase', line: 1478 },
-  { name: 'WasmSignupCeremony.startRegistration', line: 1492 },
-  { name: 'WasmSignupCeremony.finishRegistration', line: 1502 },
-  { name: 'generate_recovery_pdf', line: 1627 },
-  { name: 'deriveFolderLinkPassphraseStretch', line: 4320 },
+  { name: 'WasmSignupCeremony.beginPhrase', line: 1460 },
+  { name: 'WasmSignupCeremony.confirmPhrase', line: 1490 },
+  { name: 'WasmSignupCeremony.startRegistration', line: 1504 },
+  { name: 'WasmSignupCeremony.finishRegistration', line: 1514 },
+  { name: 'generate_recovery_pdf', line: 1639 },
+  { name: 'deriveFolderLinkPassphraseStretch', line: 4347 },
   // Generic AEAD and the name/thumbnail/note surfaces.
   { name: 'encrypt_chunk', line: 54 },
   { name: 'decrypt_chunk', line: 67 },
@@ -210,34 +210,34 @@ const AUDITED = [
   { name: 'unwrap_request_private', line: 508 },
   { name: 'seal_to_request', line: 527 },
   { name: 'open_request_upload', line: 553 },
-  { name: 'wrapFolderChild', line: 4079 },
-  { name: 'unwrapFolderChild', line: 4103 },
-  { name: 'wrapOwnerFileKey', line: 4164 },
-  { name: 'unwrapOwnerFileKey', line: 4173 },
-  { name: 'openLegacyInviteOwnerCopy', line: 4193 },
-  { name: 'wrapInviteOwnerCopy', line: 4226 },
-  { name: 'unwrapInviteOwnerCopy', line: 4236 },
-  { name: 'wrapFolderCustody', line: 4250 },
-  { name: 'unwrapFolderCustody', line: 4260 },
-  { name: 'wrapLinkOwnerKey', line: 4275 },
-  { name: 'unwrapLinkOwnerKey', line: 4286 },
-  { name: 'wrapLinkOwnerToken', line: 4298 },
-  { name: 'unwrapLinkOwnerToken', line: 4308 },
+  { name: 'wrapFolderChild', line: 4106 },
+  { name: 'unwrapFolderChild', line: 4130 },
+  { name: 'wrapOwnerFileKey', line: 4191 },
+  { name: 'unwrapOwnerFileKey', line: 4200 },
+  { name: 'openLegacyInviteOwnerCopy', line: 4220 },
+  { name: 'wrapInviteOwnerCopy', line: 4253 },
+  { name: 'unwrapInviteOwnerCopy', line: 4263 },
+  { name: 'wrapFolderCustody', line: 4277 },
+  { name: 'unwrapFolderCustody', line: 4287 },
+  { name: 'wrapLinkOwnerKey', line: 4302 },
+  { name: 'unwrapLinkOwnerKey', line: 4313 },
+  { name: 'wrapLinkOwnerToken', line: 4325 },
+  { name: 'unwrapLinkOwnerToken', line: 4335 },
   // Encrypted search index (key + file names).
-  { name: 'WasmSearchIndex.fromEncryptedShards', line: 1848 },
-  { name: 'WasmSearchIndex.encryptShards', line: 1890 },
-  { name: 'WasmSearchIndex.encryptBuckets', line: 1901 },
-  { name: 'WasmSearchIndex.fromEncryptedShardsWithFolderKey', line: 1914 },
-  { name: 'WasmSearchIndex.encryptShardsWithFolderKey', line: 1933 },
-  { name: 'WasmSearchIndex.encryptBucketsWithFolderKey', line: 1944 },
-  { name: 'WasmSearchIndex.decrypt_names', line: 2023 },
+  { name: 'WasmSearchIndex.fromEncryptedShards', line: 1860 },
+  { name: 'WasmSearchIndex.encryptShards', line: 1902 },
+  { name: 'WasmSearchIndex.encryptBuckets', line: 1913 },
+  { name: 'WasmSearchIndex.fromEncryptedShardsWithFolderKey', line: 1926 },
+  { name: 'WasmSearchIndex.encryptShardsWithFolderKey', line: 1945 },
+  { name: 'WasmSearchIndex.encryptBucketsWithFolderKey', line: 1956 },
+  { name: 'WasmSearchIndex.decrypt_names', line: 2035 },
   // Client metadata handle (task 1922, merged from main): master-key input and
   // the plaintext hostname/path arguments and results.
-  { name: 'ClientMetaKey.new', line: 3135 },
-  { name: 'ClientMetaKey.seal', line: 3131 },
-  { name: 'ClientMetaKey.open', line: 3131 },
-  { name: 'ClientMetaKey.openMany', line: 3169 },
-  { name: 'fitForSeal', line: 3188 },
+  { name: 'ClientMetaKey.new', line: 3147 },
+  { name: 'ClientMetaKey.seal', line: 3143 },
+  { name: 'ClientMetaKey.open', line: 3143 },
+  { name: 'ClientMetaKey.openMany', line: 3181 },
+  { name: 'fitForSeal', line: 3200 },
 ];
 
 // ---------------------------------------------------------------------------
@@ -379,6 +379,14 @@ const reqVector = V.req;
 // One runner per audited export. Each pushes every secret it hands to (or gets
 // back from) the export into `s`.
 // ---------------------------------------------------------------------------
+// Ceremony order: master key first (begin, acknowledge, confirm), then the password.
+function confirmWords(c) {
+  c.beginPhrase();
+  const words = c.phrase().trim().split(/\s+/);
+  c.acknowledgePhrase();
+  c.confirmPhrase(Array.from(c.challengePositions(), (p) => words[p - 1]));
+}
+
 const CALLS = {
   derive_master_key: (s) => {
     const salt = mk.subarray(0, 16);
@@ -445,35 +453,31 @@ const CALLS = {
   },
   'WasmSignupCeremony.beginPhrase': (s) => {
     const c = new wasm.WasmSignupCeremony(12, false, 4, false, true);
-    c.setPasswordUnchecked(PASSWORD, PASSWORD);
     s.secret('password (in)', PASSWORD);
     attempt(() => c.beginPhrase());
     c.free();
   },
   'WasmSignupCeremony.confirmPhrase': (s) => {
     const c = new wasm.WasmSignupCeremony(12, false, 4, false, true);
-    c.setPasswordUnchecked(PASSWORD, PASSWORD);
     c.beginPhrase();
+    const words = c.phrase().trim().split(/\s+/);
+    c.acknowledgePhrase();
     s.secret('phrase (in)', phraseBytes);
-    attempt(() => {
-      const words = mnemonic.split(' ');
-      const positions = c.challengePositions();
-      c.confirmPhrase(positions.map((p) => words[p]));
-    });
+    attempt(() => c.confirmPhrase(Array.from(c.challengePositions(), (p) => words[p - 1])));
     c.free();
   },
   'WasmSignupCeremony.startRegistration': (s) => {
     const c = new wasm.WasmSignupCeremony(12, false, 4, false, true);
+    confirmWords(c);
     c.setPasswordUnchecked(PASSWORD, PASSWORD);
-    c.beginPhrase();
     s.secret('password (in)', PASSWORD);
     attempt(() => c.startRegistration());
     attempt(() => c.free());
   },
   'WasmSignupCeremony.finishRegistration': (s) => {
     const c = new wasm.WasmSignupCeremony(12, false, 4, false, true);
+    confirmWords(c);
     c.setPasswordUnchecked(PASSWORD, PASSWORD);
-    c.beginPhrase();
     s.secret('password (in)', PASSWORD);
     attempt(() => c.startRegistration());
     attempt(() => c.finishRegistration(new Uint8Array(96)));
@@ -906,6 +910,7 @@ test('heap scan: no raw secret bytes in the WASM heap after an export returns', 
   // and the scanner MUST find its tail. Used nowhere else in this file.
   const controlPassword = 'control-password-2254-ß';
   const ceremony = new wasm.WasmSignupCeremony(8, false, 12, false, true);
+  confirmWords(ceremony);
   ceremony.setPasswordUnchecked(controlPassword, controlPassword);
   const liveScan = scan([{ label: 'control password (live)', bytes: Buffer.from(controlPassword, 'utf8') }]);
   ceremony.free();
