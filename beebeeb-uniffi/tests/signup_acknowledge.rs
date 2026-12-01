@@ -34,5 +34,5 @@ fn acknowledge_recovery_kit_saved_needs_the_kit_and_wipes_the_phrase() {
     assert!(signup.acknowledge_recovery_kit_saved().is_err());
     signup.mark_recovery_text_saved().unwrap();
     signup.acknowledge_recovery_kit_saved().unwrap();
-    assert!(signup.challenge_positions().is_ok());
+    assert!(signup.begin_recovery_kit().is_err());
 }

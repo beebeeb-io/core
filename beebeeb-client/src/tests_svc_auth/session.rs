@@ -407,7 +407,7 @@ fn acknowledge_recovery_kit_saved_needs_the_kit_and_wipes_the_phrase() {
     ));
     signup.mark_recovery_output_saved(RecoveryKitOutput::Text);
     signup.acknowledge_recovery_kit_saved().unwrap();
-    assert!(signup.begin_recovery_kit().is_err() || signup.challenge_positions().is_ok());
+    assert!(signup.begin_recovery_kit().is_err());
 }
 
 #[tokio::test]
