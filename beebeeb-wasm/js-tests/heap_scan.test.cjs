@@ -469,8 +469,9 @@ const CALLS = {
     c.setPasswordUnchecked(PASSWORD, PASSWORD);
     c.beginPhrase();
     attempt(() => c.acknowledgePhraseSaved()); // refused: the phrase was not read yet
-    c.phrase();
-    s.secret('phrase (in)', phraseBytes);
+    // The ceremony draws a random phrase: scan for what phrase() returns, not the fixture.
+    const shown = attempt(() => c.phrase());
+    if (typeof shown === 'string') s.secret('phrase (returned)', Buffer.from(shown, 'utf8'));
     attempt(() => c.acknowledgePhraseSaved());
     c.free();
   },
@@ -479,8 +480,9 @@ const CALLS = {
     attempt(() => f.sendCode('anna@example.eu'));
     attempt(() => f.onCodeSent(200, '{}', undefined));
     attempt(() => f.setPassword(PASSWORD, PASSWORD));
-    attempt(() => f.phraseWords());
-    s.secret('phrase (in)', phraseBytes);
+    // The flow draws a random phrase: scan for the words phraseWords() returns, not the fixture.
+    const shown = attempt(() => f.phraseWords());
+    if (Array.isArray(shown)) s.secret('phrase (returned)', Buffer.from(shown.join(' '), 'utf8'));
     attempt(() => f.acknowledgePhraseSaved());
     f.free();
   },
