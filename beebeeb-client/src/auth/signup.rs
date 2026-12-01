@@ -131,6 +131,15 @@ impl SignupService {
         self.ceremony.acknowledge_phrase().map_err(Into::into)
     }
 
+    /// The "I saved it" tick in place of confirming words. Needs the same kit outputs as
+    /// `acknowledge_recovery_kit`; the phrase is wiped afterwards.
+    pub fn acknowledge_recovery_kit_saved(&mut self) -> Result<(), AuthError> {
+        if !(self.kit.pdf && self.kit.text) {
+            return Err(AuthError::RecoveryKitIncomplete);
+        }
+        self.ceremony.acknowledge_phrase_saved().map_err(Into::into)
+    }
+
     pub fn challenge_positions(&self) -> Result<Vec<u32>, AuthError> {
         self.ceremony.challenge_positions().map_err(Into::into)
     }

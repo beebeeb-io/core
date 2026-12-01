@@ -1534,6 +1534,13 @@ impl WasmSignupCeremony {
         self.inner.acknowledge_phrase().map_err(ceremony_error)
     }
 
+    /// The "I saved it" tick in place of confirming words. Throws until the phrase was read;
+    /// the phrase is unavailable afterwards.
+    #[wasm_bindgen(js_name = acknowledgePhraseSaved)]
+    pub fn acknowledge_phrase_saved(&mut self) -> Result<(), JsValue> {
+        self.inner.acknowledge_phrase_saved().map_err(ceremony_error)
+    }
+
     /// 1-based word positions to ask for, ascending, stable for this phrase.
     #[wasm_bindgen(js_name = challengePositions)]
     pub fn challenge_positions(&self) -> Result<Vec<u32>, JsValue> {

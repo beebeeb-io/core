@@ -62,7 +62,7 @@ pub fn recovery_unknown_word_positions(words: Vec<String>) -> Vec<u32> {
 
 /// `new SignupFlow(policyStatus, policyBody)`; then the steps in order: `sendCode` /
 /// `onCodeSent`, `verifyCode` / `onCodeVerified`, `evaluate`, `breachRequest` / `onBreachResponse`,
-/// `setPassword`, `phraseWords`, `acknowledgePhrase`, `challengePositions`, `confirmPhrase`,
+/// `setPassword`, `phraseWords`, `acknowledgePhrase`, `acknowledgePhraseSaved`, `challengePositions`, `confirmPhrase`,
 /// `registerStart` / `onRegisterStart` / `onRegisterFinish` (`{sessionToken, userId, masterKey}`),
 /// `termsRequest`.
 #[wasm_bindgen(js_name = SignupFlow)]
@@ -153,6 +153,12 @@ impl SignupFlowJs {
     #[wasm_bindgen(js_name = acknowledgePhrase)]
     pub fn acknowledge_phrase(&mut self) -> Result<(), JsError> {
         self.inner.acknowledge_phrase().map_err(err)
+    }
+
+    /// The "I saved it" tick in place of confirming words. Throws until the phrase was read.
+    #[wasm_bindgen(js_name = acknowledgePhraseSaved)]
+    pub fn acknowledge_phrase_saved(&mut self) -> Result<(), JsError> {
+        self.inner.acknowledge_phrase_saved().map_err(err)
     }
 
     /// 1-based word positions to ask for.
