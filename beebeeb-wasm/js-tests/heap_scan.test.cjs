@@ -463,8 +463,9 @@ const CALLS = {
     const c = new wasm.WasmSignupCeremony(12, false, 4, false, true);
     c.setPasswordUnchecked(PASSWORD, PASSWORD);
     c.beginPhrase();
-    c.phrase();
-    s.secret('phrase (in)', phraseBytes);
+    // The ceremony draws a random phrase: scan for what phrase() returns, not the fixture.
+    const shown = attempt(() => c.phrase());
+    if (typeof shown === 'string') s.secret('phrase (returned)', Buffer.from(shown, 'utf8'));
     attempt(() => c.acknowledgePhraseSaved());
     c.free();
   },
