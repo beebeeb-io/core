@@ -329,6 +329,12 @@ const LABELS: &[Label] = &[
         "SPAKE2 output, salt = transcript hash; the payload key",
     ),
     label(
+        "device_link::PAKE_SHORT_CODE_INFO",
+        device_link::PAKE_SHORT_CODE_INFO,
+        Slot::Info,
+        "SPAKE2 output, salt = transcript hash; the six-digit comparison code",
+    ),
+    label(
         "device_link::PAKE_AAD_DOMAIN",
         device_link::PAKE_AAD_DOMAIN,
         Slot::Aad,
@@ -551,6 +557,12 @@ const CROSS_SLOT_PREFIX_PAIRS: &[(&str, &str, &str)] = &[
         "the domain is AES-GCM associated data under the typed-code payload key; the longer label is only the HKDF \
          info that derives that key from the SPAKE2 output",
     ),
+    (
+        "device_link::PAKE_AAD_DOMAIN",
+        "device_link::PAKE_SHORT_CODE_INFO",
+        "the domain is AES-GCM associated data under the typed-code payload key; the longer label is only the HKDF \
+         info that derives the comparison code from the SPAKE2 output",
+    ),
 ];
 
 /// `b"beebeeb…"` literals under `src/` that are not product labels.
@@ -572,7 +584,7 @@ fn find(name: &str) -> &'static Label {
 
 #[test]
 fn every_label_is_distinct_and_no_id_carrying_info_is_a_prefix_of_another_info() {
-    assert_eq!(LABELS.len(), 67, "a label was added or removed: review the slot rules");
+    assert_eq!(LABELS.len(), 68, "a label was added or removed: review the slot rules");
     for (i, a) in LABELS.iter().enumerate() {
         assert!(!a.with.is_empty());
         for b in &LABELS[i + 1..] {

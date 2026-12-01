@@ -510,6 +510,11 @@ impl SignupFlow {
         Ok(self.ceremony.acknowledge_phrase()?)
     }
 
+    /// The "I saved it" tick in place of confirming words.
+    pub fn acknowledge_phrase_saved(&mut self) -> Result<(), SignupError> {
+        Ok(self.ceremony.acknowledge_phrase_saved()?)
+    }
+
     /// 1-based positions to ask for (DW-A40), stable for the life of the phrase.
     pub fn challenge_positions(&self) -> Result<Vec<u32>, SignupError> {
         Ok(self.ceremony.challenge_positions()?)
