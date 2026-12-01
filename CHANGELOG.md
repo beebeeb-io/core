@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `SignupCeremonyHandle.acknowledge_phrase_saved()` (backport): the one-tap "I saved it" step, refused until `phrase()` has been shown.
+
 ### Fixed
 - Discovery authorization answers (401/403) no longer consume or extend the routing-failure
   budget. Reauthentication leaves cached discovery and real transport failures unchanged;
