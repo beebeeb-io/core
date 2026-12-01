@@ -229,6 +229,8 @@ pub struct SignupCeremony {
     /// 0-based word positions the user must type back, ascending.
     challenge: Vec<usize>,
     phrase_acknowledged: bool,
+    /// Set when [`phrase`](Self::phrase) handed the words out; the one-tap acknowledge needs it.
+    phrase_revealed: std::cell::Cell<bool>,
     phrase_confirmed: bool,
     registration: Registration,
     done: bool,
@@ -244,6 +246,7 @@ impl SignupCeremony {
             master_key: None,
             challenge: Vec::new(),
             phrase_acknowledged: false,
+            phrase_revealed: std::cell::Cell::new(false),
             phrase_confirmed: false,
             registration: Registration::NotStarted,
             done: false,
@@ -413,16 +416,16 @@ impl SignupCeremony {
         picked.sort_unstable();
         self.challenge = picked;
         self.phrase = Some(phrase);
+        self.phrase_revealed.set(false);
         self.master_key = Some(master_key);
     }
 
     /// The phrase to show the user. Available from [`begin_phrase`](Self::begin_phrase)
     /// until the phrase is confirmed, after which it is wiped.
     pub fn phrase(&self) -> Result<Zeroizing<String>, CeremonyError> {
-        self.phrase
-            .as_ref()
-            .map(|p| Zeroizing::new(p.as_str().to_owned()))
-            .ok_or(CeremonyError::PhraseUnavailable)
+        let p = self.phrase.as_ref().ok_or(CeremonyError::PhraseUnavailable)?;
+        self.phrase_revealed.set(true);
+        Ok(Zeroizing::new(p.as_str().to_owned()))
     }
 
     /// The user confirms they saved the phrase (the "I have saved it" gate).
@@ -431,6 +434,25 @@ impl SignupCeremony {
             return Err(CeremonyError::PhraseUnavailable);
         }
         self.phrase_acknowledged = true;
+        Ok(())
+    }
+
+    /// The "I saved it" tick, in place of typing words back: acknowledges the phrase and counts
+    /// the confirm step as done (no words are checked). The phrase string is wiped; the master
+    /// key is kept for registration. `confirm_phrase` stays for older clients.
+    pub fn acknowledge_phrase_saved(&mut self) -> Result<(), CeremonyError> {
+        if self.phrase.is_none() && !self.phrase_confirmed {
+            return Err(CeremonyError::PhraseUnavailable);
+        }
+        if !self.phrase_revealed.get() && !self.phrase_confirmed {
+            return Err(CeremonyError::InvalidState {
+                action: "acknowledge the recovery phrase",
+                reason: "the phrase has not been shown yet",
+            });
+        }
+        self.phrase_acknowledged = true;
+        self.phrase_confirmed = true;
+        self.phrase = None; // Zeroizing wipes on drop
         Ok(())
     }
 
@@ -960,6 +982,27 @@ mod tests {
         // The key the ceremony holds is exactly the one the phrase recovers.
         let recovered = recovery::recover_from_phrase(&first).unwrap();
         assert_eq!(c.master_key.as_ref().unwrap().as_bytes(), recovered.as_bytes());
+    }
+
+    #[test]
+    fn acknowledge_phrase_saved_replaces_the_confirm_step() {
+        let mut c = SignupCeremony::new(cfg(false));
+        assert!(matches!(
+            c.acknowledge_phrase_saved(),
+            Err(CeremonyError::PhraseUnavailable)
+        ));
+        c.set_password(GOOD_PW, GOOD_PW, None).unwrap();
+        with_fixed_phrase(&mut c);
+        assert!(matches!(
+            c.acknowledge_phrase_saved(),
+            Err(CeremonyError::InvalidState { .. })
+        ));
+        let _ = c.phrase().unwrap();
+        c.acknowledge_phrase_saved().unwrap();
+        assert_eq!(c.step(), CeremonyStep::CreateAccount);
+        assert!(matches!(c.phrase(), Err(CeremonyError::PhraseUnavailable)));
+        assert!(c.start_registration().is_ok());
+        assert_eq!(c.master_key.as_ref().unwrap().as_bytes(), &[7u8; 32]);
     }
 
     #[test]
