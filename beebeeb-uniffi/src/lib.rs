@@ -4852,6 +4852,12 @@ impl SignupCeremonyHandle {
         Ok(self.with(|c| c.acknowledge_phrase())?)
     }
 
+    /// The "I saved it" tick: counts the confirm step as done and wipes the phrase string.
+    /// Throws `InvalidState` until `phrase()` has been called, `PhraseUnavailable` with no phrase.
+    pub fn acknowledge_phrase_saved(&self) -> Result<(), OnboardingError> {
+        Ok(self.with(|c| c.acknowledge_phrase_saved())?)
+    }
+
     /// 1-based word positions to ask for, ascending, stable for this phrase.
     pub fn challenge_positions(&self) -> Result<Vec<u32>, OnboardingError> {
         Ok(self.with(|c| c.challenge_positions())?)
@@ -5902,6 +5908,25 @@ mod onboarding_binding_tests {
         let ok = BreachCheckHandle::new(GOOD_PW.into());
         ok.evaluate(ok.prefix(), Some(clean), false).unwrap();
         assert!(c.set_password(GOOD_PW.into(), GOOD_PW.into(), Some(ok)).is_ok());
+    }
+
+    #[test]
+    fn acknowledge_phrase_saved_needs_the_phrase_shown_first() {
+        let c = SignupCeremonyHandle::new(12, false, 3, false, true);
+        c.set_password(GOOD_PW.into(), GOOD_PW.into(), None).unwrap();
+        assert!(matches!(
+            c.acknowledge_phrase_saved(),
+            Err(OnboardingError::PhraseUnavailable)
+        ));
+        c.begin_phrase().unwrap();
+        assert!(matches!(
+            c.acknowledge_phrase_saved(),
+            Err(OnboardingError::InvalidState { .. })
+        ));
+        c.phrase().unwrap();
+        c.acknowledge_phrase_saved().unwrap();
+        assert_eq!(c.step(), CeremonyStepDto::CreateAccount);
+        assert!(matches!(c.phrase(), Err(OnboardingError::PhraseUnavailable)));
     }
 
     #[test]

@@ -998,6 +998,16 @@ external fun uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_encrypt_thumbna
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_encrypt_thumbnail_for(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_key_id(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_unwrap_folder_child(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_unwrap_key(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_wrap_folder_child(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_wrap_key(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_fileprovidercachehandle_clear(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_fileprovidercachehandle_count(
@@ -1036,6 +1046,26 @@ external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_encrypt_name_
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_export_for_keychain(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_unwrap_folder_custody(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_unwrap_link_owner_key(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_unwrap_link_owner_token(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_unwrap_owner_file_key(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_wrap_bytes(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_wrap_folder_custody(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_wrap_key(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_wrap_link_owner_key(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_wrap_link_owner_token(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_wrap_owner_file_key(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_searchindexhandle_encrypt_buckets(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_searchindexhandle_encrypt_shards(
@@ -1055,6 +1085,8 @@ external fun uniffi_beebeeb_uniffi_checksum_method_signupceremonyhandle_abandon(
 external fun uniffi_beebeeb_uniffi_checksum_method_signupceremonyhandle_account_created(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_signupceremonyhandle_acknowledge_phrase(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_signupceremonyhandle_acknowledge_phrase_saved(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_signupceremonyhandle_begin_phrase(
 ): Short
@@ -1106,7 +1138,13 @@ external fun uniffi_beebeeb_uniffi_checksum_constructor_directhealthhandle_new(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_constructor_directsignedurl_new(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_constructor_filekeyhandle_from_folder_link(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_constructor_filekeyhandle_from_folder_link_passphrase(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_constructor_filekeyhandle_from_key_bytes(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_constructor_filekeyhandle_generate(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_constructor_fileprovidercachehandle_open(
 ): Short
@@ -1311,7 +1349,13 @@ external fun uniffi_beebeeb_uniffi_fn_clone_filekeyhandle(`handle`: Long,uniffi_
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_free_filekeyhandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
+external fun uniffi_beebeeb_uniffi_fn_constructor_filekeyhandle_from_folder_link(`kC`: RustBuffer.ByValue,`passphraseStretch`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_constructor_filekeyhandle_from_folder_link_passphrase(`kC`: RustBuffer.ByValue,`passphrase`: RustBuffer.ByValue,`token`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Long
 external fun uniffi_beebeeb_uniffi_fn_constructor_filekeyhandle_from_key_bytes(`key`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_constructor_filekeyhandle_generate(uniffi_out_err: UniffiRustCallStatus, 
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_decrypt_chunk(`ptr`: Long,`nonce`: RustBuffer.ByValue,`ciphertext`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -1340,6 +1384,16 @@ external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_encrypt_note_for(`ptr
 external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_encrypt_thumbnail(`ptr`: Long,`plaintext`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_encrypt_thumbnail_for(`ptr`: Long,`plaintext`: RustBuffer.ByValue,`recordedPin`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_key_id(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_unwrap_folder_child(`ptr`: Long,`sharedFolderId`: RustBuffer.ByValue,`itemId`: RustBuffer.ByValue,`kind`: Byte,`nonce`: RustBuffer.ByValue,`ciphertext`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_unwrap_key(`ptr`: Long,`nonce`: RustBuffer.ByValue,`ciphertext`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_wrap_folder_child(`ptr`: Long,`sharedFolderId`: RustBuffer.ByValue,`itemId`: RustBuffer.ByValue,`kind`: Byte,`inner`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_wrap_key(`ptr`: Long,`inner`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_clone_fileprovidercachehandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
@@ -1393,6 +1447,26 @@ external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_encrypt_name_with_c
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_export_for_keychain(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_unwrap_folder_custody(`ptr`: Long,`folderId`: RustBuffer.ByValue,`nonce`: RustBuffer.ByValue,`ciphertext`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_unwrap_link_owner_key(`ptr`: Long,`shareId`: RustBuffer.ByValue,`nonce`: RustBuffer.ByValue,`ciphertext`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_unwrap_link_owner_token(`ptr`: Long,`shareId`: RustBuffer.ByValue,`nonce`: RustBuffer.ByValue,`ciphertext`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_unwrap_owner_file_key(`ptr`: Long,`itemId`: RustBuffer.ByValue,`nonce`: RustBuffer.ByValue,`ciphertext`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_wrap_bytes(`ptr`: Long,`bytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_wrap_folder_custody(`ptr`: Long,`folderId`: RustBuffer.ByValue,`inner`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_wrap_key(`ptr`: Long,`inner`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_wrap_link_owner_key(`ptr`: Long,`shareId`: RustBuffer.ByValue,`inner`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_wrap_link_owner_token(`ptr`: Long,`shareId`: RustBuffer.ByValue,`token`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_wrap_owner_file_key(`ptr`: Long,`itemId`: RustBuffer.ByValue,`inner`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_clone_searchindexhandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_free_searchindexhandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1428,6 +1502,8 @@ external fun uniffi_beebeeb_uniffi_fn_method_signupceremonyhandle_abandon(`ptr`:
 external fun uniffi_beebeeb_uniffi_fn_method_signupceremonyhandle_account_created(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_method_signupceremonyhandle_acknowledge_phrase(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_beebeeb_uniffi_fn_method_signupceremonyhandle_acknowledge_phrase_saved(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 external fun uniffi_beebeeb_uniffi_fn_method_signupceremonyhandle_begin_phrase(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
@@ -2142,6 +2218,21 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_encrypt_thumbnail_for() != 63311.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_key_id() != 12051.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_unwrap_folder_child() != 38035.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_unwrap_key() != 46173.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_wrap_folder_child() != 38562.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_wrap_key() != 2716.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_fileprovidercachehandle_clear() != 34269.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2199,6 +2290,36 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_export_for_keychain() != 50366.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_unwrap_folder_custody() != 29894.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_unwrap_link_owner_key() != 33903.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_unwrap_link_owner_token() != 21189.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_unwrap_owner_file_key() != 55056.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_wrap_bytes() != 63264.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_wrap_folder_custody() != 30373.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_wrap_key() != 6508.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_wrap_link_owner_key() != 31672.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_wrap_link_owner_token() != 17239.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_wrap_owner_file_key() != 19400.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_searchindexhandle_encrypt_buckets() != 883.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2227,6 +2348,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_signupceremonyhandle_acknowledge_phrase() != 41460.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_signupceremonyhandle_acknowledge_phrase_saved() != 63877.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_signupceremonyhandle_begin_phrase() != 57511.toShort()) {
@@ -2304,7 +2428,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_constructor_directsignedurl_new() != 57713.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_constructor_filekeyhandle_from_folder_link() != 22577.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_constructor_filekeyhandle_from_folder_link_passphrase() != 65362.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_constructor_filekeyhandle_from_key_bytes() != 50246.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_constructor_filekeyhandle_generate() != 28342.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_constructor_fileprovidercachehandle_open() != 22658.toShort()) {
@@ -6186,6 +6319,28 @@ public interface FileKeyHandleInterface {
      */
     fun `encryptThumbnailFor`(`plaintext`: kotlin.ByteArray, `recordedPin`: kotlin.UByte): kotlin.ByteArray
     
+    /**
+     * One-way public key identifier; never exports the key itself.
+     */
+    fun `keyId`(): kotlin.ByteArray
+    
+    fun `unwrapFolderChild`(`sharedFolderId`: kotlin.String, `itemId`: kotlin.String, `kind`: kotlin.UByte, `nonce`: kotlin.ByteArray, `ciphertext`: kotlin.ByteArray): FileKeyHandle
+    
+    /**
+     * Authenticate a wrap and keep its exactly 32-byte plaintext in a handle.
+     */
+    fun `unwrapKey`(`nonce`: kotlin.ByteArray, `ciphertext`: kotlin.ByteArray): FileKeyHandle
+    
+    /**
+     * L7 authenticated child wrap. IDs are UUID strings; AAD uses their 16 raw bytes.
+     */
+    fun `wrapFolderChild`(`sharedFolderId`: kotlin.String, `itemId`: kotlin.String, `kind`: kotlin.UByte, `inner`: FileKeyHandle): EncryptedData
+    
+    /**
+     * AES-256-GCM key wrap, no AAD: 12-byte nonce and 48-byte ciphertext.
+     */
+    fun `wrapKey`(`inner`: FileKeyHandle): EncryptedData
+    
     companion object
 }
 
@@ -6566,12 +6721,125 @@ open class FileKeyHandle: Disposable, AutoCloseable, FileKeyHandleInterface
     
 
     
+    /**
+     * One-way public key identifier; never exports the key itself.
+     */
+    @Throws(CryptoException::class)override fun `keyId`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_filekeyhandle_key_id(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(CryptoException::class)override fun `unwrapFolderChild`(`sharedFolderId`: kotlin.String, `itemId`: kotlin.String, `kind`: kotlin.UByte, `nonce`: kotlin.ByteArray, `ciphertext`: kotlin.ByteArray): FileKeyHandle {
+            return FfiConverterTypeFileKeyHandle.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_filekeyhandle_unwrap_folder_child(
+        it,
+        FfiConverterString.lower(`sharedFolderId`),FfiConverterString.lower(`itemId`),FfiConverterUByte.lower(`kind`),FfiConverterByteArray.lower(`nonce`),FfiConverterByteArray.lower(`ciphertext`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Authenticate a wrap and keep its exactly 32-byte plaintext in a handle.
+     */
+    @Throws(CryptoException::class)override fun `unwrapKey`(`nonce`: kotlin.ByteArray, `ciphertext`: kotlin.ByteArray): FileKeyHandle {
+            return FfiConverterTypeFileKeyHandle.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_filekeyhandle_unwrap_key(
+        it,
+        FfiConverterByteArray.lower(`nonce`),FfiConverterByteArray.lower(`ciphertext`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * L7 authenticated child wrap. IDs are UUID strings; AAD uses their 16 raw bytes.
+     */
+    @Throws(CryptoException::class)override fun `wrapFolderChild`(`sharedFolderId`: kotlin.String, `itemId`: kotlin.String, `kind`: kotlin.UByte, `inner`: FileKeyHandle): EncryptedData {
+            return FfiConverterTypeEncryptedData.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_filekeyhandle_wrap_folder_child(
+        it,
+        FfiConverterString.lower(`sharedFolderId`),FfiConverterString.lower(`itemId`),FfiConverterUByte.lower(`kind`),FfiConverterTypeFileKeyHandle.lower(`inner`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * AES-256-GCM key wrap, no AAD: 12-byte nonce and 48-byte ciphertext.
+     */
+    @Throws(CryptoException::class)override fun `wrapKey`(`inner`: FileKeyHandle): EncryptedData {
+            return FfiConverterTypeEncryptedData.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_filekeyhandle_wrap_key(
+        it,
+        FfiConverterTypeFileKeyHandle.lower(`inner`),_status)
+}
+    }
+    )
+    }
+    
+
+    
 
     
 
 
     
     companion object {
+        
+    /**
+     * Combine a link fragment and optional 32-byte Argon2id stretch in core.
+     * Owned secret inputs are wiped on success and every error path.
+     */
+    @Throws(CryptoException::class) fun `fromFolderLink`(`kC`: kotlin.ByteArray, `passphraseStretch`: kotlin.ByteArray?): FileKeyHandle {
+            return FfiConverterTypeFileKeyHandle.lift(
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_constructor_filekeyhandle_from_folder_link(
+    
+        FfiConverterByteArray.lower(`kC`),FfiConverterOptionalByteArray.lower(`passphraseStretch`),_status)
+}
+    )
+    }
+    
+
+        
+    /**
+     * Stretch then combine; memory/KDF errors propagate without a plain-link fallback.
+     */
+    @Throws(CryptoException::class) fun `fromFolderLinkPassphrase`(`kC`: kotlin.ByteArray, `passphrase`: kotlin.String, `token`: kotlin.String): FileKeyHandle {
+            return FfiConverterTypeFileKeyHandle.lift(
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_constructor_filekeyhandle_from_folder_link_passphrase(
+    
+        FfiConverterByteArray.lower(`kC`),FfiConverterString.lower(`passphrase`),FfiConverterString.lower(`token`),_status)
+}
+    )
+    }
+    
+
         
     /**
      * A handle for a per-file key the app holds as raw bytes and that is NOT
@@ -6591,6 +6859,21 @@ open class FileKeyHandle: Disposable, AutoCloseable, FileKeyHandleInterface
     UniffiLib.uniffi_beebeeb_uniffi_fn_constructor_filekeyhandle_from_key_bytes(
     
         FfiConverterByteArray.lower(`key`),_status)
+}
+    )
+    }
+    
+
+        
+    /**
+     * A fresh random key, independent of the account master key.
+     */
+    @Throws(CryptoException::class) fun `generate`(): FileKeyHandle {
+            return FfiConverterTypeFileKeyHandle.lift(
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_constructor_filekeyhandle_generate(
+    
+        _status)
 }
     )
     }
@@ -7212,6 +7495,43 @@ public interface MasterKeyHandleInterface {
      */
     fun `exportForKeychain`(): kotlin.ByteArray
     
+    fun `unwrapFolderCustody`(`folderId`: kotlin.String, `nonce`: kotlin.ByteArray, `ciphertext`: kotlin.ByteArray): FileKeyHandle
+    
+    /**
+     * The link fragment is the deliberate export exception: JS puts K_c in
+     * the URL. The account master key never crosses this boundary.
+     */
+    fun `unwrapLinkOwnerKey`(`shareId`: kotlin.String, `nonce`: kotlin.ByteArray, `ciphertext`: kotlin.ByteArray): kotlin.ByteArray
+    
+    fun `unwrapLinkOwnerToken`(`shareId`: kotlin.String, `nonce`: kotlin.ByteArray, `ciphertext`: kotlin.ByteArray): kotlin.ByteArray
+    
+    /**
+     * Open only L8 and return an opaque handle, never raw file-key bytes.
+     */
+    fun `unwrapOwnerFileKey`(`itemId`: kotlin.String, `nonce`: kotlin.ByteArray, `ciphertext`: kotlin.ByteArray): FileKeyHandle
+    
+    /**
+     * Wrap bytes without exporting the master key across the FFI boundary.
+     */
+    fun `wrapBytes`(`bytes`: kotlin.ByteArray): EncryptedData
+    
+    fun `wrapFolderCustody`(`folderId`: kotlin.String, `inner`: FileKeyHandle): EncryptedData
+    
+    /**
+     * Legacy direct-master wrap for existing protocols. Folder custody and
+     * link recovery MUST use the purpose-bound methods below instead.
+     */
+    fun `wrapKey`(`inner`: FileKeyHandle): EncryptedData
+    
+    fun `wrapLinkOwnerKey`(`shareId`: kotlin.String, `inner`: FileKeyHandle): EncryptedData
+    
+    fun `wrapLinkOwnerToken`(`shareId`: kotlin.String, `token`: kotlin.ByteArray): EncryptedData
+    
+    /**
+     * L8 owner adoption. Key material stays in native handles.
+     */
+    fun `wrapOwnerFileKey`(`itemId`: kotlin.String, `inner`: FileKeyHandle): EncryptedData
+    
     companion object
 }
 
@@ -7559,6 +7879,163 @@ open class MasterKeyHandle: Disposable, AutoCloseable, MasterKeyHandleInterface
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_export_for_keychain(
         it,
         _status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(CryptoException::class)override fun `unwrapFolderCustody`(`folderId`: kotlin.String, `nonce`: kotlin.ByteArray, `ciphertext`: kotlin.ByteArray): FileKeyHandle {
+            return FfiConverterTypeFileKeyHandle.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_unwrap_folder_custody(
+        it,
+        FfiConverterString.lower(`folderId`),FfiConverterByteArray.lower(`nonce`),FfiConverterByteArray.lower(`ciphertext`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The link fragment is the deliberate export exception: JS puts K_c in
+     * the URL. The account master key never crosses this boundary.
+     */
+    @Throws(CryptoException::class)override fun `unwrapLinkOwnerKey`(`shareId`: kotlin.String, `nonce`: kotlin.ByteArray, `ciphertext`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_unwrap_link_owner_key(
+        it,
+        FfiConverterString.lower(`shareId`),FfiConverterByteArray.lower(`nonce`),FfiConverterByteArray.lower(`ciphertext`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(CryptoException::class)override fun `unwrapLinkOwnerToken`(`shareId`: kotlin.String, `nonce`: kotlin.ByteArray, `ciphertext`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_unwrap_link_owner_token(
+        it,
+        FfiConverterString.lower(`shareId`),FfiConverterByteArray.lower(`nonce`),FfiConverterByteArray.lower(`ciphertext`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Open only L8 and return an opaque handle, never raw file-key bytes.
+     */
+    @Throws(CryptoException::class)override fun `unwrapOwnerFileKey`(`itemId`: kotlin.String, `nonce`: kotlin.ByteArray, `ciphertext`: kotlin.ByteArray): FileKeyHandle {
+            return FfiConverterTypeFileKeyHandle.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_unwrap_owner_file_key(
+        it,
+        FfiConverterString.lower(`itemId`),FfiConverterByteArray.lower(`nonce`),FfiConverterByteArray.lower(`ciphertext`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Wrap bytes without exporting the master key across the FFI boundary.
+     */
+    @Throws(CryptoException::class)override fun `wrapBytes`(`bytes`: kotlin.ByteArray): EncryptedData {
+            return FfiConverterTypeEncryptedData.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_wrap_bytes(
+        it,
+        FfiConverterByteArray.lower(`bytes`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(CryptoException::class)override fun `wrapFolderCustody`(`folderId`: kotlin.String, `inner`: FileKeyHandle): EncryptedData {
+            return FfiConverterTypeEncryptedData.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_wrap_folder_custody(
+        it,
+        FfiConverterString.lower(`folderId`),FfiConverterTypeFileKeyHandle.lower(`inner`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Legacy direct-master wrap for existing protocols. Folder custody and
+     * link recovery MUST use the purpose-bound methods below instead.
+     */
+    @Throws(CryptoException::class)override fun `wrapKey`(`inner`: FileKeyHandle): EncryptedData {
+            return FfiConverterTypeEncryptedData.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_wrap_key(
+        it,
+        FfiConverterTypeFileKeyHandle.lower(`inner`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(CryptoException::class)override fun `wrapLinkOwnerKey`(`shareId`: kotlin.String, `inner`: FileKeyHandle): EncryptedData {
+            return FfiConverterTypeEncryptedData.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_wrap_link_owner_key(
+        it,
+        FfiConverterString.lower(`shareId`),FfiConverterTypeFileKeyHandle.lower(`inner`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(CryptoException::class)override fun `wrapLinkOwnerToken`(`shareId`: kotlin.String, `token`: kotlin.ByteArray): EncryptedData {
+            return FfiConverterTypeEncryptedData.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_wrap_link_owner_token(
+        it,
+        FfiConverterString.lower(`shareId`),FfiConverterByteArray.lower(`token`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * L8 owner adoption. Key material stays in native handles.
+     */
+    @Throws(CryptoException::class)override fun `wrapOwnerFileKey`(`itemId`: kotlin.String, `inner`: FileKeyHandle): EncryptedData {
+            return FfiConverterTypeEncryptedData.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_wrap_owner_file_key(
+        it,
+        FfiConverterString.lower(`itemId`),FfiConverterTypeFileKeyHandle.lower(`inner`),_status)
 }
     }
     )
@@ -8193,6 +8670,12 @@ public interface SignupCeremonyHandleInterface {
     fun `acknowledgePhrase`()
     
     /**
+     * The "I saved it" tick: counts the confirm step as done and wipes the phrase string.
+     * Throws `InvalidState` until `phrase()` has been called, `PhraseUnavailable` with no phrase.
+     */
+    fun `acknowledgePhraseSaved`()
+    
+    /**
      * Generate the recovery phrase and master key (Argon2id, about a second).
      * Idempotent.
      */
@@ -8434,6 +8917,23 @@ open class SignupCeremonyHandle: Disposable, AutoCloseable, SignupCeremonyHandle
     callWithHandle {
     uniffiRustCallWithError(OnboardingException) { _status ->
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_signupceremonyhandle_acknowledge_phrase(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * The "I saved it" tick: counts the confirm step as done and wipes the phrase string.
+     * Throws `InvalidState` until `phrase()` has been called, `PhraseUnavailable` with no phrase.
+     */
+    @Throws(OnboardingException::class)override fun `acknowledgePhraseSaved`()
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(OnboardingException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_signupceremonyhandle_acknowledge_phrase_saved(
         it,
         _status)
 }
@@ -13098,20 +13598,20 @@ sealed class UploadException: kotlin.Exception() {
         
         val `status`: kotlin.UShort, 
         
-        val `message`: kotlin.String
+        val `detail`: kotlin.String
         ) : UploadException() {
         override val message
-            get() = "status=${ `status` }, message=${ `message` }"
+            get() = "status=${ `status` }, detail=${ `detail` }"
     }
     
     class ClientException(
         
         val `status`: kotlin.UShort, 
         
-        val `message`: kotlin.String
+        val `detail`: kotlin.String
         ) : UploadException() {
         override val message
-            get() = "status=${ `status` }, message=${ `message` }"
+            get() = "status=${ `status` }, detail=${ `detail` }"
     }
     
     class RateLimited(
@@ -13217,13 +13717,13 @@ public object FfiConverterTypeUploadError : FfiConverterRustBuffer<UploadExcepti
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
                 + FfiConverterUShort.allocationSize(value.`status`)
-                + FfiConverterString.allocationSize(value.`message`)
+                + FfiConverterString.allocationSize(value.`detail`)
             )
             is UploadException.ClientException -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
                 + FfiConverterUShort.allocationSize(value.`status`)
-                + FfiConverterString.allocationSize(value.`message`)
+                + FfiConverterString.allocationSize(value.`detail`)
             )
             is UploadException.RateLimited -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
@@ -13264,13 +13764,13 @@ public object FfiConverterTypeUploadError : FfiConverterRustBuffer<UploadExcepti
             is UploadException.ServerException -> {
                 buf.putInt(2)
                 FfiConverterUShort.write(value.`status`, buf)
-                FfiConverterString.write(value.`message`, buf)
+                FfiConverterString.write(value.`detail`, buf)
                 Unit
             }
             is UploadException.ClientException -> {
                 buf.putInt(3)
                 FfiConverterUShort.write(value.`status`, buf)
-                FfiConverterString.write(value.`message`, buf)
+                FfiConverterString.write(value.`detail`, buf)
                 Unit
             }
             is UploadException.RateLimited -> {
