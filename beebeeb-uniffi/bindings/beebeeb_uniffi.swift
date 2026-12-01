@@ -8539,7 +8539,7 @@ open class MasterKeyHandle: MasterKeyHandleProtocol, @unchecked Sendable {
 
     
     /**
-     * Reconstruct a MasterKeyHandle from a 12-word BIP39 recovery phrase.
+     * Reconstruct a MasterKeyHandle from the 12 words of a master key.
      */
 public static func fromRecoveryPhrase(phrase: String)throws  -> MasterKeyHandle  {
     return try  FfiConverterTypeMasterKeyHandle_lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
@@ -12105,13 +12105,7 @@ public protocol SignupCeremonyHandleProtocol: AnyObject, Sendable {
     func acknowledgePhrase() throws 
     
     /**
-     * The "I saved it" tick in place of confirming words. Throws until the phrase was read;
-     * the phrase is unavailable afterwards.
-     */
-    func acknowledgePhraseSaved() throws 
-    
-    /**
-     * Generate the recovery phrase and master key (Argon2id, about a second).
+     * Generate the master key (12 words) and the key derived from it (Argon2id, about a second).
      * Idempotent.
      */
     func beginPhrase() throws 
@@ -12302,18 +12296,7 @@ open func acknowledgePhrase()throws   {try rustCallWithError(FfiConverterTypeOnb
 }
     
     /**
-     * The "I saved it" tick in place of confirming words. Throws until the phrase was read;
-     * the phrase is unavailable afterwards.
-     */
-open func acknowledgePhraseSaved()throws   {try rustCallWithError(FfiConverterTypeOnboardingError_lift) {
-    uniffi_beebeeb_uniffi_fn_method_signupceremonyhandle_acknowledge_phrase_saved(
-            self.uniffiCloneHandle(),$0
-    )
-}
-}
-    
-    /**
-     * Generate the recovery phrase and master key (Argon2id, about a second).
+     * Generate the master key (12 words) and the key derived from it (Argon2id, about a second).
      * Idempotent.
      */
 open func beginPhrase()throws   {try rustCallWithError(FfiConverterTypeOnboardingError_lift) {
@@ -12524,13 +12507,7 @@ public protocol SignupFlowHandleProtocol: AnyObject, Sendable {
     func acknowledgePhrase() throws 
     
     /**
-     * The "I saved it" tick in place of confirming words. Refused until the phrase was read;
-     * the phrase is unavailable afterwards.
-     */
-    func acknowledgePhraseSaved() throws 
-    
-    /**
-     * Take an existing recovery phrase instead of a new one; counts as confirmed.
+     * Take an existing master key instead of a new one; counts as confirmed.
      */
     func adoptPhrase(phrase: String) throws 
     
@@ -12660,18 +12637,7 @@ open func acknowledgePhrase()throws   {try rustCallWithError(FfiConverterTypeSig
 }
     
     /**
-     * The "I saved it" tick in place of confirming words. Refused until the phrase was read;
-     * the phrase is unavailable afterwards.
-     */
-open func acknowledgePhraseSaved()throws   {try rustCallWithError(FfiConverterTypeSignupFlowFfiError_lift) {
-    uniffi_beebeeb_uniffi_fn_method_signupflowhandle_acknowledge_phrase_saved(
-            self.uniffiCloneHandle(),$0
-    )
-}
-}
-    
-    /**
-     * Take an existing recovery phrase instead of a new one; counts as confirmed.
+     * Take an existing master key instead of a new one; counts as confirmed.
      */
 open func adoptPhrase(phrase: String)throws   {try rustCallWithError(FfiConverterTypeSignupFlowFfiError_lift) {
     uniffi_beebeeb_uniffi_fn_method_signupflowhandle_adopt_phrase(
@@ -12892,12 +12858,6 @@ public protocol SignupServiceHandleProtocol: AnyObject, Sendable {
     
     func acknowledgeRecoveryKit() throws 
     
-    /**
-     * The "I saved it" tick in place of confirming words; needs the same kit outputs as
-     * `acknowledge_recovery_kit`. The phrase is wiped afterwards.
-     */
-    func acknowledgeRecoveryKitSaved() throws 
-    
     func beginRecoveryKit() throws  -> RecoveryKitHandle
     
     func challengePositions() throws  -> [UInt32]
@@ -12983,17 +12943,6 @@ open func abandon()throws   {try rustCallWithError(FfiConverterTypeServiceError_
     
 open func acknowledgeRecoveryKit()throws   {try rustCallWithError(FfiConverterTypeServiceError_lift) {
     uniffi_beebeeb_uniffi_fn_method_signupservicehandle_acknowledge_recovery_kit(
-            self.uniffiCloneHandle(),$0
-    )
-}
-}
-    
-    /**
-     * The "I saved it" tick in place of confirming words; needs the same kit outputs as
-     * `acknowledge_recovery_kit`. The phrase is wiped afterwards.
-     */
-open func acknowledgeRecoveryKitSaved()throws   {try rustCallWithError(FfiConverterTypeServiceError_lift) {
-    uniffi_beebeeb_uniffi_fn_method_signupservicehandle_acknowledge_recovery_kit_saved(
             self.uniffiCloneHandle(),$0
     )
 }
@@ -24943,9 +24892,9 @@ public func FfiConverterTypeBreachVerdictDto_lower(_ value: BreachVerdictDto) ->
 public enum CeremonyStepDto: Equatable, Hashable {
     
     case verifyEmail
-    case setPassword
     case savePhrase
     case confirmPhrase
+    case setPassword
     case createAccount
     case done
 
@@ -24971,11 +24920,11 @@ public struct FfiConverterTypeCeremonyStepDto: FfiConverterRustBuffer {
         
         case 1: return .verifyEmail
         
-        case 2: return .setPassword
+        case 2: return .savePhrase
         
-        case 3: return .savePhrase
+        case 3: return .confirmPhrase
         
-        case 4: return .confirmPhrase
+        case 4: return .setPassword
         
         case 5: return .createAccount
         
@@ -24993,15 +24942,15 @@ public struct FfiConverterTypeCeremonyStepDto: FfiConverterRustBuffer {
             writeInt(&buf, Int32(1))
         
         
-        case .setPassword:
+        case .savePhrase:
             writeInt(&buf, Int32(2))
         
         
-        case .savePhrase:
+        case .confirmPhrase:
             writeInt(&buf, Int32(3))
         
         
-        case .confirmPhrase:
+        case .setPassword:
             writeInt(&buf, Int32(4))
         
         
@@ -33020,6 +32969,15 @@ public func breachVerdictCheckFailed(verdict: BreachVerdictDto) -> Bool  {
 })
 }
 /**
+ * The canonical order of the pre-account ceremony: master key first, then the password.
+ */
+public func ceremonyStepOrder() -> [CeremonyStepDto]  {
+    return try!  FfiConverterSequenceTypeCeremonyStepDto.lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_ceremony_step_order($0
+    )
+})
+}
+/**
  * The server step id a ceremony step belongs to (`save_recovery_phrase` for
  * both phrase parts).
  */
@@ -33285,7 +33243,7 @@ public func fitForSeal(s: String) -> String  {
 })
 }
 /**
- * Generate a recovery kit PDF with a title, recovery words, and metadata.
+ * Generate a recovery kit PDF with a title, master key words, and metadata.
  *
  * Returns the raw PDF bytes (valid PDF 1.4).
  */
@@ -34215,6 +34173,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_func_breach_verdict_check_failed() != 45507) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_func_ceremony_step_order() != 31456) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_func_ceremony_step_spec_id() != 23509) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -34284,7 +34245,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_func_fit_for_seal() != 25405) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_func_generate_recovery_pdf() != 58665) {
+    if (uniffi_beebeeb_uniffi_checksum_func_generate_recovery_pdf() != 8641) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_func_generate_share_token() != 31239) {
@@ -34896,10 +34857,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_signupceremonyhandle_acknowledge_phrase() != 41460) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_method_signupceremonyhandle_acknowledge_phrase_saved() != 18930) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_beebeeb_uniffi_checksum_method_signupceremonyhandle_begin_phrase() != 57511) {
+    if (uniffi_beebeeb_uniffi_checksum_method_signupceremonyhandle_begin_phrase() != 30569) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_signupceremonyhandle_challenge_positions() != 57102) {
@@ -35083,9 +35041,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_signupservicehandle_acknowledge_recovery_kit() != 36824) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_beebeeb_uniffi_checksum_method_signupservicehandle_acknowledge_recovery_kit_saved() != 51406) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_signupservicehandle_begin_recovery_kit() != 1819) {
@@ -35670,10 +35625,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_acknowledge_phrase() != 5724) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_acknowledge_phrase_saved() != 52250) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_adopt_phrase() != 26912) {
+    if (uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_adopt_phrase() != 48767) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_breach_request() != 18103) {
@@ -35769,7 +35721,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_constructor_fileprovidercachehandle_open() != 22658) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_constructor_masterkeyhandle_from_recovery_phrase() != 63639) {
+    if (uniffi_beebeeb_uniffi_checksum_constructor_masterkeyhandle_from_recovery_phrase() != 40547) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_constructor_searchindexhandle_build() != 16971) {

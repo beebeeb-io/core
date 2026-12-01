@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Sign-up creates the master key first, then the password: `SignupCeremony::set_password` is refused with `StepNotDone` until the 12 words are confirmed or adopted; new `PRE_ACCOUNT_CEREMONY_ORDER` (wasm `ceremonyStepOrder`, uniffi `ceremony_step_order`); `CeremonyStep` order is now verify email, save, confirm, password, create. Texts, the master key kit (title "Your Beebeeb master key") and docs say "master key" for the 12 words; identifiers, error codes and wire strings are unchanged.
+
 ### Added
 
 - `acknowledge_phrase_saved` in the bindings: wasm `WasmSignupCeremony.acknowledgePhraseSaved` and `SignupFlowJs.acknowledgePhraseSaved`, uniffi `SignupCeremonyHandle.acknowledge_phrase_saved`, `SignupFlowHandle.acknowledge_phrase_saved` and `SignupServiceHandle.acknowledge_recovery_kit_saved`, and `beebeeb_client` `SignupService::acknowledge_recovery_kit_saved` (same kit rule as `acknowledge_recovery_kit`). Swift, Kotlin and header bindings regenerated.
