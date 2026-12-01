@@ -238,7 +238,7 @@ fn debug_prints_hold_no_secret() {
     // what a leak would look like: the whole phrase, and each word as a quoted string value.
     let phrase: Vec<&str> = words.iter().map(|w| w.as_str()).collect();
     assert!(!dbg.contains(&phrase.join(" ")));
-    for w in &words {
+    for w in &phrase {
         assert!(!dbg.contains(&format!("\"{w}\"")), "Debug leaks a phrase word");
     }
     assert!(!dbg.contains("correct horse"));
