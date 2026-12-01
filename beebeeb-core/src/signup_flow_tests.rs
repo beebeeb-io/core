@@ -234,7 +234,12 @@ fn debug_prints_hold_no_secret() {
     let words = f.phrase_words().unwrap();
     let dbg = format!("{f:?}");
     assert!(!dbg.contains("tkt"));
-    assert!(!dbg.contains(words[0].as_str()));
+    // A short BIP39 word (act, art, step...) can appear in a field name by chance, so check
+    // what a leak would look like: the whole phrase, and each word as a quoted string value.
+    assert!(!dbg.contains(&words.join(" ")));
+    for w in &words {
+        assert!(!dbg.contains(&format!("\"{w}\"")), "Debug leaks a phrase word");
+    }
     assert!(!dbg.contains("correct horse"));
 }
 
