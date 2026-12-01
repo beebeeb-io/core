@@ -274,6 +274,7 @@ const folderKey = H(V.link.k_c_hex); // 32-byte folder key (K_c)
 const childKey = H(V.child.child_key_hex); // 32-byte child key
 const fileId = H(V.fileKey.file_id_hex);
 const fileIdStr = V.chunk.file_id;
+const FOREIGN_ITEM_ID = '33333333-3333-8333-8333-333333333333';
 const itemId = V.child.item_id;
 const sharedFolderId = V.child.shared_folder_id;
 const plaintext = H(V.chunk.plaintext_hex);
@@ -751,14 +752,14 @@ const CALLS = {
     s.secret('file key (in)', fileKey);
     s.secret(
       'wrapped file key (out)',
-      wasm.wrapOwnerFileKey(H(v.master_key_hex), V.chunk.file_id, fileKey),
+      wasm.wrapOwnerFileKey(H(v.master_key_hex), FOREIGN_ITEM_ID, fileKey),
     );
   },
   unwrapOwnerFileKey: (s) => {
     const v = V.custody;
-    const frame = wasm.wrapOwnerFileKey(H(v.master_key_hex), V.chunk.file_id, fileKey);
+    const frame = wasm.wrapOwnerFileKey(H(v.master_key_hex), FOREIGN_ITEM_ID, fileKey);
     s.secret('master key (in)', H(v.master_key_hex));
-    s.secret('file key (out)', attempt(() => wasm.unwrapOwnerFileKey(H(v.master_key_hex), V.chunk.file_id, frame)));
+    s.secret('file key (out)', attempt(() => wasm.unwrapOwnerFileKey(H(v.master_key_hex), FOREIGN_ITEM_ID, frame)));
   },
   openLegacyInviteOwnerCopy: (s) => {
     const v = V.invite;
