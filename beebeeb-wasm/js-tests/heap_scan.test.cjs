@@ -470,7 +470,6 @@ const CALLS = {
   },
   'WasmSignupCeremony.acknowledgePhraseSaved': (s) => {
     const c = new wasm.WasmSignupCeremony(12, false, 4, false, true);
-    c.setPasswordUnchecked(PASSWORD, PASSWORD);
     c.beginPhrase();
     attempt(() => c.acknowledgePhraseSaved()); // refused: the phrase was not read yet
     // The ceremony draws a random phrase: scan for what phrase() returns, not the fixture.
