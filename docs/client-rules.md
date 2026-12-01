@@ -33,6 +33,7 @@ transfer or image encoding, reports the outcome, and renders core events.
 Sign-up can adopt an existing master key (an offline Pass vault's) with `SignupFlow::adopt_phrase`
 instead of generating one: core normalizes and checks it, derives the master key, `x25519` key and
 `recovery_check` from it, and treats it as confirmed. A client passes the typed words and nothing else.
+After showing the phrase, a client acknowledges with `acknowledge_phrase_saved` (core wipes the phrase) instead of asking for words back.
 
 ## Native client boundary
 

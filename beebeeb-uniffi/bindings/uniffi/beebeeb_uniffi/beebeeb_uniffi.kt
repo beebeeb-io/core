@@ -1364,6 +1364,8 @@ external fun uniffi_beebeeb_uniffi_checksum_method_signupceremonyhandle_account_
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_signupceremonyhandle_acknowledge_phrase(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_signupceremonyhandle_acknowledge_phrase_saved(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_signupceremonyhandle_begin_phrase(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_signupceremonyhandle_challenge_positions(
@@ -1487,6 +1489,8 @@ external fun uniffi_beebeeb_uniffi_checksum_method_recoverykithandle_words(
 external fun uniffi_beebeeb_uniffi_checksum_method_signupservicehandle_abandon(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_signupservicehandle_acknowledge_recovery_kit(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_signupservicehandle_acknowledge_recovery_kit_saved(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_signupservicehandle_begin_recovery_kit(
 ): Short
@@ -1875,6 +1879,8 @@ external fun uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_set_pass
 external fun uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_start(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_acknowledge_phrase(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_acknowledge_phrase_saved(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_adopt_phrase(
 ): Short
@@ -2414,6 +2420,8 @@ external fun uniffi_beebeeb_uniffi_fn_method_signupceremonyhandle_account_create
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_method_signupceremonyhandle_acknowledge_phrase(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
+external fun uniffi_beebeeb_uniffi_fn_method_signupceremonyhandle_acknowledge_phrase_saved(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
 external fun uniffi_beebeeb_uniffi_fn_method_signupceremonyhandle_begin_phrase(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 external fun uniffi_beebeeb_uniffi_fn_method_signupceremonyhandle_challenge_positions(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -2575,6 +2583,8 @@ external fun uniffi_beebeeb_uniffi_fn_free_signupservicehandle(`handle`: Long,un
 external fun uniffi_beebeeb_uniffi_fn_method_signupservicehandle_abandon(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 external fun uniffi_beebeeb_uniffi_fn_method_signupservicehandle_acknowledge_recovery_kit(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_beebeeb_uniffi_fn_method_signupservicehandle_acknowledge_recovery_kit_saved(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 external fun uniffi_beebeeb_uniffi_fn_method_signupservicehandle_begin_recovery_kit(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
@@ -3163,6 +3173,8 @@ external fun uniffi_beebeeb_uniffi_fn_free_signupflowhandle(`handle`: Long,uniff
 external fun uniffi_beebeeb_uniffi_fn_constructor_signupflowhandle_new(`policyResponse`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_method_signupflowhandle_acknowledge_phrase(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_beebeeb_uniffi_fn_method_signupflowhandle_acknowledge_phrase_saved(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 external fun uniffi_beebeeb_uniffi_fn_method_signupflowhandle_adopt_phrase(`ptr`: Long,`phrase`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
@@ -4229,6 +4241,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_signupceremonyhandle_acknowledge_phrase() != 41460.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_signupceremonyhandle_acknowledge_phrase_saved() != 18930.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_signupceremonyhandle_begin_phrase() != 30569.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -4413,6 +4428,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_signupservicehandle_acknowledge_recovery_kit() != 36824.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_signupservicehandle_acknowledge_recovery_kit_saved() != 51406.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_signupservicehandle_begin_recovery_kit() != 1819.toShort()) {
@@ -4995,6 +5013,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_acknowledge_phrase() != 5724.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_acknowledge_phrase_saved() != 52250.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_adopt_phrase() != 48767.toShort()) {
@@ -25342,6 +25363,12 @@ public interface SignupCeremonyHandleInterface {
     fun `acknowledgePhrase`()
     
     /**
+     * The "I saved it" tick in place of confirming words. Throws until the phrase was read;
+     * the phrase is unavailable afterwards.
+     */
+    fun `acknowledgePhraseSaved`()
+    
+    /**
      * Generate the master key (12 words) and the key derived from it (Argon2id, about a second).
      * Idempotent.
      */
@@ -25583,6 +25610,23 @@ open class SignupCeremonyHandle: Disposable, AutoCloseable, SignupCeremonyHandle
     callWithHandle {
     uniffiRustCallWithError(OnboardingException) { _status ->
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_signupceremonyhandle_acknowledge_phrase(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * The "I saved it" tick in place of confirming words. Throws until the phrase was read;
+     * the phrase is unavailable afterwards.
+     */
+    @Throws(OnboardingException::class)override fun `acknowledgePhraseSaved`()
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(OnboardingException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_signupceremonyhandle_acknowledge_phrase_saved(
         it,
         _status)
 }
@@ -25953,6 +25997,12 @@ public interface SignupFlowHandleInterface {
     fun `acknowledgePhrase`()
     
     /**
+     * The "I saved it" tick in place of confirming words. Refused until the phrase was read;
+     * the phrase is unavailable afterwards.
+     */
+    fun `acknowledgePhraseSaved`()
+    
+    /**
      * Take an existing master key instead of a new one; counts as confirmed.
      */
     fun `adoptPhrase`(`phrase`: kotlin.String)
@@ -26126,6 +26176,23 @@ open class SignupFlowHandle: Disposable, AutoCloseable, SignupFlowHandleInterfac
     callWithHandle {
     uniffiRustCallWithError(SignupFlowFfiException) { _status ->
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_signupflowhandle_acknowledge_phrase(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * The "I saved it" tick in place of confirming words. Refused until the phrase was read;
+     * the phrase is unavailable afterwards.
+     */
+    @Throws(SignupFlowFfiException::class)override fun `acknowledgePhraseSaved`()
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(SignupFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_signupflowhandle_acknowledge_phrase_saved(
         it,
         _status)
 }
@@ -26526,6 +26593,12 @@ public interface SignupServiceHandleInterface {
     
     fun `acknowledgeRecoveryKit`()
     
+    /**
+     * The "I saved it" tick in place of confirming words; needs the same kit outputs as
+     * `acknowledge_recovery_kit`. The phrase is wiped afterwards.
+     */
+    fun `acknowledgeRecoveryKitSaved`()
+    
     fun `beginRecoveryKit`(): RecoveryKitHandle
     
     fun `challengePositions`(): List<kotlin.UInt>
@@ -26666,6 +26739,23 @@ open class SignupServiceHandle: Disposable, AutoCloseable, SignupServiceHandleIn
     callWithHandle {
     uniffiRustCallWithError(ServiceException) { _status ->
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_signupservicehandle_acknowledge_recovery_kit(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * The "I saved it" tick in place of confirming words; needs the same kit outputs as
+     * `acknowledge_recovery_kit`. The phrase is wiped afterwards.
+     */
+    @Throws(ServiceException::class)override fun `acknowledgeRecoveryKitSaved`()
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(ServiceException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_signupservicehandle_acknowledge_recovery_kit_saved(
         it,
         _status)
 }

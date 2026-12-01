@@ -12105,6 +12105,12 @@ public protocol SignupCeremonyHandleProtocol: AnyObject, Sendable {
     func acknowledgePhrase() throws 
     
     /**
+     * The "I saved it" tick in place of confirming words. Throws until the phrase was read;
+     * the phrase is unavailable afterwards.
+     */
+    func acknowledgePhraseSaved() throws 
+    
+    /**
      * Generate the master key (12 words) and the key derived from it (Argon2id, about a second).
      * Idempotent.
      */
@@ -12290,6 +12296,17 @@ open func accountCreated()throws  -> MasterKeyHandle  {
      */
 open func acknowledgePhrase()throws   {try rustCallWithError(FfiConverterTypeOnboardingError_lift) {
     uniffi_beebeeb_uniffi_fn_method_signupceremonyhandle_acknowledge_phrase(
+            self.uniffiCloneHandle(),$0
+    )
+}
+}
+    
+    /**
+     * The "I saved it" tick in place of confirming words. Throws until the phrase was read;
+     * the phrase is unavailable afterwards.
+     */
+open func acknowledgePhraseSaved()throws   {try rustCallWithError(FfiConverterTypeOnboardingError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_signupceremonyhandle_acknowledge_phrase_saved(
             self.uniffiCloneHandle(),$0
     )
 }
@@ -12507,6 +12524,12 @@ public protocol SignupFlowHandleProtocol: AnyObject, Sendable {
     func acknowledgePhrase() throws 
     
     /**
+     * The "I saved it" tick in place of confirming words. Refused until the phrase was read;
+     * the phrase is unavailable afterwards.
+     */
+    func acknowledgePhraseSaved() throws 
+    
+    /**
      * Take an existing master key instead of a new one; counts as confirmed.
      */
     func adoptPhrase(phrase: String) throws 
@@ -12631,6 +12654,17 @@ public convenience init(policyResponse: AuthHttpResponse)throws  {
     
 open func acknowledgePhrase()throws   {try rustCallWithError(FfiConverterTypeSignupFlowFfiError_lift) {
     uniffi_beebeeb_uniffi_fn_method_signupflowhandle_acknowledge_phrase(
+            self.uniffiCloneHandle(),$0
+    )
+}
+}
+    
+    /**
+     * The "I saved it" tick in place of confirming words. Refused until the phrase was read;
+     * the phrase is unavailable afterwards.
+     */
+open func acknowledgePhraseSaved()throws   {try rustCallWithError(FfiConverterTypeSignupFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_signupflowhandle_acknowledge_phrase_saved(
             self.uniffiCloneHandle(),$0
     )
 }
@@ -12858,6 +12892,12 @@ public protocol SignupServiceHandleProtocol: AnyObject, Sendable {
     
     func acknowledgeRecoveryKit() throws 
     
+    /**
+     * The "I saved it" tick in place of confirming words; needs the same kit outputs as
+     * `acknowledge_recovery_kit`. The phrase is wiped afterwards.
+     */
+    func acknowledgeRecoveryKitSaved() throws 
+    
     func beginRecoveryKit() throws  -> RecoveryKitHandle
     
     func challengePositions() throws  -> [UInt32]
@@ -12943,6 +12983,17 @@ open func abandon()throws   {try rustCallWithError(FfiConverterTypeServiceError_
     
 open func acknowledgeRecoveryKit()throws   {try rustCallWithError(FfiConverterTypeServiceError_lift) {
     uniffi_beebeeb_uniffi_fn_method_signupservicehandle_acknowledge_recovery_kit(
+            self.uniffiCloneHandle(),$0
+    )
+}
+}
+    
+    /**
+     * The "I saved it" tick in place of confirming words; needs the same kit outputs as
+     * `acknowledge_recovery_kit`. The phrase is wiped afterwards.
+     */
+open func acknowledgeRecoveryKitSaved()throws   {try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_signupservicehandle_acknowledge_recovery_kit_saved(
             self.uniffiCloneHandle(),$0
     )
 }
@@ -34857,6 +34908,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_signupceremonyhandle_acknowledge_phrase() != 41460) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_signupceremonyhandle_acknowledge_phrase_saved() != 18930) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_signupceremonyhandle_begin_phrase() != 30569) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -35041,6 +35095,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_signupservicehandle_acknowledge_recovery_kit() != 36824) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_signupservicehandle_acknowledge_recovery_kit_saved() != 51406) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_signupservicehandle_begin_recovery_kit() != 1819) {
@@ -35623,6 +35680,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_acknowledge_phrase() != 5724) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_acknowledge_phrase_saved() != 52250) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_adopt_phrase() != 48767) {

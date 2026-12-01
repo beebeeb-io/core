@@ -386,6 +386,30 @@ fn recovery_kit_requires_pdf_and_text_but_not_print() {
     signup.acknowledge_recovery_kit().unwrap();
 }
 
+#[test]
+fn acknowledge_recovery_kit_saved_needs_the_kit_and_wipes_the_phrase() {
+    let mut signup = SignupService::new(
+        "person@example.test",
+        CeremonyConfig {
+            password_policy: PasswordPolicy::from_server(12),
+            email_verification_required: false,
+            verify_word_count: 3,
+            breach: BreachPolicy::NotRequired,
+        },
+    )
+    .unwrap();
+    assert!(signup.acknowledge_recovery_kit_saved().is_err());
+    let _kit = signup.begin_recovery_kit().unwrap();
+    signup.mark_recovery_output_saved(RecoveryKitOutput::Pdf);
+    assert!(matches!(
+        signup.acknowledge_recovery_kit_saved(),
+        Err(AuthError::RecoveryKitIncomplete)
+    ));
+    signup.mark_recovery_output_saved(RecoveryKitOutput::Text);
+    signup.acknowledge_recovery_kit_saved().unwrap();
+    assert!(signup.begin_recovery_kit().is_err());
+}
+
 #[tokio::test]
 async fn signup_email_uses_the_shared_unicode_canonical_form() {
     let transport = Arc::new(ScriptedTransport::json(

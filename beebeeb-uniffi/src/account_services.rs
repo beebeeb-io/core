@@ -1059,6 +1059,18 @@ impl SignupServiceHandle {
             .map_err(|_| invalid())
     }
 
+    /// The "I saved it" tick in place of confirming words; needs the same kit outputs as
+    /// `acknowledge_recovery_kit`. The phrase is wiped afterwards.
+    pub fn acknowledge_recovery_kit_saved(&self) -> Result<(), ServiceError> {
+        self.state
+            .lock()
+            .map_err(|_| unavailable())?
+            .as_mut()
+            .ok_or_else(invalid)?
+            .acknowledge_recovery_kit_saved()
+            .map_err(|_| invalid())
+    }
+
     pub fn challenge_positions(&self) -> Result<Vec<u32>, ServiceError> {
         self.state
             .lock()

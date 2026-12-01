@@ -159,6 +159,8 @@ const AUDITED = [
   { name: 'WasmSignupCeremony.setPasswordUnchecked', line: 1440 },
   { name: 'WasmSignupCeremony.beginPhrase', line: 1460 },
   { name: 'WasmSignupCeremony.confirmPhrase', line: 1490 },
+  { name: 'WasmSignupCeremony.acknowledgePhraseSaved', line: 1502 },
+  { name: 'SignupFlowJs.acknowledgePhraseSaved', line: 159 }, // beebeeb-wasm/src/exports/signup_flow.rs
   { name: 'WasmSignupCeremony.startRegistration', line: 1504 },
   { name: 'WasmSignupCeremony.finishRegistration', line: 1514 },
   { name: 'generate_recovery_pdf', line: 1639 },
@@ -273,6 +275,8 @@ const folderKey = H(V.link.k_c_hex); // 32-byte folder key (K_c)
 const childKey = H(V.child.child_key_hex); // 32-byte child key
 const fileId = H(V.fileKey.file_id_hex);
 const fileIdStr = V.chunk.file_id;
+// L8 owner file-key adoption only accepts a foreign (v8) item id.
+const FOREIGN_ITEM_ID = '33333333-3333-8333-8333-333333333333';
 const itemId = V.child.item_id;
 const sharedFolderId = V.child.shared_folder_id;
 const plaintext = H(V.chunk.plaintext_hex);
@@ -465,6 +469,27 @@ const CALLS = {
     s.secret('phrase (in)', phraseBytes);
     attempt(() => c.confirmPhrase(Array.from(c.challengePositions(), (p) => words[p - 1])));
     c.free();
+  },
+  'WasmSignupCeremony.acknowledgePhraseSaved': (s) => {
+    const c = new wasm.WasmSignupCeremony(12, false, 4, false, true);
+    c.beginPhrase();
+    attempt(() => c.acknowledgePhraseSaved()); // refused: the phrase was not read yet
+    // The ceremony draws a random phrase: scan for what phrase() returns, not the fixture.
+    const shown = attempt(() => c.phrase());
+    if (typeof shown === 'string') s.secret('phrase (returned)', Buffer.from(shown, 'utf8'));
+    attempt(() => c.acknowledgePhraseSaved());
+    c.free();
+  },
+  'SignupFlowJs.acknowledgePhraseSaved': (s) => {
+    const f = new wasm.SignupFlow(200, '{"policy":{"password":{"min_length":12}}}');
+    attempt(() => f.sendCode('anna@example.eu'));
+    attempt(() => f.onCodeSent(200, '{}', undefined));
+    attempt(() => f.setPassword(PASSWORD, PASSWORD));
+    // The flow draws a random phrase: scan for the words phraseWords() returns, not the fixture.
+    const shown = attempt(() => f.phraseWords());
+    if (Array.isArray(shown)) s.secret('phrase (returned)', Buffer.from(shown.join(' '), 'utf8'));
+    attempt(() => f.acknowledgePhraseSaved());
+    f.free();
   },
   'WasmSignupCeremony.startRegistration': (s) => {
     const c = new wasm.WasmSignupCeremony(12, false, 4, false, true);
@@ -742,14 +767,14 @@ const CALLS = {
     s.secret('file key (in)', fileKey);
     s.secret(
       'wrapped file key (out)',
-      wasm.wrapOwnerFileKey(H(v.master_key_hex), V.chunk.file_id, fileKey),
+      wasm.wrapOwnerFileKey(H(v.master_key_hex), FOREIGN_ITEM_ID, fileKey),
     );
   },
   unwrapOwnerFileKey: (s) => {
     const v = V.custody;
-    const frame = wasm.wrapOwnerFileKey(H(v.master_key_hex), V.chunk.file_id, fileKey);
+    const frame = wasm.wrapOwnerFileKey(H(v.master_key_hex), FOREIGN_ITEM_ID, fileKey);
     s.secret('master key (in)', H(v.master_key_hex));
-    s.secret('file key (out)', attempt(() => wasm.unwrapOwnerFileKey(H(v.master_key_hex), V.chunk.file_id, frame)));
+    s.secret('file key (out)', attempt(() => wasm.unwrapOwnerFileKey(H(v.master_key_hex), FOREIGN_ITEM_ID, frame)));
   },
   openLegacyInviteOwnerCopy: (s) => {
     const v = V.invite;

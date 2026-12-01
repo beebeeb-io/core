@@ -658,6 +658,13 @@ New module `beebeeb_core::share_flow` (`member`, `link`; B05c: `folder` with `fo
 and (B05c) `Method::Put`, with their `account_flows` arms. `ShareFlowError::FolderInviteUnsupported` is gone (B05c):
 four folder codes replace it. B05e: `share_flow::safety` (`safety_number(master, …)`, `key_fingerprint`), `share_flow::access::set_member_access_request(id, MemberPermission)`, `ShareFlowError::PeerKeyChanged` (`peer_key_changed`), `InviteOutcome::PeerKeyChanged` and the sealed `recipient_public_key` on `Shared` / `AwaitingApproval`, a required `PeerKeyExpectation` on `MemberInvite::start` / `FolderInviteInput.peer_key` / `approve_request` (the only public member seal; `seal_file_key_for_member` is `pub(crate)`) (which now returns `SealedApproval`), and `Method::Patch` with its `account_flows` arm.
 
+### Acknowledge the phrase without confirming words
+
+Additive. `acknowledge_phrase_saved` (core, on main) is now wrapped: WASM `WasmSignupCeremony.acknowledgePhraseSaved`,
+`SignupFlowJs.acknowledgePhraseSaved`; UniFFI `SignupCeremonyHandle.acknowledge_phrase_saved`,
+`SignupFlowHandle.acknowledge_phrase_saved`, `SignupServiceHandle.acknowledge_recovery_kit_saved`; Rust
+`beebeeb_client::auth::SignupService::acknowledge_recovery_kit_saved`. Refused until the phrase was read; it wipes the phrase.
+
 ### Account, signup and recovery flows (0.2.8)
 
 Desktop v2 B10b: server PR #422's routes wired into `account_flows` and `auth_flow`, and the bindings for B11's
