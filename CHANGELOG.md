@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `SignupCeremony::acknowledge_phrase_saved` and `WasmSignupCeremony.acknowledgePhraseSaved()`: the one-tap "I saved it" step, refused until `phrase()` was read (backport of core main).
 - `beebeeb-transfer`, the L2 driver crate for direct S3 downloads (task 2173, plan K2):
   `download()` drives core's `DownloadPlanner` over any `DirectIo` transport (API calls,
   bounded storage GETs, the pinned per-chunk route, injected sleep and clocks), decrypts
