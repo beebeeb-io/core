@@ -11,7 +11,10 @@ use uuid::Uuid;
 use super::TempDir;
 use crate::pass::{Handoff, PassFs, handoff, run_pass_with};
 use crate::walk::walk_with_paths;
-use crate::{BackupHost, DeviceTree, Fingerprint, HostError, UploadRequest, fingerprint, run_pass};
+use crate::{
+    BackupHost, DeviceTree, Fingerprint, HostError, UploadRequest, fingerprint, run_pass, run_pass_walked,
+    walk_source_leaving_out,
+};
 
 const BUDGET: PassBudget = PassBudget {
     max_uploads: 256,
@@ -534,6 +537,86 @@ async fn run_pass_never_queues_from_an_excluded_path() {
     assert_eq!(report.queued, 1);
     assert_eq!(report.skipped, BTreeMap::from([(SkipReason::Excluded, 1)]));
     assert_eq!(host.calls("enqueue_upload"), ["enqueue_upload a.jpg"]);
+}
+
+/// A pass handed a walk plans from it and does not walk again: a file written
+/// after the walk was made is not queued (desktop dm-145: one walk per pass).
+#[tokio::test]
+async fn run_pass_walked_plans_from_the_given_walk_and_never_walks_again() {
+    let src = TempDir::new("walked");
+    src.write("a.jpg", b"aa");
+    src.write("2026/b.jpg", b"bbb");
+    let walk = walk_source_leaving_out(src.path(), &[], &mut |_| false).expect("walk");
+    assert_eq!(walk.result().entries.len(), 3);
+    src.write("c.jpg", b"c");
+    let host = FakeHost::new();
+    let report = run_pass_walked(&host, src.path(), &[], &Category::Pictures, BUDGET, Some(walk))
+        .await
+        .expect("pass");
+    assert_eq!(report.queued, 2);
+    let mut queued = host.calls("enqueue_upload");
+    queued.sort();
+    assert_eq!(queued, ["enqueue_upload 2026/b.jpg", "enqueue_upload a.jpg"]);
+
+    // Without a walk it is run_pass: it walks, and finds c.jpg.
+    let host = FakeHost::new();
+    let report = run_pass_walked(&host, src.path(), &[], &Category::Pictures, BUDGET, None)
+        .await
+        .expect("pass");
+    assert_eq!(report.queued, 3);
+}
+
+/// A folder the client's rule leaves out is an excluded path: counted as
+/// excluded, never descended into, nothing under it queued. The rule is asked
+/// about folders only.
+#[tokio::test]
+async fn run_pass_walked_never_queues_from_a_folder_left_out() {
+    let src = TempDir::new("leftout");
+    src.write("proj/keep.txt", b"k");
+    src.write("proj/target/debug/x.o", b"xx");
+    let mut asked = Vec::new();
+    let walk = walk_source_leaving_out(src.path(), &[], &mut |path| {
+        asked.push(path.strip_prefix(src.path()).expect("under the root").to_path_buf());
+        path.ends_with("target")
+    })
+    .expect("walk");
+    asked.sort();
+    assert_eq!(
+        asked,
+        [
+            std::path::PathBuf::from("proj"),
+            std::path::PathBuf::from("proj/target")
+        ],
+        "asked about each folder it would enter, never about a file or inside a folder left out"
+    );
+    assert_eq!(
+        walk.result().skipped,
+        [("proj/target".to_string(), SkipReason::Excluded)]
+    );
+    let host = FakeHost::new();
+    let report = run_pass_walked(&host, src.path(), &[], &Category::Pictures, BUDGET, Some(walk))
+        .await
+        .expect("pass");
+    assert_eq!(report.skipped, BTreeMap::from([(SkipReason::Excluded, 1)]));
+    assert_eq!(host.calls("enqueue_upload"), ["enqueue_upload proj/keep.txt"]);
+}
+
+/// A walk of another folder, or with other excluded paths, is refused before
+/// the host is asked anything.
+#[tokio::test]
+async fn run_pass_walked_refuses_a_walk_of_another_folder() {
+    let (src, other) = (TempDir::new("walkedsrc"), TempDir::new("walkedother"));
+    src.write("a.jpg", b"aa");
+    other.write("b.jpg", b"bb");
+    let host = FakeHost::new();
+    let walk = walk_source_leaving_out(other.path(), &[], &mut |_| false).expect("walk");
+    let refused = run_pass_walked(&host, src.path(), &[], &Category::Pictures, BUDGET, Some(walk)).await;
+    assert!(refused.is_err());
+    let sync_root = src.path().join("Beebeeb");
+    let walk = walk_source_leaving_out(src.path(), &[], &mut |_| false).expect("walk");
+    let refused = run_pass_walked(&host, src.path(), &[sync_root], &Category::Pictures, BUDGET, Some(walk)).await;
+    assert!(refused.is_err());
+    assert!(host.state().calls.is_empty(), "refused before any host call");
 }
 
 /// Review finding 2: a listing that misses a page proves no deletion, so a
