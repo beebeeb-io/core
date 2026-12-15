@@ -253,7 +253,8 @@ impl Client {
         write_lock_flag(store, LOCK_ASK_AT_START, false).map_err(Into::into)
     }
 
-    /// The per-device "app lock" setting, on by default. Off means the app does not lock its
+    /// The per-device "app lock" setting: on by default, off by default on a Mac without Touch
+    /// ID only (`beebeeb_api::flows::app_lock_default`). Off means the app does not lock its
     /// screen by itself: it starts open ([`Client::start_from_store`]) and the automatic lock
     /// ([`Client::lock_after_away`]) changes nothing. "Lock now" ([`Client::lock_screen`])
     /// still locks, and the vault level does not follow it.

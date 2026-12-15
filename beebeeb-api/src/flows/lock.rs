@@ -227,18 +227,37 @@ pub const fn away_locks_screen(app_lock: Option<bool>) -> bool {
 }
 
 /// What the host states about the device it runs on, for the app lock of an owner who never
-/// chose ([`app_lock_default`]). It is a statement about the device as it is when the host
-/// asks: never stored, and never a proof.
+/// chose ([`app_lock_default`]). Never a proof. A Mac's host makes the statement with
+/// [`mac_app_lock_device`], from what it sees now and what it remembers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AppLockDevice {
-    /// A Mac on which Touch ID cannot confirm the person: no sensor is within reach (none built
-    /// in, none paired, or the lid is closed on it), or no finger was added. The screen lock
-    /// opens with the typed account password alone there.
+    /// A Mac that has no Touch ID for this owner: Touch ID cannot confirm the person now (no
+    /// sensor built in or paired, or no finger added) and never could while this owner was
+    /// signed in on it. The screen lock opens with the typed account password alone there.
     MacWithoutTouchId,
-    /// Every other device, and a host that states nothing: a Mac with Touch ID, a Windows PC
-    /// (with or without Windows Hello), Linux, a phone.
+    /// Every other device, and a host that states nothing: a Mac with Touch ID (also while its
+    /// sensor is out of reach: a closed lid, a keyboard switched off), a Windows PC (with or
+    /// without Windows Hello), Linux, a phone.
     #[default]
     Other,
+}
+
+/// The statement of a Mac's host ([`AppLockDevice`]). `touch_confirms_now`: Touch ID can
+/// confirm the person right now. `touch_confirmed_before`: it could at an earlier time for
+/// this sign-in on this Mac (the host keeps that beside the lock entries, and counts a record
+/// it cannot read as "it could").
+///
+/// A Mac that has had Touch ID never becomes one without it. A closed lid, a keyboard switched
+/// off or unpaired, or an answer of the system the host does not know would otherwise turn
+/// off, with no proof, a lock that was on (owner ruling 2026-12-15: "with Touch ID
+/// unchanged"). The other way round needs no proof: a Mac that gains Touch ID gets the
+/// default of a Mac that has it.
+pub const fn mac_app_lock_device(touch_confirms_now: bool, touch_confirmed_before: bool) -> AppLockDevice {
+    if touch_confirms_now || touch_confirmed_before {
+        AppLockDevice::Other
+    } else {
+        AppLockDevice::MacWithoutTouchId
+    }
 }
 
 /// The app lock of a device that stores no entry for it: the owner never chose. On (owner
@@ -368,6 +387,20 @@ mod tests {
         assert!(app_lock_default(AppLockDevice::Other));
         // A host that states nothing is every other device: on.
         assert!(app_lock_default(AppLockDevice::default()));
+    }
+
+    #[test]
+    fn a_mac_that_has_had_touch_id_never_becomes_one_without_it() {
+        // Touch ID confirms now: a Mac with Touch ID, whatever was before.
+        assert_eq!(mac_app_lock_device(true, false), AppLockDevice::Other);
+        assert_eq!(mac_app_lock_device(true, true), AppLockDevice::Other);
+        // Its sensor is out of reach (a closed lid, a keyboard off): still a Mac with Touch
+        // ID, so a lock that was on by default is not turned off without a proof.
+        assert_eq!(mac_app_lock_device(false, true), AppLockDevice::Other);
+        assert!(app_lock_default(mac_app_lock_device(false, true)));
+        // It never could: the one device whose default is off.
+        assert_eq!(mac_app_lock_device(false, false), AppLockDevice::MacWithoutTouchId);
+        assert!(!app_lock_default(mac_app_lock_device(false, false)));
     }
 
     #[test]

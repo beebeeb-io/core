@@ -18,7 +18,7 @@ never calls either one encryption of the device.
 | Opened with | platform user verification (Windows Hello) first, or the account password | the account password proven to the server (plus the authenticator code when the account has one), then core's known-device unlock |
 | Network needed to open | no (password: checked locally when the server cannot be reached) | yes |
 | Survives a restart | the app starts screen-locked, unless the owner turned app lock off | yes: a closed vault stays closed until the strong unlock |
-| Default | on ("app lock"): the app opens in this state at every start and locks again after the chosen delay away | off; on with "Ask for my password when Beebeeb starts" |
+| Default | on ("app lock"): the app opens in this state at every start and locks again after the chosen delay away; off on a Mac without Touch ID (2026-12-15, section 10) | off; on with "Ask for my password when Beebeeb starts" |
 | Turned off | app lock off: the app starts open and never locks by itself; "Lock" by hand still locks | (app lock does not reach this level) |
 
 ## 1. Defaults
@@ -512,8 +512,9 @@ Windows Hello or the password, and locks again after the chosen delay away).
   of the screen level only, so the bar is exactly the proof that opens that level. Asking for the
   server-proven password (as the vault-level start setting does) would make the switch unusable offline
   and protect nothing more: whoever passes the screen unlock holds the open app already.
-- Decision (O-core-applock, 2026-11-14): the setting is a per-device store entry (`lock.app_lock`, absent
-  and unreadable count as on) that the host passes in as a fact, never state held by `LockFlow`, because
+- Decision (O-core-applock, 2026-11-14): the setting is a per-device store entry (`lock.app_lock`; unreadable
+  counts as on, and so did absent until the 2026-12-15 ruling made it the device's default) that the host
+  passes in as a fact, never state held by `LockFlow`, because
   the flow holds progress only, and one source of truth keeps the switch and the next start from
   disagreeing (an app-only sign-out keeps the lock entries).
 - Decision (O-core-applock, 2026-11-14): every lock the host applies by itself (the away delay and the
@@ -533,7 +534,8 @@ and nothing else of the 2026-11-14 ruling.
 
 - Decision (2026-12-15): what an absent `lock.app_lock` entry reads as is a rule of core,
   `flows::app_lock_default(AppLockDevice)`: on, and off only for `AppLockDevice::MacWithoutTouchId` (a
-  Mac on which Touch ID cannot confirm the person: no sensor within reach, or no finger added), because
+  Mac that has no Touch ID for this owner: no sensor built in or paired, or no finger added, and it
+  never could confirm the person there; see the last decision of this section), because
   there the screen lock opens with the typed account password alone and a lock nobody asked for costs
   that password every time the person comes back. The host states the device, as it states the stored
   entry: core cannot ask a sensor.
@@ -546,6 +548,15 @@ and nothing else of the 2026-11-14 ruling.
   switch), never stored, so the person "never chose" stays true and a Mac that gains Touch ID (a finger
   added) gets the default of a Mac with Touch ID. The `beebeeb-client` binding is
   `Client::set_app_lock_device` (a client nobody told is `AppLockDevice::Other`: absent is on).
+- Decision (2026-12-15, after review): a Mac that has had Touch ID never becomes one without it. What a
+  sensor says now is not enough: a closed lid, a keyboard switched off or unpaired, or an answer of the
+  system the host does not know would read as "no Touch ID" and turn off, with no proof, a lock that was
+  on by default ("with Touch ID unchanged"). So a Mac's host states the device with
+  `flows::mac_app_lock_device(touch_confirms_now, touch_confirmed_before)`: `MacWithoutTouchId` only
+  when Touch ID cannot confirm now and never could for this sign-in on this Mac. The host keeps "it
+  could" beside the lock entries (the desktop engine: `lock.touch_seen`, removed with them) and counts a
+  record it cannot read as "it could". The other direction needs no proof: the default only ever turns
+  on by it.
 - What keeps unsaved work behind a lock is the host's (the open document is covered, not closed); core's
   screen lock never asked a host to close anything.
 

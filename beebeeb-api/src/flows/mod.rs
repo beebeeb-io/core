@@ -8,8 +8,8 @@ mod sign_in;
 
 pub use lock::{
     AppLockDevice, Call, CallRefused, LockFlow, LockLevel, LockState, ScreenProof, StartFacts, app_lock_default,
-    app_lock_may_change, away_locks_screen, call_may_run, closed_vault_allows, key_may_be_loaded, screen_locked_allows,
-    work_may_run,
+    app_lock_may_change, away_locks_screen, call_may_run, closed_vault_allows, key_may_be_loaded, mac_app_lock_device,
+    screen_locked_allows, work_may_run,
 };
 pub use permissions::{
     LockedAction, SessionKeyState, SignOutAdvice, locked_account_allows, password_change_keeps_session, sign_out_advice,

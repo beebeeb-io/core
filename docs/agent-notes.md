@@ -498,6 +498,10 @@ check record and wrong-try rule `beebeeb_core::screen_lock`, and the service on 
   device (`Client::set_app_lock_device`, `Other` when it says nothing) before the start and whenever
   it changes. Only the absent entry follows it: a stored choice stands, an unreadable entry is on,
   a closed vault stays closed, "Lock now" locks, and turning it off by hand still needs its proof.
+  A Mac's host states the device with `flows::mac_app_lock_device(touch now, touch before)`: a Mac
+  that has had Touch ID never becomes one without it (a closed lid or a keyboard switched off must
+  not turn off, with no proof, a lock that was on); the host keeps "it could" beside the lock
+  entries and counts a record it cannot read as "it could".
 - **The record cannot say why it failed.** It holds no owner, so a record moved to another account
   or with an edited header fails its tag exactly as a wrong password does: `CheckOutcome::NoMatch`.
   `Unusable` is only a wrong length, version or pepper kind, or no owner. None of them ever matches.

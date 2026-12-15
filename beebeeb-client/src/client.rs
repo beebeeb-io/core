@@ -371,9 +371,12 @@ impl Client {
     /// The host states what this device is for the app lock of an owner who never chose
     /// (`beebeeb_api::flows::app_lock_default`): an absent `lock.app_lock` entry reads as that
     /// default from now on. Say it before [`Client::start_from_store`], and again whenever it
-    /// changes (a finger added to Touch ID, a lid closed). A client nobody told is
-    /// [`AppLockDevice::Other`]: absent is on. It changes no stored choice and opens nothing
-    /// by itself: the next start, the next automatic lock and [`Client::app_lock`] read it.
+    /// changes (a finger added to Touch ID). A Mac's host makes the statement with
+    /// `beebeeb_api::flows::mac_app_lock_device` and remembers that Touch ID could confirm: a
+    /// Mac that has had it never becomes one without it by a closed lid or a keyboard switched
+    /// off. A client nobody told is [`AppLockDevice::Other`]: absent is on. It changes no
+    /// stored choice and opens nothing by itself: the next start, the next automatic lock and
+    /// [`Client::app_lock`] read it.
     pub fn set_app_lock_device(&self, device: AppLockDevice) {
         self.mac_without_touch_id.store(
             matches!(device, AppLockDevice::MacWithoutTouchId),
