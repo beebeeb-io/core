@@ -134,12 +134,13 @@ fn nothing_secret_appears_in_debug_output_or_errors() {
     let mut shown = vec![format!("{wrap:?}"), format!("{:#?}", wrap)];
     shown.push(
         open_master_key(&wrap, "wrong password!", ACCOUNT)
-            .unwrap_err()
+            .err()
+            .unwrap()
             .to_string(),
     );
     shown.push(format!(
         "{:?}",
-        open_master_key(&wrap, "wrong password!", ACCOUNT).unwrap_err()
+        open_master_key(&wrap, "wrong password!", ACCOUNT).err().unwrap()
     ));
     shown.push(format!("{:?}", wrap_master_key(&master(), "", ACCOUNT).unwrap_err()));
     shown.push(format!("{:?}", wrap_master_key(&master(), PASSWORD, "").unwrap_err()));
