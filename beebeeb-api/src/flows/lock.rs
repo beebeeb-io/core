@@ -232,8 +232,9 @@ pub const fn away_locks_screen(app_lock: Option<bool>) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AppLockDevice {
     /// A Mac that has no Touch ID for this owner: Touch ID cannot confirm the person now (no
-    /// sensor built in or paired, or no finger added) and never could while this owner was
-    /// signed in on it. The screen lock opens with the typed account password alone there.
+    /// sensor built in or paired, or no finger added) and the host does not remember that it
+    /// could ([`mac_app_lock_device`]). The screen lock opens with the typed account password
+    /// alone there.
     MacWithoutTouchId,
     /// Every other device, and a host that states nothing: a Mac with Touch ID (also while its
     /// sensor is out of reach: a closed lid, a keyboard switched off), a Windows PC (with or
@@ -243,9 +244,10 @@ pub enum AppLockDevice {
 }
 
 /// The statement of a Mac's host ([`AppLockDevice`]). `touch_confirms_now`: Touch ID can
-/// confirm the person right now. `touch_confirmed_before`: it could at an earlier time for
-/// this sign-in on this Mac (the host keeps that beside the lock entries, and counts a record
-/// it cannot read as "it could").
+/// confirm the person right now. `touch_confirmed_before`: the host remembers that it could,
+/// at an earlier time for this sign-in on this Mac (the host keeps that beside the lock
+/// entries, and counts a record it cannot read as "it could") or earlier in this run of the
+/// app, also before this sign-in.
 ///
 /// A Mac that has had Touch ID never becomes one without it. A closed lid, a keyboard switched
 /// off or unpaired, or an answer of the system the host does not know would otherwise turn

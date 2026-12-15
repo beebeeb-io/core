@@ -553,10 +553,11 @@ and nothing else of the 2026-11-14 ruling.
   system the host does not know would read as "no Touch ID" and turn off, with no proof, a lock that was
   on by default ("with Touch ID unchanged"). So a Mac's host states the device with
   `flows::mac_app_lock_device(touch_confirms_now, touch_confirmed_before)`: `MacWithoutTouchId` only
-  when Touch ID cannot confirm now and never could for this sign-in on this Mac. The host keeps "it
-  could" beside the lock entries (the desktop engine: `lock.touch_seen`, removed with them) and counts a
-  record it cannot read as "it could". The other direction needs no proof: the default only ever turns
-  on by it.
+  when Touch ID cannot confirm now and the host does not remember that it could. The host remembers it
+  for this sign-in on this Mac beside the lock entries (the desktop engine: `lock.touch_seen`, removed
+  with them; a record it cannot read counts as "it could"), and for as long as the app runs, also from
+  before the sign-in (the engine then keeps it for the session that is stored). The other direction
+  needs no proof: the default only ever turns on by it.
 - What keeps unsaved work behind a lock is the host's (the open document is covered, not closed); core's
   screen lock never asked a host to close anything.
 
