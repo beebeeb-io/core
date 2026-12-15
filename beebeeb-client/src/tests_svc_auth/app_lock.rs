@@ -1,7 +1,7 @@
 //! App lock (the per-device setting of the screen level): the start, the automatic lock and
 //! the rule for turning it off.
 
-use beebeeb_api::flows::LockState;
+use beebeeb_api::flows::{AppLockDevice, LockState};
 
 use super::lock::*;
 use super::*;
@@ -44,6 +44,79 @@ fn an_absent_or_unreadable_app_lock_starts_screen_locked() {
         );
         assert!(client.held_key().unwrap().is_current(&client), "{name}");
         assert!(client.app_lock(&store), "{name}");
+    }
+}
+
+#[test]
+fn on_a_mac_without_touch_id_an_absent_app_lock_is_off() {
+    // The owner never chose: no entry. The start is open with the key loaded, the switch
+    // reads off and the automatic lock changes nothing; "Lock now" locks all the same.
+    let store = FaultyStore::with_session();
+    let client = Client::new(config(false), LockServer::new()).unwrap();
+    client.set_app_lock_device(AppLockDevice::MacWithoutTouchId);
+    assert_eq!(client.start_from_store(&store).unwrap(), LockState::Open);
+    assert!(client.held_key().unwrap().is_current(&client));
+    assert!(!client.app_lock(&store));
+    assert_eq!(client.lock_after_away(&store).unwrap(), LockState::Open);
+    assert_eq!(entry(&store, LOCK_APP_LOCK), None, "the default writes nothing");
+    client.lock_screen().unwrap();
+    assert_eq!(client.lock_state(), LockState::ScreenLocked);
+    client.unlock_screen_platform_verified(&store).unwrap();
+    // Touch ID came within reach (a finger was added): the same absent entry is on again.
+    client.set_app_lock_device(AppLockDevice::Other);
+    assert!(client.app_lock(&store));
+    assert_eq!(client.lock_after_away(&store).unwrap(), LockState::ScreenLocked);
+}
+
+#[test]
+fn on_a_mac_without_touch_id_a_stored_or_unreadable_app_lock_stands() {
+    type Arrange = fn(&FaultyStore);
+    let cases: [(&str, Arrange, LockState); 4] = [
+        (
+            "the owner turned it on",
+            |store| store.inner.set(LOCK_APP_LOCK, b"1").unwrap(),
+            LockState::ScreenLocked,
+        ),
+        (
+            "the owner turned it off",
+            |store| store.inner.set(LOCK_APP_LOCK, b"0").unwrap(),
+            LockState::Open,
+        ),
+        (
+            "it is not a flag",
+            |store| store.inner.set(LOCK_APP_LOCK, b"off").unwrap(),
+            LockState::ScreenLocked,
+        ),
+        (
+            "it cannot be read",
+            |store| store.fail_reads_of(LOCK_APP_LOCK),
+            LockState::ScreenLocked,
+        ),
+    ];
+    for (name, arrange, expected) in cases {
+        let store = FaultyStore::with_session();
+        arrange(&store);
+        let client = Client::new(config(false), LockServer::new()).unwrap();
+        client.set_app_lock_device(AppLockDevice::MacWithoutTouchId);
+        assert_eq!(client.start_from_store(&store).unwrap(), expected, "{name}");
+        assert_eq!(client.app_lock(&store), expected == LockState::ScreenLocked, "{name}");
+    }
+}
+
+#[test]
+fn on_a_mac_without_touch_id_the_default_never_opens_a_closed_start() {
+    for closing in [LOCK_ASK_AT_START, LOCK_VAULT_CLOSED] {
+        let store = FaultyStore::with_session();
+        store.inner.set(closing, b"1").unwrap();
+        store.inner.reset_reads();
+        let client = Client::new(config(false), LockServer::new()).unwrap();
+        client.set_app_lock_device(AppLockDevice::MacWithoutTouchId);
+        assert_eq!(
+            client.start_from_store(&store).unwrap(),
+            LockState::VaultClosed,
+            "{closing}"
+        );
+        assert_eq!(store.inner.read_count_for(KEY_ENTRY), 0, "{closing}");
     }
 }
 

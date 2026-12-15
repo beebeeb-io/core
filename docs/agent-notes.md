@@ -482,8 +482,9 @@ check record and wrong-try rule `beebeeb_core::screen_lock`, and the service on 
   app-only sign-out): `lock.screen_check` (the 102-byte record), `lock.attempts` (13 bytes: version,
   failures u32 BE, last failure ms u64 BE), `lock.ask_password_at_start` and `lock.vault_closed`
   (`1` / `0`; absent is off; anything else, or a failed read, starts the vault closed), and
-  `lock.app_lock` (`1` / `0`; **absent is ON**, read with `read_lock_setting(.., true)`, never
-  `read_lock_flag`; anything else, or a failed read, counts as on).
+  `lock.app_lock` (`1` / `0`; **absent is the device's default**, `flows::app_lock_default`: ON,
+  and OFF only on a Mac without Touch ID; read with `read_lock_setting`, never `read_lock_flag`;
+  anything else, or a failed read, counts as on on every device).
 - **App lock** (owner ruling 2026-11-14) is the screen level's per-device switch. Off: a start that
   would be `ScreenLocked` is `Open` (the key loaded, nothing asked), and the automatic lock
   (`lock_after_away`: the host's away delay and the OS session lock) changes nothing; "Lock now"
@@ -491,6 +492,16 @@ check record and wrong-try rule `beebeeb_core::screen_lock`, and the service on 
   still starts `VaultClosed`. Turning it off needs a proof the screen unlock accepts, given for that
   change (`flows::app_lock_may_change`; `AppLockProof::PlatformVerified` or `Password`, the password
   checked and counted as the screen unlock does, offline local check included); on needs nothing.
+- **The app lock default follows the device** (owner ruling 2026-12-15: "On a Mac without Touch ID
+  the app lock defaults to OFF; Settings still offers it; with Touch ID unchanged").
+  `flows::app_lock_default(AppLockDevice)` says what an absent entry reads as; the host states the
+  device (`Client::set_app_lock_device`, `Other` when it says nothing) before the start and whenever
+  it changes. Only the absent entry follows it: a stored choice stands, an unreadable entry is on,
+  a closed vault stays closed, "Lock now" locks, and turning it off by hand still needs its proof.
+  A Mac's host states the device with `flows::mac_app_lock_device(touch now, touch before)`: a Mac
+  that has had Touch ID never becomes one without it (a closed lid or a keyboard switched off must
+  not turn off, with no proof, a lock that was on); the host keeps "it could" beside the lock
+  entries and counts a record it cannot read as "it could".
 - **The record cannot say why it failed.** It holds no owner, so a record moved to another account
   or with an edited header fails its tag exactly as a wrong password does: `CheckOutcome::NoMatch`.
   `Unusable` is only a wrong length, version or pepper kind, or no owner. None of them ever matches.

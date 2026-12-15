@@ -10,7 +10,8 @@
 //! unlock, a screen proof from `ScreenLocked`, and one arrow without a proof: a start with the
 //! owner's per-device "app lock" setting off ([`StartFacts::app_lock`]), and only where that
 //! start would otherwise be screen-locked. App lock is the screen level's alone; it never
-//! opens a closed vault.
+//! opens a closed vault. What the setting is while the owner never chose is
+//! [`app_lock_default`]: on, except on a Mac without Touch ID.
 //!
 //! The names avoid `Locked`: `SessionKeyState::Locked` means "this session has not proved the
 //! key" and is a different thing.
@@ -44,9 +45,10 @@ pub struct StartFacts {
     pub ask_password_at_start: Option<bool>,
     /// The persisted mark of a closed vault.
     pub vault_closed: Option<bool>,
-    /// The per-device "app lock" setting, on by default. Off (`Some(false)`) means the app
-    /// does not lock its screen by itself: a start that would be screen-locked starts open,
-    /// and the automatic lock ([`LockFlow::lock_after_away`]) changes nothing.
+    /// The per-device "app lock" setting. Off (`Some(false)`) means the app does not lock its
+    /// screen by itself: a start that would be screen-locked starts open, and the automatic
+    /// lock ([`LockFlow::lock_after_away`]) changes nothing. A device that stores no entry
+    /// (the owner never chose) passes [`app_lock_default`] for itself.
     pub app_lock: Option<bool>,
 }
 
@@ -224,6 +226,57 @@ pub const fn away_locks_screen(app_lock: Option<bool>) -> bool {
     !matches!(app_lock, Some(false))
 }
 
+/// What the host states about the device it runs on, for the app lock of an owner who never
+/// chose ([`app_lock_default`]). Never a proof. A Mac's host makes the statement with
+/// [`mac_app_lock_device`], from what it sees now and what it remembers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AppLockDevice {
+    /// A Mac that has no Touch ID for this owner: Touch ID cannot confirm the person now (no
+    /// sensor built in or paired, or no finger added) and the host does not remember that it
+    /// could ([`mac_app_lock_device`]). The screen lock opens with the typed account password
+    /// alone there.
+    MacWithoutTouchId,
+    /// Every other device, and a host that states nothing: a Mac with Touch ID (also while its
+    /// sensor is out of reach: a closed lid, a keyboard switched off), a Windows PC (with or
+    /// without Windows Hello), Linux, a phone.
+    #[default]
+    Other,
+}
+
+/// The statement of a Mac's host ([`AppLockDevice`]). `touch_confirms_now`: Touch ID can
+/// confirm the person right now. `touch_confirmed_before`: the host remembers that it could,
+/// at an earlier time for this sign-in on this Mac (the host keeps that beside the lock
+/// entries, and counts a record it cannot read as "it could") or earlier in this run of the
+/// app, also before this sign-in.
+///
+/// A Mac that has had Touch ID never becomes one without it. A closed lid, a keyboard switched
+/// off or unpaired, or an answer of the system the host does not know would otherwise turn
+/// off, with no proof, a lock that was on (owner ruling 2026-12-15: "with Touch ID
+/// unchanged"). The other way round needs no proof: a Mac that gains Touch ID gets the
+/// default of a Mac that has it.
+pub const fn mac_app_lock_device(touch_confirms_now: bool, touch_confirmed_before: bool) -> AppLockDevice {
+    if touch_confirms_now || touch_confirmed_before {
+        AppLockDevice::Other
+    } else {
+        AppLockDevice::MacWithoutTouchId
+    }
+}
+
+/// The app lock of a device that stores no entry for it: the owner never chose. On (owner
+/// ruling, 2026-11-13), except on a Mac without Touch ID (owner ruling, 2026-12-15: "On a Mac
+/// without Touch ID the app lock defaults to OFF; Settings still offers it; with Touch ID
+/// unchanged"): there a lock nobody asked for costs the account password, typed, every time
+/// the person comes back.
+///
+/// It is what an absent entry reads as, and nothing else. An entry the owner stored (on or
+/// off) stands on every device; an entry that cannot be read counts as on on every device
+/// ([`away_locks_screen`]); turning app lock off by hand still needs its proof
+/// ([`app_lock_may_change`]). A default that is off never opens the vault level
+/// ([`LockFlow::at_start`]), and "Lock now" by hand still locks ([`LockFlow::lock`]).
+pub const fn app_lock_default(device: AppLockDevice) -> bool {
+    !matches!(device, AppLockDevice::MacWithoutTouchId)
+}
+
 /// A proof the screen unlock accepts, given by the person for one change, right before it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScreenProof {
@@ -328,6 +381,57 @@ mod tests {
     #[test]
     fn an_unreadable_app_lock_starts_screen_locked() {
         assert_eq!(started(None).state(), LockState::ScreenLocked);
+    }
+
+    #[test]
+    fn app_lock_defaults_to_off_only_on_a_mac_without_touch_id() {
+        assert!(!app_lock_default(AppLockDevice::MacWithoutTouchId));
+        assert!(app_lock_default(AppLockDevice::Other));
+        // A host that states nothing is every other device: on.
+        assert!(app_lock_default(AppLockDevice::default()));
+    }
+
+    #[test]
+    fn a_mac_that_has_had_touch_id_never_becomes_one_without_it() {
+        // Touch ID confirms now: a Mac with Touch ID, whatever was before.
+        assert_eq!(mac_app_lock_device(true, false), AppLockDevice::Other);
+        assert_eq!(mac_app_lock_device(true, true), AppLockDevice::Other);
+        // Its sensor is out of reach (a closed lid, a keyboard off): still a Mac with Touch
+        // ID, so a lock that was on by default is not turned off without a proof.
+        assert_eq!(mac_app_lock_device(false, true), AppLockDevice::Other);
+        assert!(app_lock_default(mac_app_lock_device(false, true)));
+        // It never could: the one device whose default is off.
+        assert_eq!(mac_app_lock_device(false, false), AppLockDevice::MacWithoutTouchId);
+        assert!(!app_lock_default(mac_app_lock_device(false, false)));
+    }
+
+    #[test]
+    fn a_start_on_the_default_follows_the_device() {
+        // What a host passes for an absent entry is the device's default.
+        let absent = |device| Some(app_lock_default(device));
+        assert_eq!(
+            started(absent(AppLockDevice::MacWithoutTouchId)).state(),
+            LockState::Open
+        );
+        assert_eq!(started(absent(AppLockDevice::Other)).state(), LockState::ScreenLocked);
+        // The automatic lock follows it too, and "Lock now" by hand locks all the same.
+        let mut flow = started(absent(AppLockDevice::MacWithoutTouchId));
+        flow.lock_after_away(absent(AppLockDevice::MacWithoutTouchId));
+        assert_eq!(flow.state(), LockState::Open);
+        flow.lock(LockLevel::Screen).unwrap();
+        assert_eq!(flow.state(), LockState::ScreenLocked);
+        // A default that is off never opens the vault level.
+        for (ask, closed) in [
+            (Some(true), Some(false)),
+            (Some(false), Some(true)),
+            (None, Some(false)),
+        ] {
+            assert_eq!(
+                LockFlow::at_start(facts(true, ask, closed, absent(AppLockDevice::MacWithoutTouchId))).state(),
+                LockState::VaultClosed,
+                "{ask:?} {closed:?}"
+            );
+        }
     }
 
     #[test]

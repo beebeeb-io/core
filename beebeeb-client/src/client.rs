@@ -10,8 +10,8 @@ use std::time::Duration;
     all(feature = "store", any(feature = "downloads", feature = "thumbnails"))
 ))]
 use beebeeb_api::RawEndpoint;
+use beebeeb_api::flows::{AppLockDevice, CallRefused, LockFlow, LockState, StartFacts, call_may_run};
 pub use beebeeb_api::flows::{Call, LockedAction};
-use beebeeb_api::flows::{CallRefused, LockFlow, LockState, StartFacts, call_may_run};
 use beebeeb_api::{ApiError, ClientIdentity, Endpoint, RequestBuilder};
 use beebeeb_core::kdf::MasterKey;
 use serde::{Serialize, de::DeserializeOwned};
@@ -138,6 +138,9 @@ pub struct Client {
     /// refusal of the old session that arrives in that window (a sync poll, an upload chunk)
     /// is the change's own doing and must not close the vault under it.
     password_change_in_flight: std::sync::atomic::AtomicBool,
+    /// The host's statement that this device is a Mac without Touch ID
+    /// ([`Client::set_app_lock_device`]): what an absent app lock entry reads as follows it.
+    mac_without_touch_id: std::sync::atomic::AtomicBool,
     events: EngineEvents,
     /// The two-level lock of this app process. Taken alone, or after `authentication` by the
     /// steps that change the session and the lock as one ([`Client::with_session`]); never
@@ -200,6 +203,7 @@ impl Client {
             sign_outs: AtomicU64::new(0),
             device_sign_outs: AtomicU64::new(0),
             password_change_in_flight: std::sync::atomic::AtomicBool::new(false),
+            mac_without_touch_id: std::sync::atomic::AtomicBool::new(false),
             lock: Mutex::new(LockCell {
                 flow: LockFlow::at_start(StartFacts {
                     session_stored: false,
@@ -362,6 +366,31 @@ impl Client {
 
     pub(crate) fn lock_password_path(&self) -> bool {
         self.config.lock_password_path
+    }
+
+    /// The host states what this device is for the app lock of an owner who never chose
+    /// (`beebeeb_api::flows::app_lock_default`): an absent `lock.app_lock` entry reads as that
+    /// default from now on. Say it before [`Client::start_from_store`], and again whenever it
+    /// changes (a finger added to Touch ID). A Mac's host makes the statement with
+    /// `beebeeb_api::flows::mac_app_lock_device` and remembers that Touch ID could confirm: a
+    /// Mac that has had it never becomes one without it by a closed lid or a keyboard switched
+    /// off. A client nobody told is [`AppLockDevice::Other`]: absent is on. It changes no
+    /// stored choice and opens nothing by itself: the next start, the next automatic lock and
+    /// [`Client::app_lock`] read it.
+    pub fn set_app_lock_device(&self, device: AppLockDevice) {
+        self.mac_without_touch_id.store(
+            matches!(device, AppLockDevice::MacWithoutTouchId),
+            std::sync::atomic::Ordering::SeqCst,
+        );
+    }
+
+    /// The device as the host last stated it ([`Client::set_app_lock_device`]).
+    pub(crate) fn app_lock_device(&self) -> AppLockDevice {
+        if self.mac_without_touch_id.load(std::sync::atomic::Ordering::SeqCst) {
+            AppLockDevice::MacWithoutTouchId
+        } else {
+            AppLockDevice::Other
+        }
     }
 
     pub(crate) fn with_lock_flow<R>(&self, step: impl FnOnce(&mut LockFlow) -> R) -> Result<R, ClientError> {
