@@ -41,6 +41,7 @@ pub mod owned_keys;
 pub mod pair_kdf;
 pub mod passkey;
 pub mod passkey_seal;
+pub mod password_wrap;
 pub mod path_safety;
 pub mod pdf;
 pub mod product_keys;

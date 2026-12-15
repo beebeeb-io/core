@@ -23,8 +23,8 @@ use std::path::{Path, PathBuf};
 
 use crate::{
     backup, chunk_stream, cli_auth, client_meta, device_link, encrypt, file_request, folder_digest, folder_key,
-    item_id, kdf, key_proof, local_seal, pair_kdf, passkey, passkey_seal, product_keys, recovery, screen_lock,
-    transfer,
+    item_id, kdf, key_proof, local_seal, pair_kdf, passkey, passkey_seal, password_wrap, product_keys, recovery,
+    screen_lock, transfer,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -253,6 +253,25 @@ const LABELS: &[Label] = &[
         passkey_seal::PASSKEY_SEAL_AAD_DOMAIN,
         Slot::Aad,
         "AAD under the passkey-derived wrapping key",
+    ),
+    // password copy of the master key
+    label(
+        "password_wrap::PASSWORD_WRAP_STRETCH_LABEL",
+        password_wrap::PASSWORD_WRAP_STRETCH_LABEL,
+        Slot::Salt,
+        "Argon2id associated data over the account password (the stretch's own domain)",
+    ),
+    label(
+        "password_wrap::PASSWORD_WRAP_KEY_INFO",
+        password_wrap::PASSWORD_WRAP_KEY_INFO,
+        Slot::Info,
+        "the password-wrap Argon2id stretch",
+    ),
+    label(
+        "password_wrap::PASSWORD_WRAP_AAD_DOMAIN",
+        password_wrap::PASSWORD_WRAP_AAD_DOMAIN,
+        Slot::Aad,
+        "AAD under the password-wrap key; || account id || blob header",
     ),
     // screen-lock check record
     label(
@@ -540,6 +559,18 @@ const CROSS_SLOT_PREFIX_PAIRS: &[(&str, &str, &str)] = &[
          info that derives that key from passkey PRF output",
     ),
     (
+        "password_wrap::PASSWORD_WRAP_AAD_DOMAIN",
+        "password_wrap::PASSWORD_WRAP_KEY_INFO",
+        "the domain is AES-GCM associated data under the password-wrap key; the longer label is only the HKDF info \
+         that derives that key from the Argon2id stretch",
+    ),
+    (
+        "password_wrap::PASSWORD_WRAP_AAD_DOMAIN",
+        "password_wrap::PASSWORD_WRAP_STRETCH_LABEL",
+        "the domain is AES-GCM associated data under the password-wrap key; the longer label is only the Argon2id \
+         associated data of the stretch that key comes from",
+    ),
+    (
         "screen_lock::SCREEN_LOCK_AAD_DOMAIN",
         "screen_lock::SCREEN_LOCK_KEY_INFO",
         "the domain is AES-GCM associated data under the screen-lock check key; the longer label is only the HKDF \
@@ -584,7 +615,7 @@ fn find(name: &str) -> &'static Label {
 
 #[test]
 fn every_label_is_distinct_and_no_id_carrying_info_is_a_prefix_of_another_info() {
-    assert_eq!(LABELS.len(), 68, "a label was added or removed: review the slot rules");
+    assert_eq!(LABELS.len(), 71, "a label was added or removed: review the slot rules");
     for (i, a) in LABELS.iter().enumerate() {
         assert!(!a.with.is_empty());
         for b in &LABELS[i + 1..] {
@@ -639,7 +670,7 @@ fn every_prefix_pair_is_documented() {
 #[test]
 fn the_chunk_v2_domain_and_key_info_are_different_key_types() {
     use chunk_stream::{
-        CHUNK_AAD_DOMAIN_V2, CHUNK_KEY_INFO_V2, ChunkFormat, chunk_aad_v2, derive_chunk_key_v2, open_chunk,
+        chunk_aad_v2, derive_chunk_key_v2, open_chunk, ChunkFormat, CHUNK_AAD_DOMAIN_V2, CHUNK_KEY_INFO_V2,
     };
 
     assert!(CHUNK_KEY_INFO_V2.starts_with(CHUNK_AAD_DOMAIN_V2));
