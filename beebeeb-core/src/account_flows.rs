@@ -39,9 +39,9 @@
 //! | delete account (request) | 1 (+ code on a 2FA account) | `POST /auth/account/delete-request` |
 //! | delete confirm / cancel | the mailed link token | `POST /auth/account/delete-{confirm,cancel}` |
 
-use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
-use serde_json::{json, Value};
+use base64::engine::general_purpose::STANDARD as B64;
+use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
 use crate::auth_flow::step_up::{self as auth_step_up, ConfirmToken, StepUpPurpose, StepUpStep};
@@ -1178,8 +1178,8 @@ pub use host::{HostOutcome, HostSession, HostStep};
 #[path = "account_flows_wrap.rs"]
 mod wrap;
 pub use wrap::{
-    parse_password_wrap_put, parse_password_wrap_response, password_wrap_get_request, password_wrap_put_request,
-    PasswordWrapPutError, PasswordWrapState, PATH_PASSWORD_WRAP,
+    PATH_PASSWORD_WRAP, PasswordWrapPutError, PasswordWrapState, parse_password_wrap_put, parse_password_wrap_response,
+    password_wrap_get_request, password_wrap_put_request,
 };
 
 #[cfg(test)]

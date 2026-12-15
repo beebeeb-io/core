@@ -670,7 +670,7 @@ fn every_prefix_pair_is_documented() {
 #[test]
 fn the_chunk_v2_domain_and_key_info_are_different_key_types() {
     use chunk_stream::{
-        chunk_aad_v2, derive_chunk_key_v2, open_chunk, ChunkFormat, CHUNK_AAD_DOMAIN_V2, CHUNK_KEY_INFO_V2,
+        CHUNK_AAD_DOMAIN_V2, CHUNK_KEY_INFO_V2, ChunkFormat, chunk_aad_v2, derive_chunk_key_v2, open_chunk,
     };
 
     assert!(CHUNK_KEY_INFO_V2.starts_with(CHUNK_AAD_DOMAIN_V2));

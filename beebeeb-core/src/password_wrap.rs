@@ -25,8 +25,8 @@ use rand::RngCore;
 use sha2::Sha256;
 use zeroize::Zeroizing;
 
-use crate::kdf::MasterKey;
 use crate::CoreError;
+use crate::kdf::MasterKey;
 
 /// Argon2id associated data of the stretch: its own domain, so the output is never another
 /// derivation's for the same password and salt.
@@ -97,7 +97,7 @@ fn associated_data(account_id: &str, header: &[u8]) -> Result<Vec<u8>, CoreError
 /// Argon2id v19 at core's canonical cost (256 MiB, 4 iterations, 2 lanes, 32 bytes out: the
 /// master-key derivation's numbers, not a parameter here) with the wrap's own associated data.
 fn stretch_bytes(password: &[u8], salt: &[u8]) -> Result<Zeroizing<[u8; 32]>, CoreError> {
-    use crate::kdf::{allocate_argon_memory, MK_ITERATIONS, MK_MEMORY_KIB, MK_PARALLELISM};
+    use crate::kdf::{MK_ITERATIONS, MK_MEMORY_KIB, MK_PARALLELISM, allocate_argon_memory};
     let data = argon2::AssociatedData::new(PASSWORD_WRAP_STRETCH_LABEL)
         .map_err(|e| CoreError::Kdf(format!("invalid argon2 associated data: {e}")))?;
     let params = argon2::ParamsBuilder::new()

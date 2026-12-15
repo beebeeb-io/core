@@ -584,11 +584,13 @@ fn activity_logging_off_steps_up_inside() {
         AccountFlow::set_activity_logging(false, None).err(),
         Some(AccountFlowError::WrongPassword)
     );
-    assert!(run(
-        AccountFlow::set_activity_logging(false, Some(OLD)).unwrap(),
-        &mut server
-    )
-    .is_ok());
+    assert!(
+        run(
+            AccountFlow::set_activity_logging(false, Some(OLD)).unwrap(),
+            &mut server
+        )
+        .is_ok()
+    );
     assert_eq!(server.log.len(), 3);
     assert_eq!(server.log.last().unwrap(), "PUT /api/v1/me/tracking +token");
     assert_eq!(
