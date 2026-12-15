@@ -7,10 +7,10 @@
 //! store. The screen lock gates the app window; the vault lock removes the key from this
 //! app's process and stops the work.
 
-use beebeeb_api::flows::{FlowError, LockFlow, StartFacts, away_locks_screen, key_may_be_loaded};
+use beebeeb_api::flows::{FlowError, LockFlow, StartFacts, app_lock_default, away_locks_screen, key_may_be_loaded};
 use beebeeb_core::screen_lock::ScreenCheckRecord;
 
-pub use beebeeb_api::flows::LockState;
+pub use beebeeb_api::flows::{AppLockDevice, LockState};
 
 use super::*;
 use crate::session::{
@@ -54,8 +54,9 @@ impl Client {
     ///
     /// With a stored session the key is loaded (and work may start) only when the start
     /// setting is off and no closed mark is set: the app then starts `ScreenLocked`, or `Open`
-    /// when the owner turned app lock off ([`Client::set_app_lock`]; an app lock that cannot
-    /// be read starts screen-locked). When the start setting is on, the mark is set, or either
+    /// when app lock is off: the owner turned it off ([`Client::set_app_lock`]), or never chose
+    /// on a device whose default is off ([`Client::set_app_lock_device`]). An app lock that
+    /// cannot be read starts screen-locked. When the start setting is on, the mark is set, or either
     /// cannot be read, it starts `VaultClosed` whatever app lock says, and the key entry is
     /// not read at all.
     pub fn start_from_store(&self, store: &dyn SecretStore) -> Result<LockState, AuthError> {
@@ -70,7 +71,7 @@ impl Client {
             session_stored: owner.is_some(),
             ask_password_at_start: read_lock_flag(store, LOCK_ASK_AT_START),
             vault_closed: read_lock_flag(store, LOCK_VAULT_CLOSED),
-            app_lock: read_lock_setting(store, LOCK_APP_LOCK, true),
+            app_lock: self.stored_app_lock(store),
         };
         let mut flow = LockFlow::at_start(facts);
         if flow.state() == LockState::VaultClosed && facts.vault_closed != Some(true) {
@@ -115,7 +116,7 @@ impl Client {
     /// from a screen-locked, closed or signed-out app nothing changes, so a host may call it
     /// whenever its timer fires. The answer is the state after.
     pub fn lock_after_away(&self, store: &dyn SecretStore) -> Result<LockState, AuthError> {
-        if away_locks_screen(read_lock_setting(store, LOCK_APP_LOCK, true)) {
+        if away_locks_screen(self.stored_app_lock(store)) {
             // A refusal (closed or signed out) changes nothing; a screen lock asked for while
             // an install holds the app closed is kept and applied when that install lands.
             let _ = self.ask_screen_lock()?;
@@ -124,9 +125,18 @@ impl Client {
     }
 
     /// The per-device "app lock" setting, for the host's switch: on unless it was read as
-    /// off. Changed with [`Client::set_app_lock`].
+    /// off, or is absent on a device whose default is off. Changed with
+    /// [`Client::set_app_lock`].
     pub fn app_lock(&self, store: &dyn SecretStore) -> bool {
-        away_locks_screen(read_lock_setting(store, LOCK_APP_LOCK, true))
+        away_locks_screen(self.stored_app_lock(store))
+    }
+
+    /// The app lock entry as the flow takes it: `1` / `0` as the owner stored it; absent is
+    /// the default of this device (`flows::app_lock_default` of what the host stated, on for
+    /// a host that stated nothing); anything else, or a failed read, is `None` and counts as
+    /// on.
+    fn stored_app_lock(&self, store: &dyn SecretStore) -> Option<bool> {
+        read_lock_setting(store, LOCK_APP_LOCK, app_lock_default(self.app_lock_device()))
     }
 
     /// Opens the screen lock on the host's statement that the operating system verified the

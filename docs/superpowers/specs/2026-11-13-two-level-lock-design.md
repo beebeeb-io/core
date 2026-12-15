@@ -25,7 +25,8 @@ never calls either one encryption of the device.
 
 - At operating-system start: no password. The stored key is loaded, sync starts, the app window opens
   screen-locked.
-- **App lock** (the screen level's per-device switch) is on by default: the app opens screen-locked and
+- **App lock** (the screen level's per-device switch) is on by default (off by default only on a Mac
+  without Touch ID, owner ruling 2026-12-15, section 10): the app opens screen-locked and
   the host locks it again when the person was away for the delay they chose, or when the operating
   system's session is locked. Owner ruling, 2026-11-14: "app lock: off means that the app won't lock,
   meaning anyone signing into the pc does not need to fill in a passwd again & can just use it
@@ -171,7 +172,7 @@ Through core's `SecretStore`, next to the session entries, never a plain file:
 | `lock.attempts` | failed-try count and the time of the last failure (3.5) |
 | `lock.ask_password_at_start` | the level-2 start setting |
 | `lock.vault_closed` | the closed mark of section 4 |
-| `lock.app_lock` | the level-1 switch "app lock": `1` on, `0` off; **absent is on**, anything else or a failed read counts as on |
+| `lock.app_lock` | the level-1 switch "app lock": `1` on, `0` off; **absent is the device's default** (on; off only on a Mac without Touch ID, section 10 "App lock default on a Mac without Touch ID"), anything else or a failed read counts as on |
 
 - `SecretStore` is a trait: on Apple platforms core's Keychain store; on Windows the host supplies the
   implementation over the Windows credential store (core has none today, and gets none from this
@@ -522,6 +523,31 @@ Windows Hello or the password, and locks again after the chosen delay away).
 - Decision (O-core-applock, 2026-11-14): the `beebeeb-client` binding (`start_from_store`,
   `lock_after_away`, `app_lock`, `set_app_lock`) ships with the rule, because the desktop calls `Client`,
   not the flow, and `start_from_store` builds `StartFacts`: without it an open start would hold no key.
+
+### App lock default on a Mac without Touch ID (2026-12-15)
+
+The owner's ruling (2026-12-15): "On a Mac without Touch ID the app lock defaults to OFF; Settings still
+offers it; with Touch ID unchanged. A lock never discards unsaved work: the open document stays open
+behind the lock. The default lives in core." It changes the 2026-11-13 default for one kind of device
+and nothing else of the 2026-11-14 ruling.
+
+- Decision (2026-12-15): what an absent `lock.app_lock` entry reads as is a rule of core,
+  `flows::app_lock_default(AppLockDevice)`: on, and off only for `AppLockDevice::MacWithoutTouchId` (a
+  Mac on which Touch ID cannot confirm the person: no sensor within reach, or no finger added), because
+  there the screen lock opens with the typed account password alone and a lock nobody asked for costs
+  that password every time the person comes back. The host states the device, as it states the stored
+  entry: core cannot ask a sensor.
+- Decision (2026-12-15): only the absent entry follows the device. A stored choice (on or off) stands
+  on every device; an entry that cannot be read still counts as on on every device (failing open on a
+  broken store would be a weaker lock nobody chose); the default never opens the vault level; "Lock
+  now" by hand still locks; turning app lock off by hand still needs its proof (`app_lock_may_change`).
+  Turning it on in Settings on such a Mac needs nothing and stores `1`.
+- Decision (2026-12-15): the default is read when it is used (the start, the automatic lock, the
+  switch), never stored, so the person "never chose" stays true and a Mac that gains Touch ID (a finger
+  added) gets the default of a Mac with Touch ID. The `beebeeb-client` binding is
+  `Client::set_app_lock_device` (a client nobody told is `AppLockDevice::Other`: absent is on).
+- What keeps unsaved work behind a lock is the host's (the open document is covered, not closed); core's
+  screen lock never asked a host to close anything.
 
 ## 11. Design review
 
