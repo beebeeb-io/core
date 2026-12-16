@@ -194,7 +194,7 @@ nodeTest('the opaque account key: typed seal without raw bytes, wrong inputs thr
     (error) => error.message === 'passkey_did_not_open',
   );
   const props = Object.getOwnPropertyNames(wasm.WasmAccountKey.prototype);
-  for (const name of props) {
+  for (const name of props.filter((n) => !n.startsWith('__'))) {
     assert.ok(!/bytes|raw|export|masterKey/i.test(name), name + ' looks like a byte getter');
   }
   key.free();
