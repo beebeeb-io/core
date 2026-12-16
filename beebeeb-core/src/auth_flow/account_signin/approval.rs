@@ -88,7 +88,7 @@ pub enum ApprovalStep {
     },
     /// Show the facts; then [`Approval::approve`], [`Approval::approve_without_key`] or
     /// [`Approval::deny`].
-    Review(RequestFacts),
+    Review(Box<RequestFacts>),
     /// Approved. With a redirect, send the browser to `redirect_to`.
     Approved {
         redirect_to: Option<String>,
@@ -441,7 +441,7 @@ impl Approval {
         }
         self.stage = Stage::Review;
         let facts = self.facts().cloned().ok_or(AuthFlowError::WrongState)?;
-        Ok(ApprovalStep::Review(facts))
+        Ok(ApprovalStep::Review(Box::new(facts)))
     }
 
     fn on_pake(&mut self, resp: &HttpResponse) -> Result<ApprovalStep, AuthFlowError> {
@@ -467,7 +467,7 @@ impl Approval {
                 *confirmed = Some(Box::new(done));
                 self.stage = Stage::Review;
                 let facts = self.facts().cloned().ok_or(AuthFlowError::WrongState)?;
-                Ok(ApprovalStep::Review(facts))
+                Ok(ApprovalStep::Review(Box::new(facts)))
             }
             // The code did not match: tell the new device at once, so it starts a fresh code.
             Err(CoreError::Decryption) => {
