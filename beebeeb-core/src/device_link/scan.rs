@@ -58,7 +58,7 @@ const V3_MAX_BODY_CHARS: usize = V3_MAX_PAYLOAD_BYTES.div_ceil(3) * 4;
 pub struct ScannedLink {
     handoff_id: [u8; 16],
     fingerprint: [u8; 32],
-    scan_secret: Zeroizing<[u8; SCAN_SECRET_LEN]>,
+    pub(super) scan_secret: Zeroizing<[u8; SCAN_SECRET_LEN]>,
     device_name: String,
 }
 
