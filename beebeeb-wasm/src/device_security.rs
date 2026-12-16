@@ -1,9 +1,11 @@
 use beebeeb_api::{Endpoint, Method};
 use beebeeb_core::CoreError;
 use beebeeb_core::device_link::{
-    AccountKeyMaterial, ConfirmedTypedApproval, DeviceLinkQr, NewDeviceLink, PakeSealedAccountKeyMaterial,
-    SealedAccountKeyMaterial, TypedCodeApprover, TypedCodeReceiver, seal_for_new_device,
+    AccountKeyMaterial, ConfirmedTypedApproval, DeviceLinkQr, NewDeviceLink, PakeSealedAccountKeyMaterial, ScannedLink,
+    SealedAccountKeyMaterial, TypedCodeApprover, TypedCodeReceiver, seal_for_new_device, seal_scanned,
 };
+
+use crate::account_key::WasmAccountKey;
 use beebeeb_core::kdf::MasterKey;
 use beebeeb_core::key_proof::{KeyProofBinding, KeyProofChallenge, answer_challenge};
 use serde::Serialize;
@@ -19,6 +21,11 @@ pub const MALFORMED_ANSWER: &str = "malformed_answer";
 /// Stable error text on the QR path when the relay reports another name than
 /// the scanned QR carries: nothing was sealed. Deny the link.
 pub const DEVICE_NAME_CHANGED: &str = "device_name_changed";
+/// Stable error text on the v3 scan path when the relayed key is not the one
+/// the scanned QR commits to: nothing was sealed. Deny the request.
+pub const DEVICE_KEY_CHANGED: &str = "device_key_changed";
+/// Stable error text for text that is not a v3 device-link QR.
+pub const NOT_A_V3_QR: &str = "not_a_device_link_qr";
 
 #[derive(Serialize)]
 struct DeviceLinkPublicJs {
@@ -33,6 +40,14 @@ struct SealedDeviceLinkJs {
     session_id: Vec<u8>,
     recipient_public: Vec<u8>,
     approver_public: Vec<u8>,
+    nonce: Vec<u8>,
+    ciphertext: Vec<u8>,
+}
+
+/// The scan-path payload as I2 puts it on the wire: no scan secret, no handoff id.
+#[derive(Serialize)]
+struct ScanSealJs {
+    approver_key: Vec<u8>,
     nonce: Vec<u8>,
     ciphertext: Vec<u8>,
 }
@@ -83,6 +98,39 @@ impl WasmNewDeviceLink {
     #[wasm_bindgen(js_name = typedCode)]
     pub fn typed_code(&self) -> Result<String, JsError> {
         self.link().map(|link| link.typed_code().to_owned())
+    }
+
+    /// The v3 QR text (`beebeeb-link:v3:`): show it as the QR, or put it after
+    /// `#` in a same-device redirect. It holds the scan secret: **never send it
+    /// to the server** and never log it. The handoff id is `session_id`.
+    #[wasm_bindgen(js_name = qrPayloadV3)]
+    pub fn qr_payload_v3(&self) -> Result<String, JsError> {
+        self.link().map(NewDeviceLink::qr_payload_v3)
+    }
+
+    /// Scan and redirect paths: open the approval relayed for this link
+    /// (`handoff.approver_key`, `nonce`, `ciphertext`). One attempt: it
+    /// consumes the link. Returns the opaque account key.
+    #[wasm_bindgen(js_name = openScanned)]
+    pub fn open_scanned(
+        &mut self,
+        approver_key: &[u8],
+        nonce: &[u8],
+        ciphertext: &[u8],
+    ) -> Result<WasmAccountKey, JsError> {
+        let link = self.take()?;
+        let sealed = SealedAccountKeyMaterial::from_parts(
+            *link.qr().session_id(),
+            *link.public_key(),
+            fixed(approver_key, "approver key")?,
+            fixed(nonce, "nonce")?,
+            ciphertext.to_vec(),
+        )
+        .map_err(|_| JsError::new("invalid sealed device-link material"))?;
+        let material = link
+            .open_scanned(sealed)
+            .map_err(|_| JsError::new("device-link material did not authenticate"))?;
+        Ok(WasmAccountKey::new(material.into_master_key()))
     }
 
     /// QR path: open the approval relayed for this link. The link supplies its
@@ -228,11 +276,24 @@ impl WasmTypedApproval {
         }
     }
 
+    /// `seal` with the opaque account key: the account page never holds raw key bytes.
+    #[wasm_bindgen(js_name = sealWithAccountKey)]
+    pub fn seal_with_account_key(&mut self, key: &mut WasmAccountKey) -> Result<JsValue, JsError> {
+        let master_key = MasterKey::from_bytes(*key.master_key()?.to_bytes());
+        self.seal_master(master_key)
+    }
+
     /// Seal the account key for the confirmed new device: `{ nonce, ciphertext }`
     /// for `approve_device_link` (with no `approver_public`). Throws before
     /// `confirm` succeeded.
     pub fn seal(&mut self, master_key: &[u8]) -> Result<JsValue, JsError> {
         let master_key = master(master_key)?;
+        self.seal_master(master_key)
+    }
+}
+
+impl WasmTypedApproval {
+    fn seal_master(&mut self, master_key: MasterKey) -> Result<JsValue, JsError> {
         match std::mem::replace(&mut self.state, ApprovalState::Spent) {
             ApprovalState::Confirmed(confirmed) => {
                 let sealed = confirmed
@@ -274,6 +335,22 @@ impl WasmAccountKeyMaterial {
         )
     }
 
+    #[wasm_bindgen(js_name = answerApprovalKeyProof)]
+    pub fn answer_approval_key_proof(
+        &self,
+        nonce: &[u8],
+        server_public: &[u8],
+        request_id: &[u8],
+        account_id: &[u8],
+    ) -> Result<Vec<u8>, JsError> {
+        answer(
+            &self.master_key,
+            KeyProofBinding::Approval { request_id, account_id },
+            nonce,
+            server_public,
+        )
+    }
+
     #[wasm_bindgen(js_name = answerRecoveryKeyProof)]
     pub fn answer_recovery_key_proof(
         &self,
@@ -287,6 +364,79 @@ impl WasmAccountKeyMaterial {
             nonce,
             server_public,
         )
+    }
+}
+
+/// v3 scan path, approver side (I2): the text the in-app scanner read from
+/// the new device's screen, or the text after `#` of a same-device redirect.
+/// Look the request up with `handoffId`, show `deviceName` (never the
+/// relay's), then `seal` once. The scan secret stays inside.
+#[wasm_bindgen]
+pub struct WasmScannedLink {
+    inner: Option<ScannedLink>,
+    handoff_id: [u8; 16],
+    device_name: String,
+}
+
+#[wasm_bindgen]
+impl WasmScannedLink {
+    /// Throws `not_a_device_link_qr` for anything but a v3 device-link QR.
+    #[wasm_bindgen(constructor)]
+    pub fn new(scanned: &str) -> Result<WasmScannedLink, JsError> {
+        let link = ScannedLink::parse(scanned).map_err(|_| JsError::new(NOT_A_V3_QR))?;
+        Ok(Self {
+            handoff_id: *link.handoff_id(),
+            device_name: link.device_name().to_owned(),
+            inner: Some(link),
+        })
+    }
+
+    #[wasm_bindgen(getter, js_name = handoffId)]
+    pub fn handoff_id(&self) -> Vec<u8> {
+        self.handoff_id.to_vec()
+    }
+
+    #[wasm_bindgen(getter, js_name = deviceName)]
+    pub fn device_name(&self) -> String {
+        self.device_name.clone()
+    }
+
+    /// Seal the account key to the relayed key (the lookup's `handoff_key`)
+    /// after checking it and the relayed `device_name` against the scan.
+    /// Throws `device_name_changed` or `device_key_changed` before anything is
+    /// sealed (deny the request). Returns `{ approver_key, nonce, ciphertext }`
+    /// for `approve`. One seal: it consumes the scanned link either way.
+    pub fn seal(
+        &mut self,
+        key: &mut WasmAccountKey,
+        relayed_public: &[u8],
+        relayed_device_name: &str,
+    ) -> Result<JsValue, JsError> {
+        let link = self
+            .inner
+            .take()
+            .ok_or_else(|| JsError::new("scanned link has already been used"))?;
+        if !link.matches_relayed_name(relayed_device_name) {
+            return Err(JsError::new(DEVICE_NAME_CHANGED));
+        }
+        let relayed_public = fixed(relayed_public, "relayed public key")?;
+        if !link.verify_public_key(&relayed_public) {
+            return Err(JsError::new(DEVICE_KEY_CHANGED));
+        }
+        let master_key = MasterKey::from_bytes(*key.master_key()?.to_bytes());
+        let sealed = seal_scanned(
+            &link,
+            &relayed_public,
+            relayed_device_name,
+            AccountKeyMaterial::from_master_key(master_key),
+        )
+        .map_err(|_| JsError::new("device link could not be sealed"))?;
+        serde_wasm_bindgen::to_value(&ScanSealJs {
+            approver_key: sealed.approver_public().to_vec(),
+            nonce: sealed.nonce().to_vec(),
+            ciphertext: sealed.ciphertext().to_vec(),
+        })
+        .map_err(|_| JsError::new("sealed device link could not be encoded"))
     }
 }
 
@@ -421,7 +571,7 @@ fn descriptor_value<Req, Res>(endpoint: &Endpoint<Req, Res>) -> Result<JsValue, 
     .map_err(|_| JsError::new("API descriptor could not be encoded"))
 }
 
-fn answer(
+pub(crate) fn answer(
     master_key: &MasterKey,
     binding: KeyProofBinding<'_>,
     nonce: &[u8],

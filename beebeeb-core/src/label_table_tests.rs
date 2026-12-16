@@ -359,6 +359,18 @@ const LABELS: &[Label] = &[
         Slot::Aad,
         "AAD under the typed-code payload key; || session id || direction byte",
     ),
+    label(
+        "device_link::SCAN_KEY_INFO",
+        device_link::scan::SCAN_KEY_INFO,
+        Slot::Info,
+        "X25519 shared secret || the v3 QR's scan secret",
+    ),
+    label(
+        "device_link::SCAN_AAD_DOMAIN",
+        device_link::scan::SCAN_AAD_DOMAIN,
+        Slot::Aad,
+        "AAD under the v3 scan-seal key; || handoff id || device key || approver key",
+    ),
     // key proof
     label(
         "key_proof::KEY_INFO",
@@ -553,6 +565,12 @@ const CROSS_SLOT_PREFIX_PAIRS: &[(&str, &str, &str)] = &[
          that derives that subkey from an ephemeral X25519 secret",
     ),
     (
+        "device_link::SCAN_AAD_DOMAIN",
+        "device_link::SCAN_KEY_INFO",
+        "the domain is AES-GCM associated data under the v3 scan-seal key; the longer label is only the HKDF info \
+         that derives that key from the X25519 secret and the scan secret",
+    ),
+    (
         "passkey_seal::PASSKEY_SEAL_AAD_DOMAIN",
         "passkey_seal::PASSKEY_SEAL_KEY_INFO",
         "the domain is AES-GCM associated data under the passkey wrapping key; the longer label is only the HKDF \
@@ -615,7 +633,7 @@ fn find(name: &str) -> &'static Label {
 
 #[test]
 fn every_label_is_distinct_and_no_id_carrying_info_is_a_prefix_of_another_info() {
-    assert_eq!(LABELS.len(), 71, "a label was added or removed: review the slot rules");
+    assert_eq!(LABELS.len(), 73, "a label was added or removed: review the slot rules");
     for (i, a) in LABELS.iter().enumerate() {
         assert!(!a.with.is_empty());
         for b in &LABELS[i + 1..] {
