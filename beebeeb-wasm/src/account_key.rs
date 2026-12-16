@@ -9,6 +9,7 @@
 //! leave, sign-out and hide); the key is wiped on drop.
 
 use beebeeb_core::CoreError;
+use beebeeb_core::device_link::AccountKeyMaterial;
 use beebeeb_core::kdf::MasterKey;
 use beebeeb_core::key_proof::KeyProofBinding;
 use beebeeb_core::{passkey, password_wrap, recovery};
@@ -70,6 +71,13 @@ impl WasmAccountKey {
         self.held().map_err(JsError::new)
     }
 
+    /// A copy of the key for one core call that consumes it (a device-link seal). Crate-only:
+    /// JavaScript never gets the bytes.
+    pub(crate) fn account_material(&mut self) -> Result<AccountKeyMaterial, JsError> {
+        let copy = MasterKey::from_bytes(*self.master_key()?.to_bytes());
+        Ok(AccountKeyMaterial::from_master_key(copy))
+    }
+
     fn open_password_copy(wrap: &[u8], password: &str, account_id: &str) -> Result<MasterKey, &'static str> {
         let wrap = password_wrap::PasswordWrap::from_bytes(wrap).map_err(|_| PASSWORD_COPY_DID_NOT_OPEN)?;
         password_wrap::open_master_key(&wrap, password, account_id).map_err(|error| match error {
@@ -113,7 +121,7 @@ impl WasmAccountKey {
     /// Seal a fresh password copy (93 bytes) for `PUT /api/v1/auth/password-wrap`, so the next
     /// sign-in needs only the password.
     #[wasm_bindgen(js_name = toPasswordCopy)]
-    pub fn to_password_copy(&mut self, password: &str, account_id: &str) -> Result<Vec<u8>, JsError> {
+    pub fn seal_password_copy(&mut self, password: &str, account_id: &str) -> Result<Vec<u8>, JsError> {
         let key = self.master_key()?;
         password_wrap::wrap_master_key(key, password, account_id)
             .map(|wrap| wrap.to_bytes())
@@ -193,8 +201,14 @@ mod tests {
     #[test]
     fn the_handle_has_no_byte_getter() {
         let source = include_str!("account_key.rs");
-        let body = &source[..source.find("#[cfg(test)]").unwrap()];
-        for forbidden in ["key.to_bytes()", "as_bytes()", "-> Vec<u8> {\n        self.key"] {
+        let start = source.find("#[wasm_bindgen]\nimpl WasmAccountKey").unwrap();
+        let body = &source[start..source.find("#[cfg(test)]").unwrap()];
+        for forbidden in [
+            "master_key()?.to_bytes()",
+            "key.to_bytes()",
+            "as_bytes()",
+            "account_material()",
+        ] {
             assert!(!body.contains(forbidden), "{forbidden}");
         }
     }

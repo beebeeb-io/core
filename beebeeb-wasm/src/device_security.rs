@@ -279,8 +279,8 @@ impl WasmTypedApproval {
     /// `seal` with the opaque account key: the account page never holds raw key bytes.
     #[wasm_bindgen(js_name = sealWithAccountKey)]
     pub fn seal_with_account_key(&mut self, key: &mut WasmAccountKey) -> Result<JsValue, JsError> {
-        let master_key = MasterKey::from_bytes(*key.master_key()?.to_bytes());
-        self.seal_master(master_key)
+        let material = key.account_material()?;
+        self.seal_material(material)
     }
 
     /// Seal the account key for the confirmed new device: `{ nonce, ciphertext }`
@@ -288,16 +288,16 @@ impl WasmTypedApproval {
     /// `confirm` succeeded.
     pub fn seal(&mut self, master_key: &[u8]) -> Result<JsValue, JsError> {
         let master_key = master(master_key)?;
-        self.seal_master(master_key)
+        self.seal_material(AccountKeyMaterial::from_master_key(master_key))
     }
 }
 
 impl WasmTypedApproval {
-    fn seal_master(&mut self, master_key: MasterKey) -> Result<JsValue, JsError> {
+    fn seal_material(&mut self, material: AccountKeyMaterial) -> Result<JsValue, JsError> {
         match std::mem::replace(&mut self.state, ApprovalState::Spent) {
             ApprovalState::Confirmed(confirmed) => {
                 let sealed = confirmed
-                    .seal(AccountKeyMaterial::from_master_key(master_key))
+                    .seal(material)
                     .map_err(|_| JsError::new("device link could not be sealed"))?;
                 serde_wasm_bindgen::to_value(&TypedSealJs {
                     nonce: sealed.nonce().to_vec(),
@@ -423,14 +423,8 @@ impl WasmScannedLink {
         if !link.verify_public_key(&relayed_public) {
             return Err(JsError::new(DEVICE_KEY_CHANGED));
         }
-        let master_key = MasterKey::from_bytes(*key.master_key()?.to_bytes());
-        let sealed = seal_scanned(
-            &link,
-            &relayed_public,
-            relayed_device_name,
-            AccountKeyMaterial::from_master_key(master_key),
-        )
-        .map_err(|_| JsError::new("device link could not be sealed"))?;
+        let sealed = seal_scanned(&link, &relayed_public, relayed_device_name, key.account_material()?)
+            .map_err(|_| JsError::new("device link could not be sealed"))?;
         serde_wasm_bindgen::to_value(&ScanSealJs {
             approver_key: sealed.approver_public().to_vec(),
             nonce: sealed.nonce().to_vec(),
