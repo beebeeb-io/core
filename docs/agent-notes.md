@@ -663,3 +663,30 @@ reaches the sync folder on a locked screen by design (contract section 3).
 ## The password copy (`password_wrap`, `account_flows_wrap.rs`)
 - `password_wrap::wrap_master_key` / `open_master_key` seal the master key under the account password: Argon2id at core's canonical cost with its own associated data, HKDF to the key, AES-256-GCM with the version byte and salt in the AAD, bound to the account id. Version 1 is 93 bytes and the cost is not a field: another version or length is refused. A wrong password, another account and an edited blob are all `CoreError::Decryption`. Same pattern as `screen_lock`; vectors from `test-vectors/tools/make_password_wrap_vectors.py`.
 - `AccountFlow::change_password_wrapped` seals under the NEW password only when the finish leg is built, after the current password passed its step-up: a wrong current password runs no Argon2id and sends no copy. The wire builders and parsers (`password_wrap_get_request`, `parse_password_wrap_response`, `password_wrap_put_request`, `parse_password_wrap_put`) live in the same child file.
+
+## Account sign-in flow (`auth_flow/account_signin`, epic account-signin I3)
+
+The one sign-in and approval flow every client calls, without network code. New device: `SignIn::start(ClientInfo)` →
+`on_started` (`Shown`: v3 QR text, 12-character code, authorize address) → `poll`/`on_token` or `finish_redirect(callback)`.
+Approver: `Approval::from_scan` / `from_typed` / `from_authorize_url` → `on_response` → `Review` → `approve(&MasterKey, account_id)`
+(key proof, then seal) or `approve_without_key(confirm_token, name)` (Station) or `deny`. WASM: `WasmSignIn`, `WasmApproval`
+(`beebeeb-wasm/src/account_signin.rs`); the master key crosses only as a `WasmAccountKey`.
+
+Wire conventions the server (06, 07) must match:
+- Binary fields (`handoff_id`, `handoff_key`, `pake_message`, `message`, `approver_key`, `nonce`, `ciphertext`, `proof`,
+  `server_public_key`) are sent as unpadded base64url; any base64 alphabet, padded or not, is read back.
+- `/oauth/device_authorization` and `/oauth/token` bodies are forms (`is_form_request`, `form_body`); the approver routes are JSON.
+- Typed code shown = `user_code` (4, from the server) + `-` + the device link's 8-character code. Only the 4 reach a request.
+  A Station code is 8 characters, all sent as `XXXX-XXXX`.
+- SPAKE2 relay: approver `POST …/{id}/pake {message}`; the device gets it as `pake_message` on a pending token answer and sends its
+  answer as `pake_message` on EVERY later poll (keep the first, accept repeats); approver `GET …/{id}/pake` → `{message}` (the
+  device's answer, or null). A failed confirmation sends `POST …/{id}/deny {reason: "wrong_code"}` at once.
+- Key proof: `KeyProofBinding::Approval { request_id, account_id }` over the UTF-8 bytes of the request id string the lookup returned
+  and of the account id string.
+- `POST …/{id}/approve` body: `{via, proof, approver_key?, nonce, ciphertext}` (key) or `{via: "none", name?}` + `X-Confirm-Token`.
+- Redirect: the approve answer's `redirect_to` is `<redirect_uri>?code=<code>&state=<handoff_id>` (or `?error=access_denied&state=…`).
+  The client refuses a callback whose address or `state` is not its own, a repeated field, and a second callback.
+- Token answer `handoff.mode` is `scan`, `redirect` or `typed`; a `redirect` seal handed to a poll is refused by the client too.
+- Ends on the device: `access_denied` + `reason` `refused` (or none) → Denied, `wrong_code` → WrongCode, other reasons → Failed;
+  `expired_token` → Expired; `slow_down` adds 5 s; 429 and 5xx keep waiting; any other error → Failed.
+- Approver statuses: lookup 404 → `RequestNotFound`; 404/410 later → Ended(Expired); 409 → `AlreadyHandled`; approve 403 → Ended(Failed).
