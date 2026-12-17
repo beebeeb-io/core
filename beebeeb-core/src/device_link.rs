@@ -314,6 +314,33 @@ impl NewDeviceLink {
         })
     }
 
+    /// The secrets a suspended sign-in carries across a page reload (`auth_flow::account_signin`'s
+    /// `suspend`, which seals them): private key, typed code, scan secret.
+    pub(crate) fn secret_parts(&self) -> ([u8; 32], &str, [u8; 32]) {
+        (self.secrets.private, &self.secrets.typed_code, self.secrets.scan_secret)
+    }
+
+    /// The inverse of [`Self::secret_parts`] (the public key is derived again).
+    pub(crate) fn from_parts(
+        session_id: [u8; 16],
+        device_name: String,
+        private: [u8; 32],
+        typed_code: String,
+        scan_secret: [u8; 32],
+    ) -> Self {
+        let public = PublicKey::from(&StaticSecret::from(private)).to_bytes();
+        Self {
+            session_id,
+            public,
+            device_name,
+            secrets: DeviceLinkSecrets {
+                private,
+                typed_code,
+                scan_secret,
+            },
+        }
+    }
+
     pub fn qr(&self) -> DeviceLinkQr {
         DeviceLinkQr {
             session_id: self.session_id,

@@ -59,6 +59,10 @@ fn err(e: AuthFlowError) -> JsError {
     }
 }
 
+fn key32(key: &[u8]) -> Result<[u8; 32], JsError> {
+    key.try_into().map_err(|_| JsError::new("invalid_input"))
+}
+
 fn wrong_state() -> JsError {
     err(AuthFlowError::WrongState)
 }
@@ -135,6 +139,23 @@ impl WasmSignIn {
             js["authorizeUrl"] = json!(url.as_str());
         }
         to_js(&js)
+    }
+
+    /// Seal this redirect sign-in for the trip to the account page (it started with a redirect address and
+    /// `onStarted` ran): one opaque string, opened only with the same 32-byte `sealKey` the host keeps
+    /// apart from it. Never the password or the account key.
+    pub fn suspend(&self, seal_key: &[u8]) -> Result<String, JsError> {
+        self.flow.suspend(&key32(seal_key)?).map_err(err)
+    }
+
+    /// Open a blob from `suspend`: the flow as it was, ready for `finishRedirect`. Throws `invalid_input` for a
+    /// wrong key or a changed blob.
+    pub fn resume(blob: &str, seal_key: &[u8]) -> Result<WasmSignIn, JsError> {
+        Ok(Self {
+            flow: SignIn::resume(blob, &key32(seal_key)?).map_err(err)?,
+            first: None,
+            key: None,
+        })
     }
 
     /// The next `POST /oauth/token`.

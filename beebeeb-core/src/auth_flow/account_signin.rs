@@ -43,6 +43,7 @@ use crate::device_link::{NewDeviceLink, PakeSealedAccountKeyMaterial, SealedAcco
 use crate::kdf::MasterKey;
 
 mod approval;
+mod suspend;
 mod wire;
 
 #[cfg(test)]

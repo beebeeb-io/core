@@ -783,3 +783,41 @@ fn form_bodies_are_percent_encoded() {
     assert!(form_body(&json_req).is_none());
     assert_eq!(FORM_CONTENT_TYPE, "application/x-www-form-urlencoded");
 }
+
+#[test]
+fn a_suspended_redirect_sign_in_resumes_and_signs_in() {
+    let mut relay = Relay::default();
+    let (flow, shown) = start(&mut relay, Some(REDIRECT));
+    let key = [7u8; 32];
+    let blob = flow.suspend(&key).unwrap();
+    drop(flow); // the page is gone
+    for secret in [shown.qr_text.as_str(), shown.typed_code.as_str()] {
+        assert!(!blob.contains(secret));
+    }
+    let (mut approval, first) = Approval::from_authorize_url(shown.authorize_url.as_ref().unwrap()).unwrap();
+    let ApprovalStep::Approved { redirect_to: Some(to) } =
+        approve_until(&mut relay, &mut approval, first, Some(&master()))
+    else {
+        panic!("no redirect")
+    };
+    let mut flow = SignIn::resume(&blob, &key).unwrap();
+    let req = flow.finish_redirect(&to).unwrap();
+    assert_signed_in(flow.on_token(relay.device(&req)));
+}
+
+#[test]
+fn a_suspended_sign_in_is_refused_with_another_key_or_a_changed_blob_and_without_a_redirect() {
+    let mut relay = Relay::default();
+    let (flow, _) = start(&mut relay, Some(REDIRECT));
+    let blob = flow.suspend(&[1u8; 32]).unwrap();
+    assert!(SignIn::resume(&blob, &[2u8; 32]).is_err());
+    let mut changed = blob.clone().into_bytes();
+    let last = changed.len() - 3;
+    changed[last] = if changed[last] == b'A' { b'B' } else { b'A' };
+    assert!(SignIn::resume(&String::from_utf8(changed).unwrap(), &[1u8; 32]).is_err());
+    assert!(SignIn::resume("not a blob", &[1u8; 32]).is_err());
+    let (no_redirect, _) = start(&mut relay, None);
+    assert_eq!(no_redirect.suspend(&[1u8; 32]).unwrap_err(), AuthFlowError::WrongState);
+    let (unstarted, _) = SignIn::start(info(Some(REDIRECT))).unwrap();
+    assert_eq!(unstarted.suspend(&[1u8; 32]).unwrap_err(), AuthFlowError::WrongState);
+}
