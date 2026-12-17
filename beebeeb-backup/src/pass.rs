@@ -14,7 +14,7 @@ use uuid::Uuid;
 use crate::Fingerprint;
 use crate::fingerprint::fingerprint_with_attrs;
 use crate::host::{BackupHost, HostError, UploadRequest};
-use crate::walk::{CASE_INSENSITIVE, Walk, check_excludes, walk_with_paths};
+use crate::walk::{CASE_INSENSITIVE, SourceWalk, Walk, check_excludes, walk_with_paths};
 
 /// What one pass did, in counts (what a client shows and logs).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -170,8 +170,40 @@ pub async fn run_pass<H: BackupHost>(
     c: &Category,
     budget: PassBudget,
 ) -> Result<PassReport, HostError> {
+    run_pass_walked(host, source_root, exclude, c, budget, None).await
+}
+
+/// [`run_pass`] on a walk the client already made: with `Some(walk)` the pass
+/// plans from that walk (step 3 re-reads only the entries whose listing
+/// differs from their record) and does not walk the source again; with `None`
+/// it is exactly [`run_pass`]. The walk must come from
+/// [`crate::walk_source_leaving_out`] with this `source_root` and `exclude`:
+/// another one is an error before anything is read. A walk made before the
+/// records are read is safe: step 7 fingerprints each planned upload and
+/// reads the records again before it queues anything.
+pub async fn run_pass_walked<H: BackupHost>(
+    host: &H,
+    source_root: &Path,
+    exclude: &[PathBuf],
+    c: &Category,
+    budget: PassBudget,
+    walk: Option<SourceWalk>,
+) -> Result<PassReport, HostError> {
+    let walk: WalkFn = match walk {
+        None => Box::new(walk_with_paths),
+        Some(made) => {
+            let same_root = std::path::absolute(source_root).is_ok_and(|root| root == made.root);
+            if !same_root || made.exclude != exclude {
+                return Err(HostError(
+                    "the walk given is of another folder or other excluded paths".to_string(),
+                ));
+            }
+            let made = made.walk;
+            Box::new(move |_, _| Ok(made))
+        }
+    };
     let fs = PassFs {
-        walk: Box::new(walk_with_paths),
+        walk,
         case_insensitive: CASE_INSENSITIVE,
     };
     run_pass_with(host, source_root, exclude, c, budget, fs).await

@@ -11,7 +11,9 @@
 //! - [`fingerprint`]: what the uploader compares before and after reading a
 //!   file in place, so a file that changes mid-upload never lands torn;
 //! - [`run_pass`]: one pass through a [`BackupHost`] the client implements
-//!   (its server calls, its uploader, its record store).
+//!   (its server calls, its uploader, its record store); [`run_pass_walked`]
+//!   takes a walk the client already made ([`walk_source_leaving_out`]), so a
+//!   pass walks the source once.
 //!
 //! The source folder is the person's own: nothing here writes, renames,
 //! deletes, truncates or changes the attributes of anything in it. Logs and
@@ -24,8 +26,8 @@ mod walk;
 
 pub use fingerprint::{Fingerprint, fingerprint};
 pub use host::{BackupHost, DeviceTree, HostError, UploadRequest};
-pub use pass::{PassReport, run_pass};
-pub use walk::{MAX_DEPTH, WalkResult, attrs_of, walk_source};
+pub use pass::{PassReport, run_pass, run_pass_walked};
+pub use walk::{MAX_DEPTH, SourceWalk, WalkResult, attrs_of, walk_source, walk_source_leaving_out};
 
 #[cfg(test)]
 mod tests;
