@@ -321,7 +321,9 @@ impl Client {
             master_key,
             email_code_ticket: None,
         };
-        Ok(self.install_new_device(ready, api_url, store).await?)
+        // The strong install, as a password sign-in uses it (it is exempt from the lock gate: its
+        // proof is stronger than the screen lock). Called by path: it is not a gated call.
+        Ok(Client::install_new_device(self, ready, api_url, store).await?)
     }
 
     /// This device was removed from the account (`device_revoked`, I7): drops the session and
