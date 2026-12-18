@@ -25,6 +25,7 @@ use zeroize::Zeroizing;
 use crate::{Client, ClientError, SecretError, SecretStore, Session, session::HardwareIdentity};
 
 mod account;
+pub mod account_signin;
 mod install;
 pub mod kept_key;
 mod lock;
@@ -36,6 +37,9 @@ mod sign_in;
 mod signup;
 
 pub use account::*;
+pub use account_signin::{
+    AccountApprovalProgress, AccountApprovalRun, AccountSignInRun, AccountSigninError, is_device_revoked,
+};
 pub use lock::*;
 pub use lock_password::{AppLockProof, ScreenUnlock};
 pub use new_device::*;

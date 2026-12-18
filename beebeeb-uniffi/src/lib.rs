@@ -14,6 +14,7 @@ use beebeeb_types::{CipherSuite, EncryptedBlob};
 uniffi::setup_scaffolding!();
 mod account_flows;
 mod account_services;
+mod account_signin;
 mod archives;
 mod auth_flow;
 mod backup;
