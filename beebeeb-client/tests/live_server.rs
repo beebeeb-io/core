@@ -48,6 +48,8 @@ type TestResult<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
 mod account_deletion;
 #[path = "live_server/shares.rs"]
 mod shares;
+#[path = "live_server/version_restore.rs"]
+mod version_restore;
 
 const SIGNUP_CODE_SUBJECT: &str = "Verify your email for Beebeeb";
 const LOGIN_CODE_SUBJECT: &str = "Your Beebeeb sign-in code";
