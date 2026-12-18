@@ -2,7 +2,7 @@
 //! `beebeeb_core::auth_flow::account_signin`. Thin: no rule lives here.
 //!
 //! A request is `{method, path, contentType, body?, form?, needsSession, confirmToken?}`: send
-//! `form` (the `/oauth/*` requests, `application/x-www-form-urlencoded`) or `body` as JSON, add
+//! `form` (the `/oauth/...` requests, `application/x-www-form-urlencoded`) or `body` as JSON, add
 //! the session for `needsSession` and `X-Confirm-Token` for `confirmToken`. A response goes back as
 //! `(status, bodyText, retryAfterSecs?)`. Errors throw a `JsError` whose message is the core code.
 //!

@@ -146,7 +146,7 @@ impl<Req: Serialize, Res> Endpoint<Req, Res> {
 }
 
 impl<Req, Res> Endpoint<Req, Res> {
-    /// `build` for a request whose body is already a form (`/oauth/*`, as OAuth requires): the
+    /// `build` for a request whose body is already a form (`/oauth/...`, as OAuth requires): the
     /// bytes go out as they are, with the form content type. Everything else is as `build`.
     pub(crate) fn build_form(&self, builder: &RequestBuilder, body: Vec<u8>) -> Result<Request, ApiError> {
         if body.len() > self.max_request_bytes {

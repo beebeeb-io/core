@@ -16,7 +16,7 @@ pub struct FlowRequest {
     endpoint: Endpoint<Value, ()>,
     body: Value,
     confirm_token: Option<Zeroizing<String>>,
-    /// Set for the `/oauth/*` requests of the account sign-in (epic account-signin, I4): their
+    /// Set for the `/oauth/...` requests of the account sign-in (epic account-signin, I4): their
     /// body goes out as a form, not JSON.
     form: Option<Zeroizing<String>>,
 }
