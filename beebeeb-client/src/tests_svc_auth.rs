@@ -31,6 +31,7 @@ use crate::{
 };
 
 mod account;
+mod account_signin;
 mod app_lock;
 mod device_link;
 mod lock;

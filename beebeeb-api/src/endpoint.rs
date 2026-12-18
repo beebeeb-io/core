@@ -145,6 +145,30 @@ impl<Req: Serialize, Res> Endpoint<Req, Res> {
     }
 }
 
+impl<Req, Res> Endpoint<Req, Res> {
+    /// `build` for a request whose body is already a form (`/oauth/*`, as OAuth requires): the
+    /// bytes go out as they are, with the form content type. Everything else is as `build`.
+    pub(crate) fn build_form(&self, builder: &RequestBuilder, body: Vec<u8>) -> Result<Request, ApiError> {
+        if body.len() > self.max_request_bytes {
+            return Err(ApiError::RequestBodyTooLarge {
+                limit: self.max_request_bytes,
+                actual: body.len(),
+            });
+        }
+        builder.build(RequestParts {
+            method: self.method,
+            path: self.path.clone(),
+            body,
+            authenticated: self.authenticated,
+            bearer_only: self.bearer_only,
+            send_capabilities: self.capabilities,
+            sensitive_path: self.sensitive_path,
+            content_type: beebeeb_core::auth_flow::account_signin::FORM_CONTENT_TYPE,
+            headers: self.headers.clone(),
+        })
+    }
+}
+
 impl<Req, Res: DeserializeOwned> Endpoint<Req, Res> {
     pub fn parse(&self, answer: Answer) -> Result<Res, ApiError> {
         enforce_limit(&answer, self.max_response_bytes)?;
