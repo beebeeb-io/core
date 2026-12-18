@@ -371,6 +371,13 @@ const LABELS: &[Label] = &[
         Slot::Aad,
         "AAD under the v3 scan-seal key; || handoff id || device key || approver key",
     ),
+    // account sign-in
+    label(
+        "account_signin::suspend::SUSPEND_AAD",
+        crate::auth_flow::account_signin::suspend::SUSPEND_AAD,
+        Slot::Aad,
+        "AAD under the host-kept 32-byte key that seals a suspended redirect sign-in (random nonce)",
+    ),
     // key proof
     label(
         "key_proof::KEY_INFO",

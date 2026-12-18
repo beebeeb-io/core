@@ -14,7 +14,7 @@ use zeroize::{Zeroize, Zeroizing};
 use super::{AuthFlowError, SignIn, wire};
 use crate::device_link::NewDeviceLink;
 
-const AAD: &[u8] = b"beebeeb.account-signin.suspend.v1";
+pub(crate) const SUSPEND_AAD: &[u8] = b"beebeeb.account-signin.suspend.v1";
 const NONCE_LEN: usize = 12;
 const MAX_BLOB: usize = 4096;
 
@@ -85,7 +85,7 @@ impl SignIn {
             .map_err(|_| AuthFlowError::Protocol("os randomness unavailable"))?;
         let cipher = Aes256Gcm::new_from_slice(seal_key).map_err(|_| AuthFlowError::Protocol("suspend"))?;
         let sealed = cipher
-            .encrypt(Nonce::from_slice(&nonce), Payload { msg: &plain, aad: AAD })
+            .encrypt(Nonce::from_slice(&nonce), Payload { msg: &plain, aad: SUSPEND_AAD })
             .map_err(|_| AuthFlowError::Protocol("suspend"))?;
         let mut blob = nonce.to_vec();
         blob.extend_from_slice(&sealed);
@@ -106,7 +106,7 @@ impl SignIn {
         let cipher = Aes256Gcm::new_from_slice(seal_key).map_err(|_| refused())?;
         let plain = Zeroizing::new(
             cipher
-                .decrypt(Nonce::from_slice(nonce), Payload { msg: sealed, aad: AAD })
+                .decrypt(Nonce::from_slice(nonce), Payload { msg: sealed, aad: SUSPEND_AAD })
                 .map_err(|_| refused())?,
         );
         let saved: Saved = serde_json::from_slice(&plain).map_err(|_| refused())?;
