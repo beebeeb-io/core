@@ -88,5 +88,12 @@ fn unprotected_restore_beside_a_protected_listed_version_is_refused() {
 #[test]
 fn a_listed_name_that_does_not_open_is_an_error_not_skipped() {
     let target = target_of(&protected(0xaa, 3));
-    assert!(seal_restored_name(&target, "a.txt", None, &protected(0xbb, 2), &["{\"bad\":1}".to_string()]).is_err());
+    assert!(seal_restored_name(
+        &target,
+        "a.txt",
+        None,
+        &protected(0xbb, 2),
+        &["{\"bad\":1}".to_string()]
+    )
+    .is_err());
 }

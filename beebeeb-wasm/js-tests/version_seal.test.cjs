@@ -8,6 +8,8 @@ const bytes = (hex) => Uint8Array.from(Buffer.from(hex, 'hex'));
 const hex = (b) => Buffer.from(b).toString('hex');
 const master = () => bytes('000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f');
 const FILE = 1;
+// A thrown JsError, not a TypeError from a missing export.
+const notMissing = (e) => !(e instanceof TypeError);
 const vid = (n) => new Uint8Array(12).fill(n);
 
 // A protected row: its sealer for further versions, its resolved key and write target.
@@ -43,7 +45,7 @@ test('a legacy name stays a plain seal', () => {
 
 test('a name that does not open under the key is refused', () => {
   const row = protectedRow(0xaa, 4);
-  assert.throws(() => wasm.encryptNameCarryingVersion(new Uint8Array(32), 'b.txt', undefined, row.current));
+  assert.throws(() => wasm.encryptNameCarryingVersion(new Uint8Array(32), 'b.txt', undefined, row.current), notMissing);
 });
 
 test('restore gives the restored id with the counter one above the highest', () => {
@@ -67,5 +69,5 @@ test('nothing protected gives undefined', () => {
 test('an unprotected version over a protected row is refused', () => {
   const row = protectedRow(0xaa, 4);
   const plain = wasm.encrypt_name_for(row.key, 'a.txt', null, 0);
-  assert.throws(() => wasm.encryptNameForRestore(row.target, 'a.txt', undefined, plain, []));
+  assert.throws(() => wasm.encryptNameForRestore(row.target, 'a.txt', undefined, plain, []), notMissing);
 });
