@@ -1,8 +1,8 @@
 use super::seal_restored_name;
 use crate::chunk_stream::{ExpectedChunkFormat, VersionCommitment};
 use crate::encrypt::{decrypt_name_metadata_with_key, encrypt_name_for, encrypt_name_with_version};
-use crate::kdf::{derive_file_key, MasterKey};
-use crate::owned_keys::{resolve_owned_key, ItemKind, WriteTarget};
+use crate::kdf::{MasterKey, derive_file_key};
+use crate::owned_keys::{ItemKind, WriteTarget, resolve_owned_key};
 
 const ID: &str = "66666666-6666-4666-8666-666666666666";
 
@@ -88,12 +88,14 @@ fn unprotected_restore_beside_a_protected_listed_version_is_refused() {
 #[test]
 fn a_listed_name_that_does_not_open_is_an_error_not_skipped() {
     let target = target_of(&protected(0xaa, 3));
-    assert!(seal_restored_name(
-        &target,
-        "a.txt",
-        None,
-        &protected(0xbb, 2),
-        &["{\"bad\":1}".to_string()]
-    )
-    .is_err());
+    assert!(
+        seal_restored_name(
+            &target,
+            "a.txt",
+            None,
+            &protected(0xbb, 2),
+            &["{\"bad\":1}".to_string()]
+        )
+        .is_err()
+    );
 }
