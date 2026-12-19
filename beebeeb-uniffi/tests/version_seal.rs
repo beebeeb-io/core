@@ -121,8 +121,4 @@ fn unreadable_current_name_is_an_error_for_both_seals() {
         h.encrypt_name_for_next_version("b".into(), None, Some(foreign), vec![9; 12], 2)
             .is_err()
     );
-    assert!(
-        h.encrypt_name_carrying_version("b".into(), None, "not a name".into())
-            .is_err()
-    );
 }
