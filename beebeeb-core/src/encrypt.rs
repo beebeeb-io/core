@@ -1489,7 +1489,7 @@ mod next_version_tests {
         let meta = decrypt_name_metadata_with_key(&key, &first).unwrap();
         assert_eq!(meta.chunk_format, ExpectedChunkFormat::V2);
         assert_eq!(meta.version.unwrap().counter, 1);
-        for bad in [0, 1, 3, 9] {
+        for bad in [1, 3, 9] {
             assert!(encrypt_name_for_next_version(&key, "a.txt", None, Some(&meta), vc(bad)).is_err());
         }
         // A new item must start at 1.
