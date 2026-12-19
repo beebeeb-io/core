@@ -79,14 +79,16 @@ fn next_version_accepts_current_plus_one_and_one_for_new_and_refuses_the_rest() 
         .encrypt_name_for_next_version("a".into(), None, None, id.clone(), 1)
         .unwrap();
     for bad in [0u64, 2, 3] {
-        assert!(h
-            .encrypt_name_for_next_version("a".into(), None, None, id.clone(), bad)
-            .is_err());
+        assert!(
+            h.encrypt_name_for_next_version("a".into(), None, None, id.clone(), bad)
+                .is_err()
+        );
     }
     for bad in [0u64, 1, 3, 7] {
-        assert!(h
-            .encrypt_name_for_next_version("a".into(), None, Some(n1.clone()), id.clone(), bad)
-            .is_err());
+        assert!(
+            h.encrypt_name_for_next_version("a".into(), None, Some(n1.clone()), id.clone(), bad)
+                .is_err()
+        );
     }
     let n2 = h
         .encrypt_name_for_next_version("a".into(), None, Some(n1), id.clone(), 2)
@@ -94,12 +96,14 @@ fn next_version_accepts_current_plus_one_and_one_for_new_and_refuses_the_rest() 
     assert_eq!(h.decrypt_file_metadata(n2).unwrap().version_counter, Some(2));
     // a legacy current name has no commitment: next is 1
     let legacy = h.encrypt_name_for("old".into(), None, 0).unwrap();
-    assert!(h
-        .encrypt_name_for_next_version("a".into(), None, Some(legacy.clone()), id.clone(), 2)
-        .is_err());
-    assert!(h
-        .encrypt_name_for_next_version("a".into(), None, Some(legacy), id, 1)
-        .is_ok());
+    assert!(
+        h.encrypt_name_for_next_version("a".into(), None, Some(legacy.clone()), id.clone(), 2)
+            .is_err()
+    );
+    assert!(
+        h.encrypt_name_for_next_version("a".into(), None, Some(legacy), id, 1)
+            .is_ok()
+    );
 }
 
 #[test]
@@ -109,13 +113,16 @@ fn unreadable_current_name_is_an_error_for_both_seals() {
     let foreign = other
         .encrypt_name_for_next_version("a".into(), None, None, vec![9; 12], 1)
         .unwrap();
-    assert!(h
-        .encrypt_name_carrying_version("b".into(), None, foreign.clone())
-        .is_err());
-    assert!(h
-        .encrypt_name_for_next_version("b".into(), None, Some(foreign), vec![9; 12], 2)
-        .is_err());
-    assert!(h
-        .encrypt_name_carrying_version("b".into(), None, "not a name".into())
-        .is_err());
+    assert!(
+        h.encrypt_name_carrying_version("b".into(), None, foreign.clone())
+            .is_err()
+    );
+    assert!(
+        h.encrypt_name_for_next_version("b".into(), None, Some(foreign), vec![9; 12], 2)
+            .is_err()
+    );
+    assert!(
+        h.encrypt_name_carrying_version("b".into(), None, "not a name".into())
+            .is_err()
+    );
 }
