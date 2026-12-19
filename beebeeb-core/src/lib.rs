@@ -48,6 +48,7 @@ pub mod recovery;
 pub mod recovery_flow;
 pub mod rename;
 pub mod request_content;
+pub mod restore_seal;
 pub mod retry;
 #[cfg(test)]
 mod review_p3_tests;
