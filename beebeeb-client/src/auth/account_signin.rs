@@ -125,7 +125,7 @@ pub enum AccountApprovalProgress {
 #[cfg(feature = "shares")]
 impl Client {
     /// Sends one request of the account sign-in flow and gives the flow the answer whatever its
-    /// status. The `/oauth/*` requests go out as forms with no credential; the approver's
+    /// status. The `/oauth/...` requests go out as forms with no credential; the approver's
     /// requests carry this app's session.
     async fn account_signin_send(
         &self,

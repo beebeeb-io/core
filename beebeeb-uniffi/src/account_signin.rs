@@ -20,7 +20,7 @@ use crate::{
     MasterKeyHandle,
 };
 
-/// One request of the flow. `form_body` is set for `/oauth/*` (send it with `content_type`);
+/// One request of the flow. `form_body` is set for `/oauth/...` (send it with `content_type`);
 /// otherwise `body_json` is the JSON body.
 #[derive(uniffi::Record)]
 pub struct AccountSigninRequest {

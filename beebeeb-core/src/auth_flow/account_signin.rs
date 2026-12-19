@@ -24,7 +24,7 @@
 //! - `none`: Station's 8-character code, all sent; no key moves.
 //!
 //! Wire conventions, fixed here for the server (06, 07): binary fields are unpadded base64url
-//! (any base64 is read back); the `/oauth/*` bodies are forms ([`is_form_request`],
+//! (any base64 is read back); the `/oauth/...` bodies are forms ([`is_form_request`],
 //! [`form_body`]); the redirect comes back as `<redirect_uri>?code=…&state=<handoff_id>`; the
 //! key proof binds `request_id` and `account_id` as the UTF-8 bytes of the id strings.
 //!
