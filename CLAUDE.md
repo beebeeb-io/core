@@ -27,6 +27,7 @@ bash scripts/check-core-pins-documented.sh
   `RangeOpener` and `RangePlanner`).
 - `beebeeb-backup`: the desktop and CLI backup pass over a client's `BackupHost`, on core's pure
   `backup` rules.
+- `beebeeb-account`: account flows (offers, sign-up, recovery, step-up, delete, plan state) over `AccountHttp`; no crypto, wasm-safe.
 - `beebeeb-wasm` and `beebeeb-uniffi`: web, Swift, and Kotlin bindings.
 - `beebeeb-upload` and `beebeeb-sync`: legacy compatibility crates; do not build new products on them.
 

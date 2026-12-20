@@ -231,6 +231,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "beebeeb-account"
+version = "0.3.0"
+dependencies = [
+ "beebeeb-api",
+ "beebeeb-core",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "zeroize",
+]
+
+[[package]]
 name = "beebeeb-api"
 version = "0.3.0"
 dependencies = [

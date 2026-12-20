@@ -1,0 +1,17 @@
+[package]
+name = "beebeeb-account"
+description = "Account flows (plans, sign-up, recovery, step-up, delete) driven over an I/O-free HTTP trait"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+beebeeb-core = { path = "../beebeeb-core", default-features = false }
+beebeeb-api = { path = "../beebeeb-api" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+zeroize = "1"
+
+[lib]
+path = "src/lib.rs"
