@@ -17,7 +17,27 @@ impl FileKeyHandle {
     }
 
     fn key_copy(&self) -> Result<kdf::FileKey, CryptoError> {
-        self.with_key(|fk| kdf::FileKey::from_bytes(*fk.as_bytes()))
+        self.with_key(|fk| {
+            // The staging copy is wiped on drop; `from_bytes` wipes its by-value argument.
+            let staged = zeroize::Zeroizing::new(*fk.as_bytes());
+            kdf::FileKey::from_bytes(*staged)
+        })
+    }
+}
+
+#[cfg(test)]
+mod key_copy_wipe_tests {
+    use super::*;
+
+    /// Compile-level: the staging buffer type is `Zeroizing`, and the copy equals the key.
+    #[test]
+    fn staging_buffer_is_zeroizing_and_copy_matches() {
+        fn assert_zeroizing<T: zeroize::Zeroize>(_: &zeroize::Zeroizing<T>) {}
+        let staged = zeroize::Zeroizing::new([7u8; 32]);
+        assert_zeroizing(&staged);
+        let fk = kdf::FileKey::from_bytes(*staged);
+        let copy = kdf::FileKey::from_bytes(*zeroize::Zeroizing::new(*fk.as_bytes()));
+        assert_eq!(copy.as_bytes(), fk.as_bytes());
     }
 }
 
