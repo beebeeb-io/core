@@ -231,10 +231,9 @@ fn signup_happy_path_signs_in_and_unlocks() {
         assert_eq!(fake.s.borrow().token.as_deref(), Some("sess-1"));
         assert!(fake.called("/v1/account/terms-acceptance"));
         // The breach check sent a 5-hex prefix, never the password.
-        let s = fake.s.borrow();
-        assert_eq!(s.breach_prefixes.len(), 1);
-        assert_eq!(s.breach_prefixes[0].len(), 5);
-        drop(s);
+        let prefixes = fake.s.borrow().breach_prefixes.clone();
+        assert_eq!(prefixes.len(), 1);
+        assert_eq!(prefixes[0].len(), 5);
         // The words shown are the master key the account was made on.
         let from_words = recover_from_phrase(&words.join(" ")).unwrap();
         assert_eq!(*from_words.to_bytes(), *created.master_key.to_bytes());
