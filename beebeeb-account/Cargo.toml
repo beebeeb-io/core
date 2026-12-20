@@ -1,0 +1,23 @@
+[package]
+name = "beebeeb-account"
+description = "Account flows (plans, sign-up, recovery, step-up, delete) driven over an I/O-free HTTP trait"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+beebeeb-core = { path = "../beebeeb-core", default-features = false }
+beebeeb-api = { path = "../beebeeb-api" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+zeroize = "1"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.2", features = ["js"] }
+# p256 0.14 draws randomness through getrandom 0.4, which needs `wasm_js` on wasm32.
+getrandom_04 = { package = "getrandom", version = "0.4", features = ["wasm_js"] }
+uuid = { version = "1", features = ["v4", "serde", "js"] }
+
+[lib]
+path = "src/lib.rs"
