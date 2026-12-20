@@ -107,13 +107,13 @@ fn unreadable_current_name_is_an_error_for_both_seals() {
     let h = handle();
     let other = FileKeyHandle::from_key_bytes(vec![0x11; 32]).unwrap();
     let foreign = other
-        .encrypt_name_for_next_version("a".into(), None, None, vec![9; 12], 1)
+        .encrypt_name_for_next_version("a".into(), None, None, vec![9; 12], 1, None)
         .unwrap();
     assert!(h
         .encrypt_name_carrying_version("b".into(), None, foreign.clone())
         .is_err());
     assert!(h
-        .encrypt_name_for_next_version("b".into(), None, Some(foreign), vec![9; 12], 2)
+        .encrypt_name_for_next_version("b".into(), None, Some(foreign), vec![9; 12], 2, None)
         .is_err());
 }
 
