@@ -3341,6 +3341,37 @@ public static func fromFile(masterKey: MasterKeyHandle, fileId: String, inputPat
 })
 }
     
+    /**
+     * PUSH constructor under an existing file key (member and request rows,
+     * or an id the app minted). `chunk_size_bytes` is the size the upload
+     * session dictates. A replacement must set the recorded pin afterwards.
+     */
+public static func forPushWithFileKey(fileKey: FileKeyHandle, fileId: String, fileSize: UInt64, chunkSizeBytes: UInt64)throws  -> ChunkEncryptorHandle  {
+    return try  FfiConverterTypeChunkEncryptorHandle_lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
+    uniffi_beebeeb_uniffi_fn_constructor_chunkencryptorhandle_for_push_with_file_key(
+        FfiConverterTypeFileKeyHandle_lower(fileKey),
+        FfiConverterString.lower(fileId),
+        FfiConverterUInt64.lower(fileSize),
+        FfiConverterUInt64.lower(chunkSizeBytes),$0
+    )
+})
+}
+    
+    /**
+     * PULL constructor under an existing file key: reads `input_path` with a
+     * read-ahead bounded to one chunk (at most 8 MiB), like `from_file`.
+     */
+public static func fromFileWithFileKey(fileKey: FileKeyHandle, fileId: String, inputPath: String, chunkSizeBytes: UInt64)throws  -> ChunkEncryptorHandle  {
+    return try  FfiConverterTypeChunkEncryptorHandle_lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
+    uniffi_beebeeb_uniffi_fn_constructor_chunkencryptorhandle_from_file_with_file_key(
+        FfiConverterTypeFileKeyHandle_lower(fileKey),
+        FfiConverterString.lower(fileId),
+        FfiConverterString.lower(inputPath),
+        FfiConverterUInt64.lower(chunkSizeBytes),$0
+    )
+})
+}
+    
 
     
     /**
@@ -6741,6 +6772,23 @@ public protocol FileKeyHandleProtocol: AnyObject, Sendable {
      */
     func wrapKey(inner: FileKeyHandle) throws  -> EncryptedData
     
+    /**
+     * Rename: open `current_name_encrypted` with this key, then seal the new
+     * name carrying its chunk format, version id and counter unchanged. A
+     * legacy name (no commitment) stays a plain seal. Errors when the current
+     * name cannot be read.
+     */
+    func encryptNameCarryingVersion(filename: String, mimeType: String?, currentNameEncrypted: String) throws  -> String
+    
+    /**
+     * Replace: seal the name for the next version. `current_name_encrypted` is
+     * the item's present name (`None` for a new item). The counter must be the
+     * current one + 1, or 1 when there is no current name or no commitment in
+     * it; a skipped, repeated or lower counter is refused, and so is an
+     * unreadable current name. The current pin is kept; a new item records v2.
+     */
+    func encryptNameForNextVersion(filename: String, mimeType: String?, currentNameEncrypted: String?, versionId: Data, versionCounter: UInt64) throws  -> String
+    
 }
 /**
  * Opaque handle to a FileKey. Created via `MasterKeyHandle::derive_file_key`
@@ -7178,6 +7226,43 @@ open func wrapKey(inner: FileKeyHandle)throws  -> EncryptedData  {
     uniffi_beebeeb_uniffi_fn_method_filekeyhandle_wrap_key(
             self.uniffiCloneHandle(),
         FfiConverterTypeFileKeyHandle_lower(inner),$0
+    )
+})
+}
+    
+    /**
+     * Rename: open `current_name_encrypted` with this key, then seal the new
+     * name carrying its chunk format, version id and counter unchanged. A
+     * legacy name (no commitment) stays a plain seal. Errors when the current
+     * name cannot be read.
+     */
+open func encryptNameCarryingVersion(filename: String, mimeType: String?, currentNameEncrypted: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_filekeyhandle_encrypt_name_carrying_version(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(filename),
+        FfiConverterOptionString.lower(mimeType),
+        FfiConverterString.lower(currentNameEncrypted),$0
+    )
+})
+}
+    
+    /**
+     * Replace: seal the name for the next version. `current_name_encrypted` is
+     * the item's present name (`None` for a new item). The counter must be the
+     * current one + 1, or 1 when there is no current name or no commitment in
+     * it; a skipped, repeated or lower counter is refused, and so is an
+     * unreadable current name. The current pin is kept; a new item records v2.
+     */
+open func encryptNameForNextVersion(filename: String, mimeType: String?, currentNameEncrypted: String?, versionId: Data, versionCounter: UInt64)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_filekeyhandle_encrypt_name_for_next_version(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(filename),
+        FfiConverterOptionString.lower(mimeType),
+        FfiConverterOptionString.lower(currentNameEncrypted),
+        FfiConverterData.lower(versionId),
+        FfiConverterUInt64.lower(versionCounter),$0
     )
 })
 }
@@ -34722,6 +34807,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_wrap_key() != 2716) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_encrypt_name_carrying_version() != 45005) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_encrypt_name_for_next_version() != 738) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_fileprovidercachehandle_clear() != 34269) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -35749,6 +35840,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_constructor_chunkencryptorhandle_from_file() != 26502) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_constructor_chunkencryptorhandle_for_push_with_file_key() != 37425) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_constructor_chunkencryptorhandle_from_file_with_file_key() != 38298) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_constructor_constellationdecoderhandle_new() != 21598) {

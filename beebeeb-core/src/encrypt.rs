@@ -331,6 +331,39 @@ pub fn encrypt_name_carrying_version(
     )
 }
 
+/// Seal a name for the NEXT version of an item under its file key alone (a
+/// client that holds the key but no [`WriteTarget`]). `current` is the
+/// item's present name, opened with the same key, or `None` for a new item.
+/// The counter must be exactly current + 1, or 1 when there is no current name
+/// or no commitment in it; a skipped, repeated or lower counter is refused, as
+/// [`encrypt_name_for_target_version`] does for a target. The current pin is
+/// kept; a new item records v2.
+pub fn encrypt_name_for_next_version(
+    file_key: &FileKey,
+    filename: &str,
+    mime_type: Option<&str>,
+    current: Option<&NameMetadata>,
+    version: crate::chunk_stream::VersionCommitment,
+) -> Result<String, CoreError> {
+    let expected = match current.and_then(|c| c.version) {
+        None => 1,
+        Some(v) => v
+            .counter
+            .checked_add(1)
+            .ok_or_else(|| CoreError::InvalidInput("version counter overflow".into()))?,
+    };
+    if version.counter != expected {
+        return Err(CoreError::InvalidInput(format!(
+            "replacement version counter must be {expected}, got {}",
+            version.counter
+        )));
+    }
+    let pin = current
+        .map(|c| c.chunk_format)
+        .unwrap_or(crate::chunk_stream::ExpectedChunkFormat::V2);
+    encrypt_name_for_version(file_key, filename, mime_type, pin, version)
+}
+
 /// [`encrypt_name_for`] with the nonce as a parameter: the shipped writers pass a
 /// fresh [`random_nonce`], and only the `cfg(test)` / `test-support` vector seams
 /// ([`encrypt_name_for_with_nonce`], [`encrypt_name_with_chunk_format_and_nonce`])
@@ -1439,6 +1472,49 @@ fn decrypt_contiguous_to_tmp(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod next_version_tests {
+    use super::*;
+    use crate::chunk_stream::{ExpectedChunkFormat, VersionCommitment};
+
+    fn vc(counter: u64) -> VersionCommitment {
+        VersionCommitment::new([7; 12], counter).unwrap()
+    }
+
+    #[test]
+    fn next_version_accepts_current_plus_one_and_refuses_the_rest() {
+        let key = FileKey::from_bytes([0x33; 32]);
+        let first = encrypt_name_for_next_version(&key, "a.txt", None, None, vc(1)).unwrap();
+        let meta = decrypt_name_metadata_with_key(&key, &first).unwrap();
+        assert_eq!(meta.chunk_format, ExpectedChunkFormat::V2);
+        assert_eq!(meta.version.unwrap().counter, 1);
+        for bad in [1, 3, 9] {
+            assert!(encrypt_name_for_next_version(&key, "a.txt", None, Some(&meta), vc(bad)).is_err());
+        }
+        // A new item must start at 1.
+        assert!(encrypt_name_for_next_version(&key, "a.txt", None, None, vc(2)).is_err());
+        let second = encrypt_name_for_next_version(&key, "b.txt", None, Some(&meta), vc(2)).unwrap();
+        let m2 = decrypt_name_metadata_with_key(&key, &second).unwrap();
+        assert_eq!((m2.name.as_str(), m2.version.unwrap().counter), ("b.txt", 2));
+    }
+
+    #[test]
+    fn next_version_without_a_commitment_starts_at_one_and_keeps_the_pin() {
+        let key = FileKey::from_bytes([0x34; 32]);
+        let legacy = NameMetadata {
+            name: "old".into(),
+            mime_type: None,
+            chunk_format: ExpectedChunkFormat::Unrecorded,
+            version: None,
+        };
+        assert!(encrypt_name_for_next_version(&key, "n", None, Some(&legacy), vc(2)).is_err());
+        let sealed = encrypt_name_for_next_version(&key, "n", None, Some(&legacy), vc(1)).unwrap();
+        let meta = decrypt_name_metadata_with_key(&key, &sealed).unwrap();
+        assert_eq!(meta.chunk_format, ExpectedChunkFormat::Unrecorded);
+        assert_eq!(meta.version.unwrap().counter, 1);
+    }
+}
 
 /// Task 1958: `encrypt_name_for`, the rename writer under a GIVEN per-file key.
 #[cfg(test)]

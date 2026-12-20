@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `FileKeyHandle.encrypt_name_carrying_version` and `encrypt_name_for_next_version` (new core rule `encrypt::encrypt_name_for_next_version`), `ChunkEncryptorHandle.for_push_with_file_key` and `from_file_with_file_key` in uniffi `version_seal.rs`: mobile writes by file key with the version commitment kept or advanced by one. Swift and Kotlin bindings regenerated.
 - `beebeeb_core::restore_seal::seal_restored_name` and the WASM exports `encryptNameCarryingVersion` and `encryptNameForRestore`: a rename with the item key alone that keeps the version id and counter, and the restore-version name rule (restored id, counter one above the highest seen, none when nothing is protected, refused when it would drop a commitment). No existing export changes; `beebeeb-client` keeps its own copy of the restore rule for now.
 - `acknowledge_phrase_saved` in the bindings: wasm `WasmSignupCeremony.acknowledgePhraseSaved` and `SignupFlowJs.acknowledgePhraseSaved`, uniffi `SignupCeremonyHandle.acknowledge_phrase_saved`, `SignupFlowHandle.acknowledge_phrase_saved` and `SignupServiceHandle.acknowledge_recovery_kit_saved`, and `beebeeb_client` `SignupService::acknowledge_recovery_kit_saved` (same kit rule as `acknowledge_recovery_kit`). Swift, Kotlin and header bindings regenerated.
 - `SignupCeremony::adopt_phrase` / `SignupFlow::adopt_phrase` (wasm `adoptPhrase`, uniffi `adopt_phrase`): sign-up takes an existing recovery phrase instead of generating one.

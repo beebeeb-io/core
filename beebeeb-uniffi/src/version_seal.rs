@@ -1,0 +1,115 @@
+//! Key-based version-seal writes for mobile (client-version-commitment 26).
+//!
+//! Mobile resolves item keys itself (`SharedKeyOps.fileKey`) and mints its own
+//! file ids, so it writes by `FileKeyHandle`. Wrappers only: the rules are
+//! `beebeeb_core::encrypt::encrypt_name_carrying_version`,
+//! `encrypt_name_for_next_version` and the key-based `ChunkEncryptor` writers.
+//! Handles only; no raw key bytes cross the boundary.
+
+use super::*;
+
+impl FileKeyHandle {
+    /// Open the current name under this key. An unreadable name is an error:
+    /// the caller must never fall back to a plain seal.
+    fn open_current(&self, current_name_encrypted: &str) -> Result<encrypt::NameMetadata, CryptoError> {
+        self.with_key(|fk| encrypt::decrypt_name_metadata_with_key(fk, current_name_encrypted))?
+            .map_err(CryptoError::from)
+    }
+
+    fn key_copy(&self) -> Result<kdf::FileKey, CryptoError> {
+        self.with_key(|fk| kdf::FileKey::from_bytes(*fk.as_bytes()))
+    }
+}
+
+#[uniffi::export]
+impl FileKeyHandle {
+    /// Rename: open `current_name_encrypted` with this key, then seal the new
+    /// name carrying its chunk format, version id and counter unchanged. A
+    /// legacy name (no commitment) stays a plain seal. Errors when the current
+    /// name cannot be read.
+    pub fn encrypt_name_carrying_version(
+        &self,
+        filename: String,
+        mime_type: Option<String>,
+        current_name_encrypted: String,
+    ) -> Result<String, CryptoError> {
+        let current = self.open_current(&current_name_encrypted)?;
+        self.with_key(|fk| encrypt::encrypt_name_carrying_version(fk, &filename, mime_type.as_deref(), &current))?
+            .map_err(Into::into)
+    }
+
+    /// Replace: seal the name for the next version. `current_name_encrypted` is
+    /// the item's present name (`None` for a new item). The counter must be the
+    /// current one + 1, or 1 when there is no current name or no commitment in
+    /// it; a skipped, repeated or lower counter is refused, and so is an
+    /// unreadable current name. The current pin is kept; a new item records v2.
+    pub fn encrypt_name_for_next_version(
+        &self,
+        filename: String,
+        mime_type: Option<String>,
+        current_name_encrypted: Option<String>,
+        version_id: Vec<u8>,
+        version_counter: u64,
+    ) -> Result<String, CryptoError> {
+        let version = version_commitment_from_parts(version_id, version_counter)?;
+        let current = current_name_encrypted
+            .as_deref()
+            .map(|name| self.open_current(name))
+            .transpose()?;
+        self.with_key(|fk| {
+            encrypt::encrypt_name_for_next_version(fk, &filename, mime_type.as_deref(), current.as_ref(), version)
+        })?
+        .map_err(Into::into)
+    }
+}
+
+#[uniffi::export]
+impl ChunkEncryptorHandle {
+    /// PUSH constructor under an existing file key (member and request rows,
+    /// or an id the app minted). `chunk_size_bytes` is the size the upload
+    /// session dictates. A replacement must set the recorded pin afterwards.
+    #[uniffi::constructor]
+    pub fn for_push_with_file_key(
+        file_key: &FileKeyHandle,
+        file_id: String,
+        file_size: u64,
+        chunk_size_bytes: u64,
+    ) -> Result<Arc<Self>, CryptoError> {
+        let enc = ChunkEncryptor::for_push_with_file_key(file_key.key_copy()?, &file_id, file_size, chunk_size_bytes)?;
+        Ok(Arc::new(Self {
+            inner: Mutex::new(Some(enc)),
+        }))
+    }
+
+    /// PULL constructor under an existing file key: reads `input_path` with a
+    /// read-ahead bounded to one chunk (at most 8 MiB), like `from_file`.
+    #[uniffi::constructor]
+    pub fn from_file_with_file_key(
+        file_key: &FileKeyHandle,
+        file_id: String,
+        input_path: String,
+        chunk_size_bytes: u64,
+    ) -> Result<Arc<Self>, CryptoError> {
+        let path = std::path::Path::new(&input_path);
+        let file_size = std::fs::metadata(path)
+            .map_err(|e| CryptoError::Io {
+                detail: format!("stat input: {e}"),
+            })?
+            .len();
+        let file = std::fs::File::open(path).map_err(|e| CryptoError::Io {
+            detail: format!("open input: {e}"),
+        })?;
+        let buf_cap = (chunk_size_bytes as usize).clamp(8 * 1024, 8 * 1024 * 1024);
+        let reader = std::io::BufReader::with_capacity(buf_cap, file);
+        let enc = ChunkEncryptor::from_reader_with_file_key(
+            file_key.key_copy()?,
+            &file_id,
+            file_size,
+            chunk_size_bytes,
+            reader,
+        )?;
+        Ok(Arc::new(Self {
+            inner: Mutex::new(Some(enc)),
+        }))
+    }
+}
