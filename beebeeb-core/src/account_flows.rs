@@ -456,6 +456,7 @@ enum Kind {
         binding: AccountBinding,
         reg_state: Option<Zeroizing<Vec<u8>>>,
         server_message: Option<Vec<u8>>,
+        wrap: Option<wrap::WrapPlan>,
     },
     ChangeEmail {
         new_email: String,
@@ -630,6 +631,7 @@ impl AccountFlow {
             binding,
             reg_state: None,
             server_message: None,
+            wrap: None,
         }))
     }
 
@@ -928,6 +930,7 @@ impl AccountFlow {
                 reg_state,
                 server_message,
                 binding,
+                wrap,
                 ..
             } => {
                 if n == 1 {
@@ -948,18 +951,17 @@ impl AccountFlow {
                     let msg = server_message.take().ok_or(AccountFlowError::OutOfOrder)?;
                     let upload = opaque_protocol::client_registration_finish(&state, new, &msg)
                         .map_err(|_| AccountFlowError::Protocol)?;
+                    let mut body = json!({
+                        "client_message": B64.encode(&upload),
+                        "recovery_check": binding.recovery_check_b64,
+                        "x25519_public_key": binding.x25519_public_b64,
+                    });
+                    if let Some(plan) = wrap {
+                        plan.add_to(&mut body, new)?;
+                    }
                     self.phase = Phase::Leg2;
                     Ok(Step::Send(
-                        ApiRequest::new(
-                            Method::Post,
-                            PATH_CHANGE_PASSWORD_FINISH,
-                            Some(json!({
-                                "client_message": B64.encode(&upload),
-                                "recovery_check": binding.recovery_check_b64,
-                                "x25519_public_key": binding.x25519_public_b64,
-                            })),
-                        )
-                        .gated(token),
+                        ApiRequest::new(Method::Post, PATH_CHANGE_PASSWORD_FINISH, Some(body)).gated(token),
                     ))
                 }
             }
@@ -1172,6 +1174,13 @@ pub fn run(mut flow: AccountFlow, transport: &mut dyn AccountTransport) -> Resul
 #[path = "account_flows_host.rs"]
 mod host;
 pub use host::{HostOutcome, HostSession, HostStep};
+
+#[path = "account_flows_wrap.rs"]
+mod wrap;
+pub use wrap::{
+    PATH_PASSWORD_WRAP, PasswordWrapPutError, PasswordWrapState, parse_password_wrap_put, parse_password_wrap_response,
+    password_wrap_get_request, password_wrap_put_request,
+};
 
 #[cfg(test)]
 #[path = "account_flows_tests.rs"]

@@ -656,3 +656,7 @@ Core cannot see either, and the host still refuses while the screen is locked (i
 (`SearchService::query`, the file provider's `item` / `children` / `changes_since`,
 `load_local_settings`, a `Session` or records it already holds). The operating system's file manager
 reaches the sync folder on a locked screen by design (contract section 3).
+
+## The password copy (`password_wrap`, `account_flows_wrap.rs`)
+- `password_wrap::wrap_master_key` / `open_master_key` seal the master key under the account password: Argon2id at core's canonical cost with its own associated data, HKDF to the key, AES-256-GCM with the version byte and salt in the AAD, bound to the account id. Version 1 is 93 bytes and the cost is not a field: another version or length is refused. A wrong password, another account and an edited blob are all `CoreError::Decryption`. Same pattern as `screen_lock`; vectors from `test-vectors/tools/make_password_wrap_vectors.py`.
+- `AccountFlow::change_password_wrapped` seals under the NEW password only when the finish leg is built, after the current password passed its step-up: a wrong current password runs no Argon2id and sends no copy. The wire builders and parsers (`password_wrap_get_request`, `parse_password_wrap_response`, `password_wrap_put_request`, `parse_password_wrap_put`) live in the same child file.

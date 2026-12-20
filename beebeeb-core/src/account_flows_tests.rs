@@ -25,6 +25,7 @@ struct MockServer {
     totp_enabled: bool,
     opaque_unavailable: bool,
     email_taken: bool,
+    finish_body: Option<Value>,
 }
 
 impl MockServer {
@@ -43,6 +44,7 @@ impl MockServer {
             totp_enabled: false,
             opaque_unavailable: false,
             email_taken: false,
+            finish_body: None,
         }
     }
 
@@ -125,6 +127,7 @@ impl AccountTransport for MockServer {
                 }
                 let body = req.body.as_ref().unwrap();
                 assert!(body["recovery_check"].is_string() && body["x25519_public_key"].is_string());
+                self.finish_body = Some(body.clone());
                 self.password_file = op::server_registration_finish(&Self::b(req, "client_message")).unwrap();
                 ApiResponse::new(
                     200,
@@ -740,4 +743,145 @@ fn change_password_runs_the_sign_up_gate_with_the_servers_policy() {
     let mut open = p.clone();
     open.breach_fail_open = true;
     assert!(AccountFlow::change_password(OLD, new, binding(), &open, Some(&outage)).is_ok());
+}
+
+const ACCOUNT_ID: &str = "0b3c7a52-5d0e-4f1a-9d2e-1c6f3a8b9e01";
+
+#[test]
+fn change_password_wrapped_sends_a_copy_that_opens_with_the_new_password_only() {
+    let master = MasterKey::from_bytes([7u8; 32]);
+    let mut server = MockServer::new(OLD.as_bytes());
+    let flow =
+        AccountFlow::change_password_wrapped(OLD, NEW, &master, ACCOUNT_ID, true, &pw_policy(false), None).unwrap();
+    assert!(matches!(
+        run(flow, &mut server).unwrap(),
+        AccountOutcome::PasswordChanged { .. }
+    ));
+    let body = server.finish_body.take().unwrap();
+    assert_eq!(body["sign_out_others"], true);
+    let blob = B64.decode(body["password_wrap"].as_str().unwrap()).unwrap();
+    let wrap = crate::password_wrap::PasswordWrap::from_bytes(&blob).unwrap();
+    let opened = crate::password_wrap::open_master_key(&wrap, NEW, ACCOUNT_ID).unwrap();
+    assert_eq!(*opened.to_bytes(), [7u8; 32]);
+    assert!(crate::password_wrap::open_master_key(&wrap, OLD, ACCOUNT_ID).is_err());
+    // Same two step-ups and two requests as the plain flow.
+    assert_eq!(server.log.len(), 6);
+}
+
+#[test]
+fn change_password_wrapped_false_flag_and_plain_change_password_body() {
+    let master = MasterKey::from_bytes([7u8; 32]);
+    let mut server = MockServer::new(OLD.as_bytes());
+    let flow =
+        AccountFlow::change_password_wrapped(OLD, NEW, &master, ACCOUNT_ID, false, &pw_policy(false), None).unwrap();
+    run(flow, &mut server).unwrap();
+    assert_eq!(server.finish_body.take().unwrap()["sign_out_others"], false);
+
+    let mut server = MockServer::new(OLD.as_bytes());
+    run(
+        AccountFlow::change_password(OLD, NEW, binding(), &pw_policy(false), None).unwrap(),
+        &mut server,
+    )
+    .unwrap();
+    let body = server.finish_body.take().unwrap();
+    assert!(body.get("password_wrap").is_none() && body.get("sign_out_others").is_none());
+}
+
+#[test]
+fn change_password_wrapped_with_a_wrong_current_password_sends_no_copy() {
+    let master = MasterKey::from_bytes([7u8; 32]);
+    let mut server = MockServer::new(OLD.as_bytes());
+    let flow = AccountFlow::change_password_wrapped(
+        "not the password",
+        NEW,
+        &master,
+        ACCOUNT_ID,
+        true,
+        &pw_policy(false),
+        None,
+    )
+    .unwrap();
+    assert_eq!(run(flow, &mut server).unwrap_err(), AccountFlowError::WrongPassword);
+    assert!(server.finish_body.is_none());
+    assert!(
+        !server.log.iter().any(|l| l.contains("change-password")),
+        "{:?}",
+        server.log
+    );
+}
+
+#[test]
+fn change_password_wrapped_keeps_the_policy_gate_and_needs_an_account_id() {
+    let master = MasterKey::from_bytes([7u8; 32]);
+    let p = pw_policy(false);
+    assert_eq!(
+        AccountFlow::change_password_wrapped(OLD, "short", &master, ACCOUNT_ID, false, &p, None).err(),
+        Some(AccountFlowError::WeakPassword)
+    );
+    assert_eq!(
+        AccountFlow::change_password_wrapped(OLD, NEW, &master, "", false, &p, None).err(),
+        Some(AccountFlowError::Protocol)
+    );
+}
+
+#[test]
+fn password_wrap_wire_calls() {
+    let get = password_wrap_get_request();
+    assert_eq!(
+        (get.method, get.path.as_str()),
+        (Method::Get, "/api/v1/auth/password-wrap")
+    );
+    assert!(get.body.is_none());
+
+    let wrap = crate::password_wrap::wrap_master_key(&MasterKey::from_bytes([3u8; 32]), NEW, ACCOUNT_ID).unwrap();
+    let blob = B64.encode(wrap.to_bytes());
+    let none = ApiResponse::new(200, json!({ "stored": false, "password_counter": 4 }));
+    let state = parse_password_wrap_response(&none).unwrap();
+    assert_eq!(
+        (state.stored, state.password_counter, state.password_wrap),
+        (false, 4, None)
+    );
+    let with = ApiResponse::new(
+        200,
+        json!({ "stored": true, "password_counter": 5, "password_wrap": blob }),
+    );
+    assert_eq!(
+        parse_password_wrap_response(&with).unwrap().password_wrap,
+        Some(wrap.clone())
+    );
+    for bad in [
+        json!({ "stored": true }),
+        json!({ "stored": true, "password_counter": 1, "password_wrap": "AAAA" }),
+        json!({ "stored": true, "password_counter": 1, "password_wrap": 7 }),
+    ] {
+        assert_eq!(
+            parse_password_wrap_response(&ApiResponse::new(200, bad)),
+            Err(AccountFlowError::Protocol)
+        );
+    }
+    assert_eq!(
+        parse_password_wrap_response(&ApiResponse::new(401, Value::Null)),
+        Err(AccountFlowError::Unauthorized)
+    );
+
+    let put = password_wrap_put_request(&wrap, 5, "tok");
+    assert_eq!(
+        (put.method, put.path.as_str()),
+        (Method::Put, "/api/v1/auth/password-wrap")
+    );
+    assert_eq!(put.confirm_token(), Some("tok"));
+    let body = put.body.as_ref().unwrap();
+    assert_eq!(body["password_wrap"], blob);
+    assert_eq!(body["password_counter"], 5);
+    assert!(!format!("{put:?}").contains(&blob) && !format!("{put:?}").contains("tok\""));
+
+    assert_eq!(parse_password_wrap_put(&ApiResponse::new(204, Value::Null)), Ok(()));
+    assert_eq!(
+        parse_password_wrap_put(&ApiResponse::new(409, json!({ "code": "password_wrap_stale" }))),
+        Err(PasswordWrapPutError::Stale)
+    );
+    assert_eq!(
+        parse_password_wrap_put(&ApiResponse::new(409, json!({}))),
+        Err(PasswordWrapPutError::Other(AccountFlowError::Server(409)))
+    );
 }
