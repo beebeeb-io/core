@@ -1,4 +1,4 @@
-//! A version restore of a protected file (win-31): the head it makes must open for a client that reads the file
+//! A version restore of a protected file: the head it makes must open for a client that reads the file
 //! row, as a sync client does. A restore copies the old version's chunks, which stay bound to that version's own
 //! id; only a sealed body (core's `Client::restore_version`) publishes that id as the head's commitment. A
 //! bodyless restore, the call the web makes, would leave the replaced version's commitment on the file and a head
@@ -53,11 +53,11 @@ async fn version_id(account: &LiveAccount, file_id: &str, number: i64) -> TestRe
 
 #[tokio::test]
 #[ignore = "requires BB_LIVE_API_URL and BB_LIVE_MAILPIT_URL"]
-async fn win31_a_restored_version_opens_and_a_bodyless_restore_is_refused() -> TestResult {
+async fn a_restored_version_opens_and_a_bodyless_restore_is_refused() -> TestResult {
     let account = provision_account().await?;
     let root = tempfile::tempdir()?;
-    let first = b"win-31 first version: the content a restore brings back".to_vec();
-    let second = b"win-31 second version: the content the restore replaces, a little longer".to_vec();
+    let first = b"first version: the content a restore brings back".to_vec();
+    let second = b"second version: the content the restore replaces, a little longer".to_vec();
     let file_id = drive_upload(&account, &root, &first, 64 * 1024 * 1024, false)
         .await
         .map_err(|e| format!("first upload: {e}"))?;
@@ -70,12 +70,12 @@ async fn win31_a_restored_version_opens_and_a_bodyless_restore_is_refused() -> T
     assert_eq!(head, second, "the replacement is the head");
     let first_version = version_id(&account, &file_id, 1).await?;
 
-    // Red-first proof only: a command that restarts the server with BB_VERSION_METADATA off here, as the realtest
-    // lane ran before 2026-12-18, shows what the bodyless restore below does to a protected file there.
-    if let Ok(command) = env::var("BB_LIVE_WIN31_BEFORE_RESTORE") {
+    // Red-first proof only: a command that restarts the server with BB_VERSION_METADATA off here, as the Windows
+    // test server ran before 2026-12-18, shows what the bodyless restore below does to a protected file there.
+    if let Ok(command) = env::var("BB_LIVE_BEFORE_VERSION_RESTORE") {
         let status = std::process::Command::new("sh").arg("-c").arg(&command).status()?;
         if !status.success() {
-            return Err(format!("BB_LIVE_WIN31_BEFORE_RESTORE failed: {status}").into());
+            return Err(format!("BB_LIVE_BEFORE_VERSION_RESTORE failed: {status}").into());
         }
     }
     // The web's call: no body. A protected head must not change.
