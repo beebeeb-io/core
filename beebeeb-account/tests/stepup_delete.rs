@@ -1,19 +1,14 @@
 use std::cell::RefCell;
 use std::future::Future;
 use std::pin::pin;
-use std::sync::Arc;
-use std::task::{Context, Poll, Wake, Waker};
+use std::task::{Context, Poll, Waker};
 
 use beebeeb_account::delete::{delete_account, request_delete};
 use beebeeb_account::plan_state::{plan_state, PlanState};
 use beebeeb_account::{AccountError, AccountHttp};
 
-struct Noop;
-impl Wake for Noop {
-    fn wake(self: Arc<Self>) {}
-}
 fn block_on<F: Future>(f: F) -> F::Output {
-    let waker = Waker::from(Arc::new(Noop));
+    let waker = Waker::noop().clone();
     let mut cx = Context::from_waker(&waker);
     let mut f = pin!(f);
     loop {
@@ -23,10 +18,12 @@ fn block_on<F: Future>(f: F) -> F::Output {
     }
 }
 
+type Seen = (String, String, Option<String>, Vec<(String, String)>);
+
 /// Answers every request with one canned reply and records what was sent.
 struct Mock {
     reply: (u16, String),
-    seen: RefCell<Vec<(String, String, Option<String>, Vec<(String, String)>)>>,
+    seen: RefCell<Vec<Seen>>,
 }
 impl Mock {
     fn new(status: u16, body: &str) -> Self {
