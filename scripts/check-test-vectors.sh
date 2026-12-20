@@ -58,6 +58,10 @@ cmp beebeeb-core/src/name_tag/case_fold.rs "$vector_tmp/case_fold.rs"
 python3 "$vector_tmp/test-vectors/tools/make_screen_lock_vectors.py" --check test-vectors/screen_lock.json
 python3 "$vector_tmp/test-vectors/tools/make_screen_lock_vectors.py" --self-test test-vectors/screen_lock.json
 
+# The password copy of the master key: same pair of checks.
+python3 "$vector_tmp/test-vectors/tools/make_password_wrap_vectors.py" --check test-vectors/password_wrap.json
+python3 "$vector_tmp/test-vectors/tools/make_password_wrap_vectors.py" --self-test test-vectors/password_wrap.json
+
 # The local-seal vectors (recovery snapshot and scratch stream): an independent HKDF / AES-GCM
 # implementation of the design note must write the committed file byte for byte, and its check must be able to go red.
 python3 "$vector_tmp/test-vectors/tools/make_local_seal_vectors.py" --check test-vectors/local_seal.json
