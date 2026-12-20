@@ -158,6 +158,15 @@ handle-based. New device-security exports are `WasmNewDeviceLink`, `sealDeviceLi
 `apiDescriptor`; the approved account key stays in an opaque `WasmAccountKeyMaterial`. No native service uses the browser byte-key entry points, and new WASM
 exports must not return a raw key.
 
+Two name sealers for the version commitment, both in `beebeeb-wasm/src/version_seal_exports.rs`:
+
+| Export | Use |
+| --- | --- |
+| `encryptNameCarryingVersion(fileKey, filename, mime, currentNameEncrypted)` | rename with the item key alone (shared-folder members): opens the current name, seals the new one with its chunk format and version id and counter unchanged; a legacy name stays a plain seal; throws when the current name does not open under the key |
+| `encryptNameForRestore(target: WasmWriteTarget, filename, mime, restoredMetadataEncrypted, listedMetadataEncrypted[])` | the name to publish when restoring a version: the restored version's id and pin, counter one above the highest in the current name and the listed versions; `undefined` when nothing is protected; throws when the restored version is unprotected but something else is. Core: `beebeeb_core::restore_seal::seal_restored_name`, no store and no network (a caller with remembered counters keeps its own floor) |
+
+The version of a name is read with `decrypt_name_metadata_with_key`, which returns `version_id` and `version_counter`. No UniFFI export yet.
+
 ## Breaking changes from the crypto review (0.3.0)
 
 Each change closes a review finding; the old form is removed, not deprecated.
