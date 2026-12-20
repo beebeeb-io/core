@@ -28,6 +28,7 @@ webp-encode = ["beebeeb-core/webp-encode"]
 
 [dependencies]
 beebeeb-core = { path = "../beebeeb-core", default-features = false }
+beebeeb-account = { path = "../beebeeb-account" }
 beebeeb-api = { path = "../beebeeb-api" }
 beebeeb-client = { path = "../beebeeb-client" }
 beebeeb-store = { path = "../beebeeb-store" }
