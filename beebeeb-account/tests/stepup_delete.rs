@@ -4,7 +4,7 @@ use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
 use beebeeb_account::delete::{delete_account, request_delete};
-use beebeeb_account::plan_state::{PlanState, plan_state};
+use beebeeb_account::plan_state::{plan_state, PlanState};
 use beebeeb_account::{AccountError, AccountHttp};
 
 fn block_on<F: Future>(f: F) -> F::Output {
@@ -49,6 +49,12 @@ impl AccountHttp for Mock {
         Ok(self.reply.clone())
     }
     fn set_session_token(&self, _t: Option<&str>) {}
+}
+
+#[test]
+fn step_up_rate_limited_reads_by_code() {
+    let e = block_on(beebeeb_account::step_up::step_up(&Mock::new(429, "{}"), "pw")).unwrap_err();
+    assert_eq!(e, AccountError::Auth("rate_limited".into()));
 }
 
 #[test]

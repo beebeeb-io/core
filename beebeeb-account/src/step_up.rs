@@ -34,7 +34,7 @@ fn flow_err(e: AuthFlowError) -> AccountError {
     match e {
         AuthFlowError::InvalidCredentials => AccountError::Auth("invalid_credentials".into()),
         AuthFlowError::OpaqueUnavailable => AccountError::Auth("opaque_unavailable".into()),
-        other => AccountError::Auth(format!("{other:?}")),
+        other => AccountError::Auth(other.code().into()),
     }
 }
 
