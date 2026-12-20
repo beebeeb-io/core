@@ -425,9 +425,11 @@ mod tests {
         // no default_plan and no store_products at all
         let c = parse_catalog(r#"{"plans":[{"id":"a","name":"A","storage_bytes":1}]}"#).unwrap();
         assert_eq!(c.default_plan, "basic");
-        assert!(merge(&c, CatalogSource::Server, "pass-ios", "apple", &[])
-            .plans
-            .is_empty());
+        assert!(
+            merge(&c, CatalogSource::Server, "pass-ios", "apple", &[])
+                .plans
+                .is_empty()
+        );
         assert!(parse_catalog("nope").is_err());
     }
 
