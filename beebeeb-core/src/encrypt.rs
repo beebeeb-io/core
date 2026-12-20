@@ -4,10 +4,10 @@ use rand::RngCore;
 
 use beebeeb_types::{CipherSuite, EncryptedBlob};
 
-use crate::item_id::{item_class, ItemClass, NewItemId};
+use crate::CoreError;
+use crate::item_id::{ItemClass, NewItemId, item_class};
 use crate::kdf::FileKey;
 use crate::owned_keys::WriteTarget;
-use crate::CoreError;
 
 /// AES-256-GCM nonce length in bytes. Single source of truth for the
 /// `encrypt` / `file_encrypt` / `chunk_stream` cluster.
