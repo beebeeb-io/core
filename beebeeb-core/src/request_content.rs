@@ -130,6 +130,16 @@ fn staged_key_bytes(key: &FileKey) -> zeroize::Zeroizing<[u8; 32]> {
     zeroize::Zeroizing::new(*key.as_bytes())
 }
 
+impl std::fmt::Debug for RequestContentReader {
+    /// Deliberately omits the key — never log key material.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RequestContentReader")
+            .field("file_id", &self.file_id)
+            .field("pin", &self.pin)
+            .finish_non_exhaustive()
+    }
+}
+
 #[cfg(test)]
 mod copy_key_wipe_tests {
     use super::*;
@@ -144,15 +154,5 @@ mod copy_key_wipe_tests {
         assert_eq!(&*staged, fk.as_bytes());
         let copy = FileKey::from_bytes(*staged);
         assert_eq!(copy.as_bytes(), fk.as_bytes());
-    }
-}
-
-impl std::fmt::Debug for RequestContentReader {
-    /// Deliberately omits the key — never log key material.
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("RequestContentReader")
-            .field("file_id", &self.file_id)
-            .field("pin", &self.pin)
-            .finish_non_exhaustive()
     }
 }
