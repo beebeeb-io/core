@@ -1240,6 +1240,10 @@ external fun uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_wrap_folder_chi
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_wrap_key(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_encrypt_name_carrying_version(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_encrypt_name_for_next_version(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_fileprovidercachehandle_clear(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_fileprovidercachehandle_count(
@@ -1926,6 +1930,10 @@ external fun uniffi_beebeeb_uniffi_checksum_constructor_chunkencryptorhandle_for
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_constructor_chunkencryptorhandle_from_file(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_constructor_chunkencryptorhandle_for_push_with_file_key(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_constructor_chunkencryptorhandle_from_file_with_file_key(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_constructor_constellationdecoderhandle_new(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_constructor_directdiscoverycachehandle_new(
@@ -2083,6 +2091,10 @@ external fun uniffi_beebeeb_uniffi_fn_constructor_chunkencryptorhandle_for_push_
 external fun uniffi_beebeeb_uniffi_fn_constructor_chunkencryptorhandle_for_push_for_target(`target`: Long,`fileSize`: Long,`profile`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_constructor_chunkencryptorhandle_from_file(`masterKey`: Long,`fileId`: RustBuffer.ByValue,`inputPath`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_constructor_chunkencryptorhandle_for_push_with_file_key(`fileKey`: Long,`fileId`: RustBuffer.ByValue,`fileSize`: Long,`chunkSizeBytes`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_constructor_chunkencryptorhandle_from_file_with_file_key(`fileKey`: Long,`fileId`: RustBuffer.ByValue,`inputPath`: RustBuffer.ByValue,`chunkSizeBytes`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_method_chunkencryptorhandle_apply_recorded_pin(`ptr`: Long,`recordedPin`: Byte,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
@@ -2263,6 +2275,10 @@ external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_unwrap_key(`ptr`: Lon
 external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_wrap_folder_child(`ptr`: Long,`sharedFolderId`: RustBuffer.ByValue,`itemId`: RustBuffer.ByValue,`kind`: Byte,`inner`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_wrap_key(`ptr`: Long,`inner`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_encrypt_name_carrying_version(`ptr`: Long,`filename`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,`currentNameEncrypted`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_encrypt_name_for_next_version(`ptr`: Long,`filename`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,`currentNameEncrypted`: RustBuffer.ByValue,`versionId`: RustBuffer.ByValue,`versionCounter`: Long,`extrasJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_clone_fileprovidercachehandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
@@ -4055,6 +4071,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_wrap_key() != 2716.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_encrypt_name_carrying_version() != 45005.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_encrypt_name_for_next_version() != 18408.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_fileprovidercachehandle_clear() != 34269.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -5082,6 +5104,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_constructor_chunkencryptorhandle_from_file() != 26502.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_constructor_chunkencryptorhandle_for_push_with_file_key() != 37425.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_constructor_chunkencryptorhandle_from_file_with_file_key() != 38298.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_constructor_constellationdecoderhandle_new() != 21598.toShort()) {
@@ -10648,6 +10676,39 @@ open class ChunkEncryptorHandle: Disposable, AutoCloseable, ChunkEncryptorHandle
     UniffiLib.uniffi_beebeeb_uniffi_fn_constructor_chunkencryptorhandle_from_file(
     
         FfiConverterTypeMasterKeyHandle.lower(`masterKey`),FfiConverterString.lower(`fileId`),FfiConverterString.lower(`inputPath`),FfiConverterString.lower(`profile`),_status)
+}
+    )
+    }
+    
+
+        
+    /**
+     * PUSH constructor under an existing file key (member and request rows,
+     * or an id the app minted). `chunk_size_bytes` is the size the upload
+     * session dictates. A replacement must set the recorded pin afterwards.
+     */
+    @Throws(CryptoException::class) fun `forPushWithFileKey`(`fileKey`: FileKeyHandle, `fileId`: kotlin.String, `fileSize`: kotlin.ULong, `chunkSizeBytes`: kotlin.ULong): ChunkEncryptorHandle {
+            return FfiConverterTypeChunkEncryptorHandle.lift(
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_constructor_chunkencryptorhandle_for_push_with_file_key(
+    
+        FfiConverterTypeFileKeyHandle.lower(`fileKey`),FfiConverterString.lower(`fileId`),FfiConverterULong.lower(`fileSize`),FfiConverterULong.lower(`chunkSizeBytes`),_status)
+}
+    )
+    }
+    
+
+        
+    /**
+     * PULL constructor under an existing file key: reads `input_path` with a
+     * read-ahead bounded to one chunk (at most 8 MiB), like `from_file`.
+     */
+    @Throws(CryptoException::class) fun `fromFileWithFileKey`(`fileKey`: FileKeyHandle, `fileId`: kotlin.String, `inputPath`: kotlin.String, `chunkSizeBytes`: kotlin.ULong): ChunkEncryptorHandle {
+            return FfiConverterTypeChunkEncryptorHandle.lift(
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_constructor_chunkencryptorhandle_from_file_with_file_key(
+    
+        FfiConverterTypeFileKeyHandle.lower(`fileKey`),FfiConverterString.lower(`fileId`),FfiConverterString.lower(`inputPath`),FfiConverterULong.lower(`chunkSizeBytes`),_status)
 }
     )
     }
@@ -16495,6 +16556,29 @@ public interface FileKeyHandleInterface {
      */
     fun `wrapKey`(`inner`: FileKeyHandle): EncryptedData
     
+    /**
+     * Rename: open `current_name_encrypted` with this key, then seal the new
+     * name carrying its chunk format, version id and counter unchanged. A
+     * legacy name (no commitment) stays a plain seal. Errors when the current
+     * name cannot be read.
+     */
+    fun `encryptNameCarryingVersion`(`filename`: kotlin.String, `mimeType`: kotlin.String?, `currentNameEncrypted`: kotlin.String): kotlin.String
+    
+    /**
+     * Replace: seal the name for the next version. `current_name_encrypted` is
+     * the item's present name (`None` for a new item). The counter must be the
+     * current one + 1, or 1 when there is no current name or no commitment in
+     * it; a skipped, repeated or lower counter is refused, and so is an
+     * unreadable current name. The current pin is kept; a new item records v2.
+     *
+     * `extras_json` is an optional JSON object (a scan's OCR note, summary)
+     * sealed inside the name envelope. `None` or `{}` seals the name alone.
+     * Anything that is not an object, a key core owns (`name`, `mime_type`,
+     * `chunk_format`, `version_id`, `version_counter`) and an oversize
+     * object are refused.
+     */
+    fun `encryptNameForNextVersion`(`filename`: kotlin.String, `mimeType`: kotlin.String?, `currentNameEncrypted`: kotlin.String?, `versionId`: kotlin.ByteArray, `versionCounter`: kotlin.ULong, `extrasJson`: kotlin.String?): kotlin.String
+    
     companion object
 }
 
@@ -17031,6 +17115,53 @@ open class FileKeyHandle: Disposable, AutoCloseable, FileKeyHandleInterface
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_filekeyhandle_wrap_key(
         it,
         FfiConverterTypeFileKeyHandle.lower(`inner`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Rename: open `current_name_encrypted` with this key, then seal the new
+     * name carrying its chunk format, version id and counter unchanged. A
+     * legacy name (no commitment) stays a plain seal. Errors when the current
+     * name cannot be read.
+     */
+    @Throws(CryptoException::class)override fun `encryptNameCarryingVersion`(`filename`: kotlin.String, `mimeType`: kotlin.String?, `currentNameEncrypted`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_filekeyhandle_encrypt_name_carrying_version(
+        it,
+        FfiConverterString.lower(`filename`),FfiConverterOptionalString.lower(`mimeType`),FfiConverterString.lower(`currentNameEncrypted`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Replace: seal the name for the next version. `current_name_encrypted` is
+     * the item's present name (`None` for a new item). The counter must be the
+     * current one + 1, or 1 when there is no current name or no commitment in
+     * it; a skipped, repeated or lower counter is refused, and so is an
+     * unreadable current name. The current pin is kept; a new item records v2.
+     *
+     * `extras_json` is an optional JSON object (a scan's OCR note, summary)
+     * sealed inside the name envelope. `None` or `{}` seals the name alone.
+     * Anything that is not an object, a key core owns (`name`, `mime_type`,
+     * `chunk_format`, `version_id`, `version_counter`) and an oversize
+     * object are refused.
+     */
+    @Throws(CryptoException::class)override fun `encryptNameForNextVersion`(`filename`: kotlin.String, `mimeType`: kotlin.String?, `currentNameEncrypted`: kotlin.String?, `versionId`: kotlin.ByteArray, `versionCounter`: kotlin.ULong, `extrasJson`: kotlin.String?): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_filekeyhandle_encrypt_name_for_next_version(
+        it,
+        FfiConverterString.lower(`filename`),FfiConverterOptionalString.lower(`mimeType`),FfiConverterOptionalString.lower(`currentNameEncrypted`),FfiConverterByteArray.lower(`versionId`),FfiConverterULong.lower(`versionCounter`),FfiConverterOptionalString.lower(`extrasJson`),_status)
 }
     }
     )

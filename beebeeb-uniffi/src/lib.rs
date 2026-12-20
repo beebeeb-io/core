@@ -28,6 +28,7 @@ mod share_flow;
 mod share_folder;
 mod share_safety;
 mod signup_flow;
+mod version_seal;
 pub use account_services::*;
 pub use chunk_decryptor::*;
 pub use contacts::*;

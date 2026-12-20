@@ -310,6 +310,78 @@ pub fn encrypt_name_for_version(
     seal_name_envelope(file_key, filename, mime_type, pin, Some(version), seal, random_nonce())
 }
 
+/// Metadata keys core owns; `extras` may never carry them.
+const RESERVED_METADATA_FIELDS: [&str; 5] = [
+    "name",
+    "mime_type",
+    METADATA_CHUNK_FORMAT_FIELD,
+    METADATA_VERSION_ID_FIELD,
+    METADATA_VERSION_COUNTER_FIELD,
+];
+
+/// Largest serialized `extras` object a name envelope accepts (a scan's OCR
+/// search text and summary), so a client cannot grow a name blob without bound.
+pub const MAX_NAME_EXTRAS_BYTES: usize = 256 * 1024;
+
+fn check_name_extras(extras: &serde_json::Map<String, serde_json::Value>) -> Result<(), CoreError> {
+    if let Some(key) = RESERVED_METADATA_FIELDS.iter().find(|k| extras.contains_key(**k)) {
+        return Err(CoreError::InvalidInput(format!("name extras may not set \"{key}\"")));
+    }
+    let size = serde_json::to_vec(extras)
+        .map_err(|e| CoreError::InvalidInput(e.to_string()))?
+        .len();
+    if size > MAX_NAME_EXTRAS_BYTES {
+        return Err(CoreError::InvalidInput("name extras are too large".into()));
+    }
+    Ok(())
+}
+
+/// [`encrypt_name_for_next_version`] that also seals additive `extras` (a
+/// scan's OCR note and summary) inside the encrypted metadata, next to the name
+/// and the version commitment. An extras key core owns (`name`, `mime_type`,
+/// `chunk_format`, `version_id`, `version_counter`) is refused, and so is an
+/// oversize object. Empty or `None` extras give exactly the plain seal.
+pub fn encrypt_name_for_next_version_with_extras(
+    file_key: &FileKey,
+    filename: &str,
+    mime_type: Option<&str>,
+    current: Option<&NameMetadata>,
+    version: crate::chunk_stream::VersionCommitment,
+    extras: Option<&serde_json::Map<String, serde_json::Value>>,
+) -> Result<String, CoreError> {
+    let extras = extras.filter(|e| !e.is_empty());
+    if let Some(e) = extras {
+        check_name_extras(e)?;
+    }
+    let expected = match current.and_then(|c| c.version) {
+        None => 1,
+        Some(v) => v
+            .counter
+            .checked_add(1)
+            .ok_or_else(|| CoreError::InvalidInput("version counter overflow".into()))?,
+    };
+    if version.counter != expected {
+        return Err(CoreError::InvalidInput(format!(
+            "replacement version counter must be {expected}, got {}",
+            version.counter
+        )));
+    }
+    let pin = current
+        .map(|c| c.chunk_format)
+        .unwrap_or(crate::chunk_stream::ExpectedChunkFormat::V2);
+    let seal = metadata_seal_for(crate::chunk_stream::ChunkFormat::V2);
+    seal_name_envelope_extras(
+        file_key,
+        filename,
+        mime_type,
+        pin,
+        Some(version),
+        extras,
+        seal,
+        random_nonce(),
+    )
+}
+
 /// Rename a file while carrying its format and version commitment forward
 /// unchanged. A replace uses [`encrypt_name_for_version`] with the successor
 /// commitment instead.
@@ -329,6 +401,23 @@ pub fn encrypt_name_carrying_version(
         seal,
         random_nonce(),
     )
+}
+
+/// Seal a name for the NEXT version of an item under its file key alone (a
+/// client that holds the key but no [`WriteTarget`]). `current` is the
+/// item's present name, opened with the same key, or `None` for a new item.
+/// The counter must be exactly current + 1, or 1 when there is no current name
+/// or no commitment in it; a skipped, repeated or lower counter is refused, as
+/// [`encrypt_name_for_target_version`] does for a target. The current pin is
+/// kept; a new item records v2.
+pub fn encrypt_name_for_next_version(
+    file_key: &FileKey,
+    filename: &str,
+    mime_type: Option<&str>,
+    current: Option<&NameMetadata>,
+    version: crate::chunk_stream::VersionCommitment,
+) -> Result<String, CoreError> {
+    encrypt_name_for_next_version_with_extras(file_key, filename, mime_type, current, version, None)
 }
 
 /// [`encrypt_name_for`] with the nonce as a parameter: the shipped writers pass a
@@ -360,7 +449,21 @@ fn seal_name_envelope(
     seal: MetadataSeal,
     nonce: [u8; NONCE_LEN],
 ) -> Result<String, CoreError> {
-    let plaintext = name_plaintext(filename, mime_type, chunk_format, version);
+    seal_name_envelope_extras(file_key, filename, mime_type, chunk_format, version, None, seal, nonce)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn seal_name_envelope_extras(
+    file_key: &FileKey,
+    filename: &str,
+    mime_type: Option<&str>,
+    chunk_format: crate::chunk_stream::ExpectedChunkFormat,
+    version: Option<crate::chunk_stream::VersionCommitment>,
+    extras: Option<&serde_json::Map<String, serde_json::Value>>,
+    seal: MetadataSeal,
+    nonce: [u8; NONCE_LEN],
+) -> Result<String, CoreError> {
+    let plaintext = name_plaintext(filename, mime_type, chunk_format, version, extras);
     // The blob `encrypt_metadata` builds (no AAD), with the caller's nonce.
     let frame = match seal {
         MetadataSeal::Legacy => seal_raw_with_nonce(file_key, &nonce, plaintext.as_bytes(), &[])?,
@@ -444,11 +547,19 @@ fn name_plaintext(
     mime_type: Option<&str>,
     chunk_format: crate::chunk_stream::ExpectedChunkFormat,
     version: Option<crate::chunk_stream::VersionCommitment>,
+    extras: Option<&serde_json::Map<String, serde_json::Value>>,
 ) -> String {
     let mut meta = serde_json::json!({
         "name": filename,
         "mime_type": mime_type,
     });
+    // Extras first, so a reserved key can never be overwritten by them (the
+    // public writer refuses those keys before it gets here).
+    if let Some(extras) = extras {
+        for (k, v) in extras {
+            meta[k.as_str()] = v.clone();
+        }
+    }
     if chunk_format == crate::chunk_stream::ExpectedChunkFormat::V2 {
         meta[METADATA_CHUNK_FORMAT_FIELD] = serde_json::json!(chunk_format.as_u8());
     }
@@ -1439,6 +1550,110 @@ fn decrypt_contiguous_to_tmp(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod next_version_tests {
+    use super::*;
+    use crate::chunk_stream::{ExpectedChunkFormat, VersionCommitment};
+
+    fn vc(counter: u64) -> VersionCommitment {
+        VersionCommitment::new([7; 12], counter).unwrap()
+    }
+
+    #[test]
+    fn next_version_accepts_current_plus_one_and_refuses_the_rest() {
+        let key = FileKey::from_bytes([0x33; 32]);
+        let first = encrypt_name_for_next_version(&key, "a.txt", None, None, vc(1)).unwrap();
+        let meta = decrypt_name_metadata_with_key(&key, &first).unwrap();
+        assert_eq!(meta.chunk_format, ExpectedChunkFormat::V2);
+        assert_eq!(meta.version.unwrap().counter, 1);
+        for bad in [1, 3, 9] {
+            assert!(encrypt_name_for_next_version(&key, "a.txt", None, Some(&meta), vc(bad)).is_err());
+        }
+        // A new item must start at 1.
+        assert!(encrypt_name_for_next_version(&key, "a.txt", None, None, vc(2)).is_err());
+        let second = encrypt_name_for_next_version(&key, "b.txt", None, Some(&meta), vc(2)).unwrap();
+        let m2 = decrypt_name_metadata_with_key(&key, &second).unwrap();
+        assert_eq!((m2.name.as_str(), m2.version.unwrap().counter), ("b.txt", 2));
+    }
+
+    #[test]
+    fn next_version_without_a_commitment_starts_at_one_and_keeps_the_pin() {
+        let key = FileKey::from_bytes([0x34; 32]);
+        let legacy = NameMetadata {
+            name: "old".into(),
+            mime_type: None,
+            chunk_format: ExpectedChunkFormat::Unrecorded,
+            version: None,
+        };
+        assert!(encrypt_name_for_next_version(&key, "n", None, Some(&legacy), vc(2)).is_err());
+        let sealed = encrypt_name_for_next_version(&key, "n", None, Some(&legacy), vc(1)).unwrap();
+        let meta = decrypt_name_metadata_with_key(&key, &sealed).unwrap();
+        assert_eq!(meta.chunk_format, ExpectedChunkFormat::Unrecorded);
+        assert_eq!(meta.version.unwrap().counter, 1);
+    }
+
+    fn plaintext_of(key: &FileKey, sealed: &str) -> serde_json::Value {
+        let text = decrypt_envelope_plaintext_under(&derive_name_key(key), sealed).unwrap();
+        serde_json::from_str(&text).unwrap()
+    }
+
+    fn extras(v: serde_json::Value) -> serde_json::Map<String, serde_json::Value> {
+        v.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn extras_are_sealed_with_the_name_and_the_commitment_and_read_back() {
+        let key = FileKey::from_bytes([0x35; 32]);
+        let e = extras(serde_json::json!({"note": "Invoice 42", "ai_summary": "x", "ai": true}));
+        let sealed =
+            encrypt_name_for_next_version_with_extras(&key, "scan.pdf", Some("application/pdf"), None, vc(1), Some(&e))
+                .unwrap();
+        let p = plaintext_of(&key, &sealed);
+        assert_eq!(p["note"], "Invoice 42");
+        assert_eq!(p["ai_summary"], "x");
+        assert_eq!(p["ai"], true);
+        let meta = decrypt_name_metadata_with_key(&key, &sealed).unwrap();
+        assert_eq!(
+            (meta.name.as_str(), meta.mime_type.as_deref()),
+            ("scan.pdf", Some("application/pdf"))
+        );
+        assert_eq!(meta.version.unwrap().counter, 1);
+        assert_eq!(meta.chunk_format, ExpectedChunkFormat::V2);
+    }
+
+    #[test]
+    fn no_or_empty_extras_seal_the_plain_name() {
+        let key = FileKey::from_bytes([0x36; 32]);
+        for e in [None, Some(extras(serde_json::json!({})))] {
+            let sealed = encrypt_name_for_next_version_with_extras(&key, "a", None, None, vc(1), e.as_ref()).unwrap();
+            let keys: Vec<String> = plaintext_of(&key, &sealed)
+                .as_object()
+                .unwrap()
+                .keys()
+                .cloned()
+                .collect();
+            assert!(
+                keys.iter().all(|k| RESERVED_METADATA_FIELDS.contains(&k.as_str())),
+                "{keys:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn extras_cannot_set_core_owned_fields_or_grow_without_bound() {
+        let key = FileKey::from_bytes([0x37; 32]);
+        for field in RESERVED_METADATA_FIELDS {
+            let e = extras(serde_json::json!({ field: "x" }));
+            assert!(encrypt_name_for_next_version_with_extras(&key, "a", None, None, vc(1), Some(&e)).is_err());
+        }
+        let big = extras(serde_json::json!({ "note": "x".repeat(MAX_NAME_EXTRAS_BYTES) }));
+        assert!(encrypt_name_for_next_version_with_extras(&key, "a", None, None, vc(1), Some(&big)).is_err());
+        // the counter rule still applies with extras
+        let e = extras(serde_json::json!({"note": "n"}));
+        assert!(encrypt_name_for_next_version_with_extras(&key, "a", None, None, vc(2), Some(&e)).is_err());
+    }
+}
 
 /// Task 1958: `encrypt_name_for`, the rename writer under a GIVEN per-file key.
 #[cfg(test)]
