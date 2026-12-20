@@ -120,7 +120,30 @@ impl RequestContentReader {
 
     /// A fresh key for a decryptor. `FileKey` is deliberately not `Clone`.
     fn copy_key(&self) -> FileKey {
-        FileKey::from_bytes(*self.file_key.as_bytes())
+        // The staging copy is wiped on drop; `from_bytes` wipes its by-value argument.
+        FileKey::from_bytes(*staged_key_bytes(&self.file_key))
+    }
+}
+
+/// The 32-byte staging copy of a key, wiped on drop.
+fn staged_key_bytes(key: &FileKey) -> zeroize::Zeroizing<[u8; 32]> {
+    zeroize::Zeroizing::new(*key.as_bytes())
+}
+
+#[cfg(test)]
+mod copy_key_wipe_tests {
+    use super::*;
+
+    /// Fails to compile while the staging copy is a plain array.
+    #[test]
+    fn staging_copy_is_zeroizing_and_matches() {
+        fn assert_zeroizing(_: &zeroize::Zeroizing<[u8; 32]>) {}
+        let fk = FileKey::from_bytes([7u8; 32]);
+        let staged = staged_key_bytes(&fk);
+        assert_zeroizing(&staged);
+        assert_eq!(&*staged, fk.as_bytes());
+        let copy = FileKey::from_bytes(*staged);
+        assert_eq!(copy.as_bytes(), fk.as_bytes());
     }
 }
 

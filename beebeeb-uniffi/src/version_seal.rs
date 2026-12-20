@@ -19,10 +19,14 @@ impl FileKeyHandle {
     fn key_copy(&self) -> Result<kdf::FileKey, CryptoError> {
         self.with_key(|fk| {
             // The staging copy is wiped on drop; `from_bytes` wipes its by-value argument.
-            let staged = zeroize::Zeroizing::new(*fk.as_bytes());
-            kdf::FileKey::from_bytes(*staged)
+            kdf::FileKey::from_bytes(*staged_key_bytes(fk))
         })
     }
+}
+
+/// The 32-byte staging copy of a key, wiped on drop.
+fn staged_key_bytes(fk: &kdf::FileKey) -> zeroize::Zeroizing<[u8; 32]> {
+    zeroize::Zeroizing::new(*fk.as_bytes())
 }
 
 #[cfg(test)]
@@ -33,10 +37,10 @@ mod key_copy_wipe_tests {
     #[test]
     fn staging_buffer_is_zeroizing_and_copy_matches() {
         fn assert_zeroizing<T: zeroize::Zeroize>(_: &zeroize::Zeroizing<T>) {}
-        let staged = zeroize::Zeroizing::new([7u8; 32]);
+        let fk = kdf::FileKey::from_bytes([7u8; 32]);
+        let staged = staged_key_bytes(&fk);
         assert_zeroizing(&staged);
-        let fk = kdf::FileKey::from_bytes(*staged);
-        let copy = kdf::FileKey::from_bytes(*zeroize::Zeroizing::new(*fk.as_bytes()));
+        let copy = kdf::FileKey::from_bytes(*staged);
         assert_eq!(copy.as_bytes(), fk.as_bytes());
     }
 }
