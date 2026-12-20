@@ -21,6 +21,24 @@ impl FileKeyHandle {
     }
 }
 
+/// Parse `extras_json`: absent or empty is no extras; otherwise a JSON object.
+fn parse_extras(extras_json: Option<&str>) -> Result<Option<serde_json::Map<String, serde_json::Value>>, CryptoError> {
+    let Some(text) = extras_json.filter(|t| !t.trim().is_empty()) else {
+        return Ok(None);
+    };
+    if text.len() > encrypt::MAX_NAME_EXTRAS_BYTES {
+        return Err(CryptoError::InvalidInput {
+            detail: "name extras are too large".into(),
+        });
+    }
+    match serde_json::from_str::<serde_json::Value>(text) {
+        Ok(serde_json::Value::Object(map)) => Ok(Some(map)),
+        _ => Err(CryptoError::InvalidInput {
+            detail: "name extras must be a JSON object".into(),
+        }),
+    }
+}
+
 #[uniffi::export]
 impl FileKeyHandle {
     /// Rename: open `current_name_encrypted` with this key, then seal the new
@@ -43,6 +61,12 @@ impl FileKeyHandle {
     /// current one + 1, or 1 when there is no current name or no commitment in
     /// it; a skipped, repeated or lower counter is refused, and so is an
     /// unreadable current name. The current pin is kept; a new item records v2.
+    ///
+    /// `extras_json` is an optional JSON object (a scan's OCR note, summary)
+    /// sealed inside the name envelope. `None` or `{}` seals the name alone.
+    /// Anything that is not an object, a key core owns (`name`, `mime_type`,
+    /// `chunk_format`, `version_id`, `version_counter`) and an oversize
+    /// object are refused.
     pub fn encrypt_name_for_next_version(
         &self,
         filename: String,
@@ -50,14 +74,23 @@ impl FileKeyHandle {
         current_name_encrypted: Option<String>,
         version_id: Vec<u8>,
         version_counter: u64,
+        extras_json: Option<String>,
     ) -> Result<String, CryptoError> {
+        let extras = parse_extras(extras_json.as_deref())?;
         let version = version_commitment_from_parts(version_id, version_counter)?;
         let current = current_name_encrypted
             .as_deref()
             .map(|name| self.open_current(name))
             .transpose()?;
         self.with_key(|fk| {
-            encrypt::encrypt_name_for_next_version(fk, &filename, mime_type.as_deref(), current.as_ref(), version)
+            encrypt::encrypt_name_for_next_version_with_extras(
+                fk,
+                &filename,
+                mime_type.as_deref(),
+                current.as_ref(),
+                version,
+                extras.as_ref(),
+            )
         })?
         .map_err(Into::into)
     }

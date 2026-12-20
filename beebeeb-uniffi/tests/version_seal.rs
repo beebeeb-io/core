@@ -21,7 +21,7 @@ fn write_file(h: &FileKeyHandle, data: &[u8], current: Option<String>, counter: 
     }
     let vc = enc.version_commitment(counter.checked_sub(1)).unwrap();
     let name = h
-        .encrypt_name_for_next_version("f.bin".into(), None, current, vc.version_id, vc.version_counter)
+        .encrypt_name_for_next_version("f.bin".into(), None, current, vc.version_id, vc.version_counter, None)
         .unwrap();
     (frames, name)
 }
@@ -76,34 +76,30 @@ fn next_version_accepts_current_plus_one_and_one_for_new_and_refuses_the_rest() 
     let h = handle();
     let id = vec![9u8; 12];
     let n1 = h
-        .encrypt_name_for_next_version("a".into(), None, None, id.clone(), 1)
+        .encrypt_name_for_next_version("a".into(), None, None, id.clone(), 1, None)
         .unwrap();
     for bad in [0u64, 2, 3] {
-        assert!(
-            h.encrypt_name_for_next_version("a".into(), None, None, id.clone(), bad)
-                .is_err()
-        );
+        assert!(h
+            .encrypt_name_for_next_version("a".into(), None, None, id.clone(), bad, None)
+            .is_err());
     }
     for bad in [0u64, 1, 3, 7] {
-        assert!(
-            h.encrypt_name_for_next_version("a".into(), None, Some(n1.clone()), id.clone(), bad)
-                .is_err()
-        );
+        assert!(h
+            .encrypt_name_for_next_version("a".into(), None, Some(n1.clone()), id.clone(), bad, None)
+            .is_err());
     }
     let n2 = h
-        .encrypt_name_for_next_version("a".into(), None, Some(n1), id.clone(), 2)
+        .encrypt_name_for_next_version("a".into(), None, Some(n1), id.clone(), 2, None)
         .unwrap();
     assert_eq!(h.decrypt_file_metadata(n2).unwrap().version_counter, Some(2));
     // a legacy current name has no commitment: next is 1
     let legacy = h.encrypt_name_for("old".into(), None, 0).unwrap();
-    assert!(
-        h.encrypt_name_for_next_version("a".into(), None, Some(legacy.clone()), id.clone(), 2)
-            .is_err()
-    );
-    assert!(
-        h.encrypt_name_for_next_version("a".into(), None, Some(legacy), id, 1)
-            .is_ok()
-    );
+    assert!(h
+        .encrypt_name_for_next_version("a".into(), None, Some(legacy.clone()), id.clone(), 2, None)
+        .is_err());
+    assert!(h
+        .encrypt_name_for_next_version("a".into(), None, Some(legacy), id, 1, None)
+        .is_ok());
 }
 
 #[test]
@@ -113,12 +109,53 @@ fn unreadable_current_name_is_an_error_for_both_seals() {
     let foreign = other
         .encrypt_name_for_next_version("a".into(), None, None, vec![9; 12], 1)
         .unwrap();
-    assert!(
-        h.encrypt_name_carrying_version("b".into(), None, foreign.clone())
-            .is_err()
-    );
-    assert!(
-        h.encrypt_name_for_next_version("b".into(), None, Some(foreign), vec![9; 12], 2)
-            .is_err()
-    );
+    assert!(h
+        .encrypt_name_carrying_version("b".into(), None, foreign.clone())
+        .is_err());
+    assert!(h
+        .encrypt_name_for_next_version("b".into(), None, Some(foreign), vec![9; 12], 2)
+        .is_err());
+}
+
+#[test]
+fn ocr_extras_are_sealed_with_the_name_and_bad_extras_are_refused() {
+    let h = handle();
+    let id = vec![9u8; 12];
+    let extras = r#"{"note":"Invoice 42","ai_summary":"An invoice","ai_doc_type":"invoice","ai":true}"#;
+    let sealed = h
+        .encrypt_name_for_next_version(
+            "scan.pdf".into(),
+            Some("application/pdf".into()),
+            None,
+            id.clone(),
+            1,
+            Some(extras.into()),
+        )
+        .unwrap();
+    // The envelope still opens as a versioned v2 name.
+    let meta = h.decrypt_file_metadata(sealed.clone()).unwrap();
+    assert_eq!((meta.name.as_str(), meta.version_counter), ("scan.pdf", Some(1)));
+    // The OCR text is inside the sealed envelope, not in the clear.
+    assert!(!sealed.contains("Invoice"));
+    let plain = h
+        .encrypt_name_for_next_version("scan.pdf".into(), None, None, id.clone(), 1, None)
+        .unwrap();
+    assert!(sealed.len() > plain.len());
+    for bad in [
+        "[1]",
+        "\"s\"",
+        "not json",
+        r#"{"name":"evil"}"#,
+        r#"{"version_counter":9}"#,
+    ] {
+        assert!(
+            h.encrypt_name_for_next_version("a".into(), None, None, id.clone(), 1, Some(bad.into()))
+                .is_err(),
+            "{bad}"
+        );
+    }
+    // empty extras = a plain seal
+    assert!(h
+        .encrypt_name_for_next_version("a".into(), None, None, id, 1, Some("{}".into()))
+        .is_ok());
 }
