@@ -6786,8 +6786,14 @@ public protocol FileKeyHandleProtocol: AnyObject, Sendable {
      * current one + 1, or 1 when there is no current name or no commitment in
      * it; a skipped, repeated or lower counter is refused, and so is an
      * unreadable current name. The current pin is kept; a new item records v2.
+     *
+     * `extras_json` is an optional JSON object (a scan's OCR note, summary)
+     * sealed inside the name envelope. `None` or `{}` seals the name alone.
+     * Anything that is not an object, a key core owns (`name`, `mime_type`,
+     * `chunk_format`, `version_id`, `version_counter`) and an oversize
+     * object are refused.
      */
-    func encryptNameForNextVersion(filename: String, mimeType: String?, currentNameEncrypted: String?, versionId: Data, versionCounter: UInt64) throws  -> String
+    func encryptNameForNextVersion(filename: String, mimeType: String?, currentNameEncrypted: String?, versionId: Data, versionCounter: UInt64, extrasJson: String?) throws  -> String
     
 }
 /**
@@ -7253,8 +7259,14 @@ open func encryptNameCarryingVersion(filename: String, mimeType: String?, curren
      * current one + 1, or 1 when there is no current name or no commitment in
      * it; a skipped, repeated or lower counter is refused, and so is an
      * unreadable current name. The current pin is kept; a new item records v2.
+     *
+     * `extras_json` is an optional JSON object (a scan's OCR note, summary)
+     * sealed inside the name envelope. `None` or `{}` seals the name alone.
+     * Anything that is not an object, a key core owns (`name`, `mime_type`,
+     * `chunk_format`, `version_id`, `version_counter`) and an oversize
+     * object are refused.
      */
-open func encryptNameForNextVersion(filename: String, mimeType: String?, currentNameEncrypted: String?, versionId: Data, versionCounter: UInt64)throws  -> String  {
+open func encryptNameForNextVersion(filename: String, mimeType: String?, currentNameEncrypted: String?, versionId: Data, versionCounter: UInt64, extrasJson: String?)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
     uniffi_beebeeb_uniffi_fn_method_filekeyhandle_encrypt_name_for_next_version(
             self.uniffiCloneHandle(),
@@ -7262,7 +7274,8 @@ open func encryptNameForNextVersion(filename: String, mimeType: String?, current
         FfiConverterOptionString.lower(mimeType),
         FfiConverterOptionString.lower(currentNameEncrypted),
         FfiConverterData.lower(versionId),
-        FfiConverterUInt64.lower(versionCounter),$0
+        FfiConverterUInt64.lower(versionCounter),
+        FfiConverterOptionString.lower(extrasJson),$0
     )
 })
 }
@@ -34810,7 +34823,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_encrypt_name_carrying_version() != 45005) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_encrypt_name_for_next_version() != 738) {
+    if (uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_encrypt_name_for_next_version() != 18408) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_fileprovidercachehandle_clear() != 34269) {
