@@ -18,6 +18,7 @@ pub mod contacts;
 pub mod format;
 pub mod media;
 pub mod metadata_wire;
+pub mod offers;
 pub mod path_safety;
 pub mod retry;
 pub mod share_flow;

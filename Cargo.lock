@@ -398,6 +398,7 @@ dependencies = [
 name = "beebeeb-uniffi"
 version = "0.3.0"
 dependencies = [
+ "beebeeb-account",
  "beebeeb-api",
  "beebeeb-client",
  "beebeeb-core",
@@ -432,6 +433,7 @@ name = "beebeeb-wasm"
 version = "0.3.0"
 dependencies = [
  "base64 0.23.1",
+ "beebeeb-account",
  "beebeeb-api",
  "beebeeb-core",
  "beebeeb-types",
