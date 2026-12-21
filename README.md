@@ -68,7 +68,7 @@ See [BUILDING.md](BUILDING.md) for binding and platform details, and
 ## Security
 
 Report vulnerabilities to **security@beebeeb.io** as described in [SECURITY.md](SECURITY.md).
-Core has not had an independent security review.
+Core has not had an independent security review; it is engineered with AI coding agents under the founders' review.
 
 ## License
 
