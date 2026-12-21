@@ -4,7 +4,7 @@ use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
 use beebeeb_account::delete::{delete_account, request_delete};
-use beebeeb_account::plan_state::{plan_state, PlanState};
+use beebeeb_account::plan_state::{PlanState, plan_state};
 use beebeeb_account::{AccountError, AccountHttp};
 
 fn block_on<F: Future>(f: F) -> F::Output {
