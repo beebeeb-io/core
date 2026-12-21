@@ -166,9 +166,70 @@ pub(crate) fn walk_with_paths(root: &Path, exclude: &[PathBuf]) -> io::Result<Wa
     walk_with(root, exclude, &|_, meta| attrs_of(meta))
 }
 
+/// A walk made before the pass, for [`crate::run_pass_walked`]: the client
+/// that walks the source for its own needs (the counts it shows, the folders
+/// it leaves out by rule) hands this walk to the pass, which then does not
+/// walk again. It remembers the folder and the excluded paths it was made
+/// with; the pass refuses it for any other.
+pub struct SourceWalk {
+    pub(crate) walk: Walk,
+    pub(crate) root: PathBuf,
+    pub(crate) exclude: Vec<PathBuf>,
+}
+
+impl SourceWalk {
+    /// What the walk found, as [`walk_source`] returns it.
+    pub fn result(&self) -> &WalkResult {
+        &self.walk.result
+    }
+}
+
+impl std::fmt::Debug for SourceWalk {
+    // Counts only: a walk holds names and paths, which are never logged.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SourceWalk")
+            .field("entries", &self.walk.result.entries.len())
+            .field("skipped", &self.walk.result.skipped.len())
+            .finish()
+    }
+}
+
+/// [`walk_source`] for a pass: the same walk, plus `leave_out`, asked once
+/// for each local folder the walk would descend into, with its path (`root`
+/// plus the names read from the listings). A folder it answers `true` for is
+/// left out as an `exclude` path is: reported as [`SkipReason::Excluded`] at
+/// its key and never listed or descended into. It is never asked about a
+/// file, a link, or a folder the walk skips anyway (not local above all), so
+/// it may look inside the folder without hydrating anything. Hand the result
+/// to [`crate::run_pass_walked`] with the same `root` and `exclude`.
+pub fn walk_source_leaving_out(
+    root: &Path,
+    exclude: &[PathBuf],
+    leave_out: &mut dyn FnMut(&Path) -> bool,
+) -> io::Result<SourceWalk> {
+    check_excludes(exclude)?;
+    let walk = walk_leaving_out(root, exclude, &|_, meta| attrs_of(meta), leave_out)?;
+    Ok(SourceWalk {
+        walk,
+        root: std::path::absolute(root)?,
+        exclude: exclude.to_vec(),
+    })
+}
+
 /// The walk behind [`walk_source`] and the pass. `exclude` is checked by the
 /// caller, once ([`walk_source`], `run_pass`: [`check_excludes`]).
 pub(crate) fn walk_with(root: &Path, exclude: &[PathBuf], attrs: AttrsOf<'_>) -> io::Result<Walk> {
+    walk_leaving_out(root, exclude, attrs, &mut |_| false)
+}
+
+/// [`walk_with`] that also leaves out each folder `leave_out` names (see
+/// [`walk_source_leaving_out`]).
+fn walk_leaving_out(
+    root: &Path,
+    exclude: &[PathBuf],
+    attrs: AttrsOf<'_>,
+    leave_out: &mut dyn FnMut(&Path) -> bool,
+) -> io::Result<Walk> {
     let root = std::path::absolute(root)?;
     // On Unix `absolute` keeps `..`, and a root ending in one has no entry of
     // its own to read before it is listed (review 4 #5): refused, as an
@@ -255,6 +316,12 @@ pub(crate) fn walk_with(root: &Path, exclude: &[PathBuf], attrs: AttrsOf<'_>) ->
             // A skipped folder, a not-local one above all, is never listed.
             if let Some(reason) = skip_reason(&name, &attrs) {
                 walk.result.skipped.push((key, reason));
+                continue;
+            }
+            // The client's own rule (a build folder), asked only now: the
+            // folder is local and the walk would descend into it.
+            if attrs.is_dir && leave_out(&path) {
+                walk.result.skipped.push((key, SkipReason::Excluded));
                 continue;
             }
             walk.result.entries.push(SourceEntry {
