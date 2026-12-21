@@ -9,6 +9,7 @@ description = "WebAssembly bindings for Beebeeb cryptographic core"
 crate-type = ["cdylib"]
 
 [dependencies]
+beebeeb-account = { path = "../beebeeb-account" }
 beebeeb-api = { path = "../beebeeb-api" }
 beebeeb-core = { path = "../beebeeb-core", default-features = false }
 beebeeb-types = { path = "../beebeeb-types" }

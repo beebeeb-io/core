@@ -12,6 +12,7 @@ members = [
     "beebeeb-wasm",
     "beebeeb-uniffi",
     "beebeeb-store",
+    "beebeeb-account",
 ]
 
 [workspace.package]

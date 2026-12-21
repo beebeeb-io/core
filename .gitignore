@@ -34,6 +34,7 @@ token.json
 
 # Local data
 data/
+!beebeeb-account/data/
 *.db
 *.sqlite
 *.sqlite3

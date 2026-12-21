@@ -231,6 +231,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "beebeeb-account"
+version = "0.3.0"
+dependencies = [
+ "beebeeb-api",
+ "beebeeb-core",
+ "getrandom 0.2.17",
+ "getrandom 0.4.2",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
 name = "beebeeb-api"
 version = "0.3.0"
 dependencies = [
@@ -383,6 +398,7 @@ dependencies = [
 name = "beebeeb-uniffi"
 version = "0.3.0"
 dependencies = [
+ "beebeeb-account",
  "beebeeb-api",
  "beebeeb-client",
  "beebeeb-core",
@@ -417,6 +433,7 @@ name = "beebeeb-wasm"
 version = "0.3.0"
 dependencies = [
  "base64 0.23.1",
+ "beebeeb-account",
  "beebeeb-api",
  "beebeeb-core",
  "beebeeb-types",

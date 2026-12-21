@@ -1,0 +1,77 @@
+{
+  "default_plan": "basic",
+  "plans": [
+    {
+      "id": "starter",
+      "name": "Starter",
+      "storage_bytes": 100000000000,
+      "sort_order": 1,
+      "features": [
+        "100 GB encrypted storage",
+        "Photo library backup",
+        "Stored in Europe",
+        "30-day version history"
+      ],
+      "store_products": {
+        "apple": {
+          "pass-ios": {
+            "monthly": "io.beebeeb.pass.starter.monthly",
+            "yearly": "io.beebeeb.pass.starter.yearly"
+          },
+          "mobile-ios": {
+            "monthly": "io.beebeeb.drive.starter.monthly",
+            "yearly": "io.beebeeb.drive.starter.yearly"
+          }
+        }
+      }
+    },
+    {
+      "id": "basic",
+      "name": "Basic",
+      "storage_bytes": 200000000000,
+      "sort_order": 2,
+      "features": [
+        "200 GB encrypted storage",
+        "Photo library backup",
+        "Stored in Europe",
+        "30-day version history"
+      ],
+      "store_products": {
+        "apple": {
+          "pass-ios": {
+            "monthly": "io.beebeeb.pass.basic.monthly",
+            "yearly": "io.beebeeb.pass.basic.yearly"
+          },
+          "mobile-ios": {
+            "monthly": "io.beebeeb.drive.basic.monthly",
+            "yearly": "io.beebeeb.drive.basic.yearly"
+          }
+        }
+      }
+    },
+    {
+      "id": "pro",
+      "name": "Pro",
+      "storage_bytes": 1000000000000,
+      "sort_order": 3,
+      "features": [
+        "1 TB encrypted storage",
+        "Desktop sync · CLI access",
+        "Shared folders",
+        "30-day version history"
+      ],
+      "store_products": {
+        "apple": {
+          "pass-ios": {
+            "monthly": "io.beebeeb.pass.pro.monthly",
+            "yearly": "io.beebeeb.pass.pro.yearly"
+          },
+          "mobile-ios": {
+            "monthly": "io.beebeeb.drive.pro.monthly",
+            "yearly": "io.beebeeb.drive.pro.yearly"
+          }
+        }
+      }
+    }
+  ]
+}
