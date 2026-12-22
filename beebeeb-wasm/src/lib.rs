@@ -1618,6 +1618,27 @@ impl WasmSignupCeremony {
         let bytes = key.to_bytes();
         Ok(js_sys::Uint8Array::from(&bytes[..]))
     }
+
+    /// The new account's key entry, sealed, for `KeyEntryFlow.storeDraft`. Given once, after
+    /// `accountCreated`; `undefined` before that and on every later call. It holds no readable
+    /// word. `nowMs` is `Date.now()`.
+    #[wasm_bindgen(js_name = keyEntryDraft)]
+    pub fn key_entry_draft(
+        &mut self,
+        email: &str,
+        api_base: &str,
+        user_id: &str,
+        now_ms: f64,
+    ) -> Result<Option<Vec<u8>>, JsValue> {
+        let account = beebeeb_core::signup_flow::KeyEntryAccount {
+            email,
+            api_base,
+            user_id,
+            now_ms: now_ms as i64,
+        };
+        let draft = self.inner.key_entry_draft(&account).map_err(ceremony_error)?;
+        Ok(draft.map(|d| d.to_bytes()))
+    }
 }
 
 impl WasmSignupCeremony {

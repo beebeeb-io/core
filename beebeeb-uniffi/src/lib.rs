@@ -19,6 +19,7 @@ mod auth_flow;
 mod backup;
 mod chunk_decryptor;
 mod contacts;
+mod key_entry;
 mod offers;
 mod passkey;
 mod platform_services;

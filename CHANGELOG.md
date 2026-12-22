@@ -9,8 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added (key entry)
 
-- `beebeeb_account::key_entry` (`status`, `store_draft`, `store_words`, `reveal`) stores, finds, folds and reveals the key entry over `AccountHttp`; `SignupCeremony` and `SignupFlow` give a sealed `signup_flow::KeyEntryDraft` once, after the account exists (the confirmed words stay unreadable inside core until then). Not in the uniffi or wasm bindings yet.
-- `beebeeb_core::key_entry`: reads, writes and seals the key entry of Beebeeb Pass (`KeyEntry`, `KeyEntryUpdate`, `seal_item` / `open_item`, vault name and vault key), byte for byte as Pass 385fabcd writes it, with unknown keys kept; `prove_words`, `pick`, `fold` (keeps both of two different values, except the creation time: the oldest wins), and `FixedIds` (three new HKDF labels `beebeeb/pass/key-entry/{vault-id,item-id,field-id}/v1`, version 8 UUIDs). Vectors written by Pass's code in `test-vectors/key_entry_v1.json`. Not in the uniffi or wasm bindings yet.
+- The key entry in the bindings: wasm `KeyEntryFlow` (`status`, `storeDraft`, `storeWords`, `reveal`, `resume`, `abandon`) with `WasmSignupCeremony.keyEntryDraft`, and uniffi `KeyEntryFlowHandle` with `SignupFlowHandle.key_entry_draft`; the host sends each request itself. Generated Swift and Kotlin bindings are not regenerated in this change.
+- `beebeeb_account::key_entry` (`status`, `store_draft`, `store_words`, `reveal`) stores, finds, folds and reveals the key entry over `AccountHttp`; `SignupCeremony` and `SignupFlow` give a sealed `signup_flow::KeyEntryDraft` once, after the account exists (the confirmed words stay unreadable inside core until then).
+- `beebeeb_core::key_entry`: reads, writes and seals the key entry of Beebeeb Pass (`KeyEntry`, `KeyEntryUpdate`, `seal_item` / `open_item`, vault name and vault key), byte for byte as Pass 385fabcd writes it, with unknown keys kept; `prove_words`, `pick`, `fold` (keeps both of two different values, except the creation time: the oldest wins), and `FixedIds` (three new HKDF labels `beebeeb/pass/key-entry/{vault-id,item-id,field-id}/v1`, version 8 UUIDs). Vectors written by Pass's code in `test-vectors/key_entry_v1.json`.
 
 ### Changed
 

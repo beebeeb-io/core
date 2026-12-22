@@ -16,6 +16,7 @@ pub mod auth_flow;
 pub mod backup;
 pub mod contacts;
 pub mod format;
+pub mod key_entry;
 pub mod media;
 pub mod metadata_wire;
 pub mod offers;

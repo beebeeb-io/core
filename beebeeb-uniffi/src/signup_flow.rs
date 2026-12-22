@@ -193,6 +193,13 @@ impl SignupFlowHandle {
         self.with(|f| Ok(f.terms_request().map(out)))
     }
 
+    /// The new account's key entry, sealed, for `KeyEntryFlowHandle.store_draft`. Given once,
+    /// after `on_register_finish`; `None` before that and on every later call. It holds no
+    /// readable word.
+    pub fn key_entry_draft(&self, api_base: String, now_ms: i64) -> Result<Option<Vec<u8>>, SignupFlowFfiError> {
+        self.with(|f| Ok(f.key_entry_draft(&api_base, now_ms)?.map(|d| d.to_bytes())))
+    }
+
     /// Forget everything (the person left the flow).
     pub fn wipe(&self) {
         if let Ok(mut f) = self.inner.lock() {
