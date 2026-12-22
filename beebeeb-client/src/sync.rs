@@ -117,6 +117,7 @@ impl Client {
         let mut writers = WriterNames::default();
         let mut lookups = MEDIA_DATE_LOOKUPS;
         let mut busy = BusyFolders::new();
+        let mut restored_unknown = false;
         for _ in 0..MAX_CATCH_UP_PAGES {
             let answer: api::Ops = self.execute(&api::ops(since, limit), &()).await?;
             let next_since = answer.next_since;
@@ -136,13 +137,18 @@ impl Client {
                     self.read_media_date(&mut operation).await;
                 }
                 keep_known_names(engine, &mut operation, &rows)?;
+                restored_unknown |= note_unknown_restore(engine, &operation)?;
                 self.resolve_operation_collision(session, engine, &mut operation, &mut writers)
                     .await?;
                 engine.apply_remote_op(RemoteOp::from_authenticated_session(operation))?;
             }
-            let after = engine.position();
             match next_since {
                 None => {
+                    // Once per catch-up; a walk that has to wait is done by a later one.
+                    if restored_unknown && !self.walk_waits() {
+                        self.refresh_sync_snapshot(session, engine).await?;
+                    }
+                    let after = engine.position();
                     self.events().emit(EngineEvent::SyncCaughtUp {
                         seq_id: after.seq_id,
                         user_seq: after.user_seq,
@@ -150,7 +156,7 @@ impl Client {
                     return Ok(());
                 }
                 Some(next) => {
-                    let advanced = next.max(after.seq_id);
+                    let advanced = next.max(engine.position().seq_id);
                     if advanced <= since {
                         return Err(SyncLoopError::InvalidAnswer);
                     }
@@ -270,6 +276,7 @@ impl Client {
             }
             let mut operation = open_operation(session, wire, &rows)?;
             keep_known_names(engine, &mut operation, &rows)?;
+            note_unknown_restore(engine, &operation)?;
             self.resolve_operation_collision(session, engine, &mut operation, &mut writers)
                 .await?;
             engine.apply_remote_op(RemoteOp::from_authenticated_session(operation))?;
@@ -374,6 +381,23 @@ const NAME_FIELDS: [(&str, &str, &str); 2] = [
     ("name_encrypted", "name", "name_undecryptable"),
     ("new_name_encrypted", "new_name", "new_name_undecryptable"),
 ];
+
+/// Whether the op restores an item this device has no row of: only the snapshot has it, so a walk is
+/// asked for, in the store, before the op counts as applied.
+fn note_unknown_restore(engine: &mut SyncEngine, operation: &SyncOp) -> Result<bool, SyncLoopError> {
+    if operation.op_type != "file_restore" || operation.seq_id <= engine.position().seq_id {
+        return Ok(false);
+    }
+    let id = operation.payload.get("id").and_then(Value::as_str);
+    let Some(id) = id.and_then(|id| Uuid::parse_str(id).ok()) else {
+        return Ok(false);
+    };
+    if engine.lookup_node(id)?.is_some() {
+        return Ok(false);
+    }
+    engine.mark_snapshot_due()?;
+    Ok(true)
+}
 
 /// Where a busy server did not give the key of the op's item, the name this device has stays when
 /// it is the one of the same sealed name.

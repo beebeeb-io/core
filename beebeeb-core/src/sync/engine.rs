@@ -742,6 +742,8 @@ impl SyncEngine {
 
     fn apply_restore(&mut self, payload: &Value) -> Option<SyncEvent> {
         let id = uuid_field(payload, "id")?;
+        // An item without a row stays unknown here: the op does not carry it. The caller asks for a
+        // walk of the snapshot ([`Self::mark_snapshot_due`]).
         let node = self.state.tree.get_mut(&id)?;
         node.is_trashed = false;
         // The server's restore carries no name. A client that found the
