@@ -12,7 +12,7 @@ use beebeeb_core::{
     item_id::{ItemClass, item_class},
     kdf::{FileKey, MasterKey, derive_file_key},
     share_flow::{
-        ShareFlowError,
+        ShareFlowError, cancel_invite_request,
         folder::{
             CreatedFolderLink, FolderInviteInput, FolderLinkInput, FolderRows, FolderSend, FolderShare, FolderStep,
         },
@@ -121,9 +121,13 @@ pub enum InviteAnswer {
         state: LinkState,
         left_out: u32,
     },
-    /// The contact's key is not the remembered one: nothing was sealed. Show the warning;
-    /// [`crate::contacts::accept_contact_key`] is the only way on.
-    ContactKeyChanged { contact_id: String },
+    /// The person's key, `public_key`, is not the one remembered for their address: nothing was
+    /// sealed. Show the warning; [`Client::accept_sender_key`] is the only way on. `contact_id` is
+    /// `None` when the server names no contact for the address.
+    ContactKeyChanged {
+        contact_id: Option<String>,
+        public_key: Vec<u8>,
+    },
 }
 
 impl Client {
@@ -236,8 +240,8 @@ impl Client {
             .await
     }
 
-    /// A person share of one of the account's files by email. The key of a contact must be the one
-    /// this device remembers.
+    /// A person share of one of the account's files by email. The key of someone this device knows,
+    /// as a contact or by their address, must be the one it remembers.
     pub async fn invite_by_email(
         &self,
         store: &mut beebeeb_store::Store,
@@ -248,17 +252,28 @@ impl Client {
         let email = normalize_email(email);
         let (contact_id, peer_key) = match self.pinned_peer(store, &email).await? {
             PinnedPeer::Seal { contact_id, peer_key } => (contact_id, peer_key),
-            PinnedPeer::KeyChanged { contact_id } => return Ok(InviteAnswer::ContactKeyChanged { contact_id }),
+            PinnedPeer::KeyChanged { contact_id, public_key } => return Ok(key_changed(contact_id, public_key)),
         };
         let outcome = self.create_invite_inner(file_id, &email, peer_key).await?;
         if contact_id.is_none() {
             self.pin_first_key(store, &email, &outcome).await;
         }
+        self.withdraw_refused(&outcome).await;
         invite_answer(outcome, contact_id, 0)
     }
 
-    /// A first share seals to a key this device had none to compare with: remember it under the
-    /// contact the server names now, so a later change warns. The share is made: best effort.
+    /// Takes back an invite that got no key, so the person can be invited again once their new key is
+    /// accepted. Best effort: it opens nothing.
+    async fn withdraw_refused(&self, outcome: &InviteOutcome) {
+        if let InviteOutcome::PeerKeyChanged { invite_id, .. } = outcome
+            && let Ok(request) = cancel_invite_request(invite_id)
+        {
+            let _ = self.execute_share_flow(request, self.generation()).await;
+        }
+    }
+
+    /// A share to someone who was no contact yet: remember the key it was sealed for, so a later
+    /// change warns.
     async fn pin_first_key(&self, store: &mut beebeeb_store::Store, email: &str, outcome: &InviteOutcome) {
         if let InviteOutcome::Shared {
             recipient_public_key, ..
@@ -269,18 +284,6 @@ impl Client {
         } = outcome
         {
             self.pin_sealed_key(store, email, recipient_public_key).await;
-        }
-    }
-
-    async fn pin_sealed_key(&self, store: &mut beebeeb_store::Store, email: &str, key: &[u8; 32]) {
-        let query: String = url::form_urlencoded::byte_serialize(email.as_bytes()).collect();
-        let request = share_request(Method::Get, format!("/api/v1/contacts/resolve?query={query}"));
-        let Ok(response) = self.execute_share_flow(request, self.generation()).await else {
-            return;
-        };
-        if let Some(contact_id) = response.body["contact"]["user_id"].as_str().filter(|_| response.ok()) {
-            let now = chrono::Utc::now().timestamp();
-            let _ = crate::contacts::observe_named_contact(store, email, contact_id, key, now);
         }
     }
 
@@ -300,7 +303,7 @@ impl Client {
         let email = normalize_email(email);
         let (contact_id, peer_key) = match self.pinned_peer(store, &email).await? {
             PinnedPeer::Seal { contact_id, peer_key } => (contact_id, peer_key),
-            PinnedPeer::KeyChanged { contact_id } => return Ok(InviteAnswer::ContactKeyChanged { contact_id }),
+            PinnedPeer::KeyChanged { contact_id, public_key } => return Ok(key_changed(contact_id, public_key)),
         };
         let session_key = self.held_key()?;
         let input = FolderInviteInput {
@@ -321,6 +324,7 @@ impl Client {
                 if contact_id.is_none() {
                     self.pin_first_key(store, &email, &outcome).await;
                 }
+                self.withdraw_refused(&outcome).await;
                 invite_answer(outcome, contact_id, left_out(&flow))
             }
             _ => Err(ShareFlowError::WrongState.into()),
@@ -428,7 +432,7 @@ impl Client {
         }
         let (contact_id, peer_key) = match self.pinned_peer(store, &email).await? {
             PinnedPeer::Seal { contact_id, peer_key } => (contact_id, peer_key),
-            PinnedPeer::KeyChanged { contact_id } => return Ok(InviteAnswer::ContactKeyChanged { contact_id }),
+            PinnedPeer::KeyChanged { contact_id, public_key } => return Ok(key_changed(contact_id, public_key)),
         };
         match self
             .approve_invite(invite_id, field("file_id")?, field("recipient_public_key")?, peer_key)
@@ -440,9 +444,12 @@ impl Client {
                 }
                 Ok(stored(LinkState::Approved))
             }
-            Err(ShareServiceError::Flow(ShareFlowError::PeerKeyChanged)) => contact_id
-                .map(|contact_id| InviteAnswer::ContactKeyChanged { contact_id })
-                .ok_or_else(|| ShareFlowError::PeerKeyChanged.into()),
+            Err(ShareServiceError::Flow(ShareFlowError::PeerKeyChanged)) => {
+                let public_key = base64::engine::general_purpose::STANDARD
+                    .decode(field("recipient_public_key")?)
+                    .map_err(|_| ShareFlowError::Protocol("claim"))?;
+                Ok(InviteAnswer::ContactKeyChanged { contact_id, public_key })
+            }
             Err(error) => Err(error),
         }
     }
@@ -747,6 +754,13 @@ pub fn share_request(method: Method, path: String) -> HttpRequest {
     request
 }
 
+fn key_changed(contact_id: String, public_key: Vec<u8>) -> InviteAnswer {
+    InviteAnswer::ContactKeyChanged {
+        contact_id: Some(contact_id),
+        public_key,
+    }
+}
+
 /// What this device shows in the folder it shares.
 fn shown_rows(store: &beebeeb_store::Store, folder_id: &str) -> Result<FolderRows, ShareServiceError> {
     let shown = store.shown_below(folder_id)?.ok_or(ClientError::State)?;
@@ -766,10 +780,13 @@ fn invite_answer(
         InviteOutcome::Shared { invite_id, .. } => (invite_id, LinkState::Approved),
         InviteOutcome::Invited { invite_id, .. } => (invite_id, LinkState::Pending),
         InviteOutcome::AwaitingApproval { invite_id, .. } => (invite_id, LinkState::Claimed),
-        InviteOutcome::PeerKeyChanged { .. } => {
-            return contact_id
-                .map(|contact_id| InviteAnswer::ContactKeyChanged { contact_id })
-                .ok_or_else(|| ShareFlowError::PeerKeyChanged.into());
+        InviteOutcome::PeerKeyChanged {
+            recipient_public_key, ..
+        } => {
+            return Ok(InviteAnswer::ContactKeyChanged {
+                contact_id,
+                public_key: recipient_public_key.to_vec(),
+            });
         }
     };
     Ok(InviteAnswer::Stored {

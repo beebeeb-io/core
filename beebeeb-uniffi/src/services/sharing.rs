@@ -31,8 +31,9 @@ pub enum LinkState {
     Denied,
 }
 
-/// `ContactKeyChanged`: nothing was sealed. Show the warning; after the person accepts
-/// (`ContactServiceHandle::accept`), call again.
+/// `ContactKeyChanged`: nothing was sealed. Show the warning; after the person accepts `public_key`
+/// (`ContactServiceHandle.accept_sender`, with the address), call again. `contact_id` is `None` for
+/// someone who is no contact now, such as a person with a new account.
 #[uniffi::remote(Enum)]
 pub enum InviteAnswer {
     /// `left_out` as `CreatedLinkData.left_out`.
@@ -42,7 +43,8 @@ pub enum InviteAnswer {
         left_out: u32,
     },
     ContactKeyChanged {
-        contact_id: String,
+        contact_id: Option<String>,
+        public_key: Vec<u8>,
     },
 }
 
@@ -780,8 +782,9 @@ impl ContactServiceHandle {
         .into())
     }
 
-    /// `public_key` is the key the warning showed: what the server answers later is not accepted
-    /// unseen.
+    /// For one contact by id, as `observe` has it; an invite compares the address too, so its warning
+    /// is answered with `accept_sender`. `public_key` is the key the warning showed: what the server
+    /// answers later is not accepted unseen.
     pub fn accept(&self, contact_id: String, public_key: Vec<u8>, observed_at: i64) -> Result<(), ServiceError> {
         let mut store = self.store.store.lock().map_err(|_| ServiceError::unavailable())?;
         self.root
@@ -790,9 +793,10 @@ impl ContactServiceHandle {
             .map_err(map_client_error)
     }
 
-    /// The person accepts the new key of who shares something with them, after `ShareRefused` with
-    /// `peer_key_changed`. `email` and `public_key` are the invite's (`ShareInviteData.email`,
-    /// `sender_public_key`); a key that is not the contact's by now is refused.
+    /// The person accepts the new key of an address: of who shares something with them, after
+    /// `ShareRefused` with `peer_key_changed` (`ShareInviteData.email` and `sender_public_key`), or of
+    /// who they invite, after `InviteAnswer.ContactKeyChanged` (its `public_key`). A key that is not
+    /// the contact's by now is refused.
     pub fn accept_sender(&self, email: String, public_key: Vec<u8>, observed_at: i64) -> Result<(), ServiceError> {
         self.root
             .runtime

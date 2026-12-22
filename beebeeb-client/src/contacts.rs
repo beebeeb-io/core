@@ -94,8 +94,8 @@ pub enum PinnedPeer {
         peer_key: PeerKeyExpectation,
     },
     /// The server's key is not the remembered one: seal nothing until the person accepts it
-    /// ([`accept_contact_key`]).
-    KeyChanged { contact_id: String },
+    /// ([`Client::accept_sender_key`]).
+    KeyChanged { contact_id: String, public_key: Vec<u8> },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -145,6 +145,8 @@ impl Client {
     }
 
     /// The pin of the contact `email` names (`GET /contacts/resolve`); a first key is remembered.
+    /// An address this device knows keeps its key when the server names no contact for it: then
+    /// only that key is sealed for.
     #[cfg(feature = "shares")]
     pub(crate) async fn pinned_peer(
         &self,
@@ -152,16 +154,25 @@ impl Client {
         email: &str,
     ) -> Result<PinnedPeer, ContactServiceError> {
         let Some((contact_id, key)) = self.resolve_contact(email).await? else {
+            let peer_key = match store.contact_key(&address_pin(email))? {
+                Some(pin) => PeerKeyExpectation::Compared(
+                    key_fingerprint(&pin.public_key).map_err(|_| ContactServiceError::InvalidRecord)?,
+                ),
+                None => PeerKeyExpectation::NotCompared,
+            };
             return Ok(PinnedPeer::Seal {
                 contact_id: None,
-                peer_key: PeerKeyExpectation::NotCompared,
+                peer_key,
             });
         };
         let fingerprint = key_fingerprint(&key).map_err(|_| ContactServiceError::InvalidRecord)?;
         let observed_at = chrono::Utc::now().timestamp();
         Ok(
             match observe_named_contact(store, email, &contact_id, &key, observed_at)? {
-                ContactTrust::KeyChanged => PinnedPeer::KeyChanged { contact_id },
+                ContactTrust::KeyChanged => PinnedPeer::KeyChanged {
+                    contact_id,
+                    public_key: key,
+                },
                 ContactTrust::FirstUse | ContactTrust::Trusted => PinnedPeer::Seal {
                     contact_id: Some(contact_id),
                     peer_key: PeerKeyExpectation::Compared(fingerprint),
@@ -211,9 +222,21 @@ impl Client {
             .map_err(|_| ClientError::State)
     }
 
-    /// The person saw the warning about the key of who shares something with them, and said yes.
-    /// `email` and `public_key` are those of the share the warning was about; a key that is not the
-    /// contact's by now is refused.
+    /// Remembers the key a share was just sealed for under the address, and under the contact the
+    /// server names for it now. The share is made: best effort.
+    #[cfg(feature = "shares")]
+    pub(crate) async fn pin_sealed_key(&self, store: &mut beebeeb_store::Store, email: &str, key: &[u8; 32]) {
+        let now = chrono::Utc::now().timestamp();
+        let _ = match self.resolve_contact(email).await {
+            Ok(Some((contact_id, _))) => observe_named_contact(store, email, &contact_id, key, now),
+            _ => observe_contact_key(store, &address_pin(email), key, now),
+        };
+    }
+
+    /// The person saw the warning about the key of an address, and said yes: of who shares something
+    /// with them, or of who they invite. `public_key` is the key the warning was about; one that is
+    /// not the contact's by now is refused. For someone the server names no contact for, such as a
+    /// person with a new account, it is remembered for the address alone.
     #[cfg(feature = "shares")]
     pub async fn accept_sender_key(
         &self,
@@ -223,14 +246,16 @@ impl Client {
         observed_at: i64,
     ) -> Result<(), ContactServiceError> {
         self.person_call(crate::LockedAction::ShareFiles)?;
+        if public_key.len() != 32 {
+            return Err(ContactServiceError::InvalidRecord);
+        }
         let email = beebeeb_core::contact_keys::normalize_email(email);
         let contact = self.resolve_contact(&email).await?;
-        let (contact_id, key) = contact.ok_or(ContactServiceError::InvalidId)?;
-        if key != public_key {
+        if contact.as_ref().is_some_and(|(_, key)| key != public_key) {
             return Err(ContactServiceError::InvalidRecord);
         }
         let mut store = store.lock().map_err(|_| ClientError::State)?;
-        for name in [contact_id, address_pin(&email)] {
+        for name in contact.map(|(id, _)| id).into_iter().chain([address_pin(&email)]) {
             accept_contact_key(&mut store, &name, public_key, observed_at)?;
         }
         Ok(())
