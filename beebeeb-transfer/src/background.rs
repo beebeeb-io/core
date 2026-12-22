@@ -154,6 +154,7 @@ pub struct BackgroundRestartPlan {
 
 /// Result of restoring persisted background-upload state.
 #[derive(Debug)]
+#[allow(clippy::large_enum_variant)]
 pub enum BackgroundRestore {
     Resumed(BackgroundUploadPlanner),
     AbandonAndRestart(BackgroundRestartPlan),
