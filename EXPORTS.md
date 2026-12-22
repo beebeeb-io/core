@@ -184,6 +184,11 @@ Two name sealers for the version commitment, both in `beebeeb-wasm/src/version_s
 | `encryptNameCarryingVersion(fileKey, filename, mime, currentNameEncrypted)` | rename with the item key alone (shared-folder members): opens the current name, seals the new one with its chunk format and version id and counter unchanged; a legacy name stays a plain seal; throws when the current name does not open under the key |
 | `encryptNameForRestore(target: WasmWriteTarget, filename, mime, restoredMetadataEncrypted, listedMetadataEncrypted[])` | the name to publish when restoring a version: the restored version's id and pin, counter one above the highest in the current name and the listed versions; `undefined` when nothing is protected; throws when the restored version is unprotected but something else is. Core: `beebeeb_core::restore_seal::seal_restored_name`, no store and no network (a caller with remembered counters keeps its own floor) |
 
+The sealed photo preview, in `beebeeb-wasm/src/exports/photo_preview.rs` (UniFFI: `FileKeyHandle.seal_photo_preview`
+and `open_photo_preview`, the same without the key argument): `sealPhotoPreview(fileKey, fileId, blurhash)` returns the
+`preview_sealed` text, always 124 base64url characters; `openPhotoPreview(fileKey, fileId, previewSealed)` returns the
+BlurHash. Both throw on an id that is not canonical lowercase text.
+
 The version of a name is read with `decrypt_name_metadata_with_key`, which returns `version_id` and `version_counter`. No UniFFI export yet.
 
 ## Breaking changes from the crypto review (0.3.0)

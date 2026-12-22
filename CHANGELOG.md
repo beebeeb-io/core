@@ -33,7 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `DownloadService::open_sealed` (uniffi `DownloadServiceHandle.open_sealed_file`) opens or checks a sealed file the app keeps itself, an offline copy or an earlier version, with the key its row has, and refuses one that is not `expected_size` long.
 - One item or folder that does not open is listed as encrypted beside the rest; it stops neither a list nor the sync. What a busy server could not give is asked for again at a later sync, after a wait that grows while it stays busy, and a name this device already has stays.
 - `SignupFlow::set_pilot_key` and `SignupPolicy::pilot_key_required` (uniffi `SignupFlowHandle.set_pilot_key`, `pilot_key_required`): `X-Beebeeb-Pilot-Key` on the sign-up requests of a server that asks for it, carried by `AuthHttpRequest.pilot_key`.
-- Swift, header and modulemap bindings regenerated (with `legacy-bindings`); Kotlin bindings are not.
+- Swift, header, modulemap and Kotlin bindings regenerated (with `legacy-bindings`).
 
 ### Added (key entry)
 
@@ -47,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `beebeeb_core::photo_preview` (`seal_photo_preview`, `open_photo_preview`, `is_preview_sealed`): a photo's BlurHash sealed under the thumbnail subkey, bound to its purpose and the file id (new associated-data label `beebeeb/preview/v1`) and padded, so the `preview_sealed` text is always 124 base64url characters. In wasm as `sealPhotoPreview` / `openPhotoPreview`, in uniffi as `FileKeyHandle.seal_photo_preview` / `open_photo_preview`. Swift and Kotlin bindings regenerated.
 - `FileKeyHandle.encrypt_name_carrying_version` and `encrypt_name_for_next_version` (new core rule `encrypt::encrypt_name_for_next_version`), `ChunkEncryptorHandle.for_push_with_file_key` and `from_file_with_file_key` in uniffi `version_seal.rs`: mobile writes by file key with the version commitment kept or advanced by one. Swift and Kotlin bindings regenerated.
 - `beebeeb_core::password_wrap` (`wrap_master_key`, `open_master_key`, `PasswordWrap`): the master key sealed under the account password (canonical Argon2id, HKDF, AES-256-GCM, bound to the account id; 93-byte version-1 blob), vectors in `test-vectors/password_wrap.json`. `account_flows` gains the `GET`/`PUT /api/v1/auth/password-wrap` request builders and parsers and `AccountFlow::change_password_wrapped` (the change-password finish body also carries `password_wrap` and `sign_out_others`); `change_password` is unchanged.
 - `beebeeb_core::restore_seal::seal_restored_name` and the WASM exports `encryptNameCarryingVersion` and `encryptNameForRestore`: a rename with the item key alone that keeps the version id and counter, and the restore-version name rule (restored id, counter one above the highest seen, none when nothing is protected, refused when it would drop a commitment). No existing export changes; `beebeeb-client` keeps its own copy of the restore rule for now.
