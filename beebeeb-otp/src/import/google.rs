@@ -47,7 +47,9 @@ pub(crate) fn read(bytes: &[u8], _password: Option<&str>) -> Result<Parsed, OtpE
                 None => batches.push(Batch::new(part)),
             },
             Err(error) => {
-                others.skipped.push(plain::skipped_line(number, SkipReason::UnknownKind));
+                others
+                    .skipped
+                    .push(plain::skipped_line(number, SkipReason::UnknownKind));
                 fault.get_or_insert(error);
             }
         }
