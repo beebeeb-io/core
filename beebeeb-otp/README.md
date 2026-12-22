@@ -1,0 +1,222 @@
+# beebeeb-otp
+
+Everything the Beebeeb 2FA app knows: making codes, reading `otpauth://` links and the files of other apps, the encrypted file on the phone,
+the encrypted backup file, the Trash, and keeping two phones equal. The apps for iPhone and Android draw screens and call this; they hold no
+rule of their own.
+
+Pure Rust, no network, no clock of its own except for the time of an edit. The functions for Swift and Kotlin are in
+`beebeeb-uniffi/src/otp/`, behind the feature `otp` (off by default, so other apps do not carry it). They come out in the same generated file
+as the rest: `beebeeb_uniffi.swift` and `uniffi.beebeeb_uniffi`.
+
+Build with it: `BEEBEEB_OTP=1 bash build-ios.sh`, `BEEBEEB_OTP=1 bash build-android.sh`.
+
+## The functions
+
+This list is the contract the two apps are written against. A change here is a commit of its own. Swift and Kotlin names are the usual
+camelCase forms (`codes_at` is `codesAt`). Every call blocks; call from a background thread. Calls that take a password take about a second.
+
+### Types
+
+```rust
+enum OtpAlgorithm { Sha1, Sha256, Sha512 }
+enum OtpKind { Totp { period_secs: u32 }, Hotp { counter: u64 } }
+
+struct OtpOptions { kind: OtpKind, algorithm: OtpAlgorithm, digits: u8 }          // otp_default_options(): Totp 30, SHA-1, 6
+
+struct OtpDetails { service: String, account: String, note: String, group_id: Option<String>, favorite: bool }
+
+struct OtpItem {
+    id: String, service: String, account: String, note: String,
+    letter: String,              // one letter for the tile, never empty
+    tone: u8,                    // 1 to 8, the colour of the tile; the same on every phone
+    favorite: bool, group_id: Option<String>,
+    options: OtpOptions,
+    sites: Vec<String>,          // where AutoFill used it, for the suggestion next time
+    created_at_ms: i64,
+    trashed_at_ms: Option<i64>, trash_days_left: Option<u32>,
+    earlier: Vec<OtpEarlier>,    // text the other phone changed at the same moment; newest first, at most 5
+    is_beebeeb_account: bool,    // this is the code of a Beebeeb account
+}
+enum OtpTextField { Service, Account, Note }
+struct OtpEarlier { field: OtpTextField, text: String, at_ms: i64 }
+struct OtpGroup { id: String, name: String, count: u32 }                            // count: codes in it, without the Trash
+
+struct OtpSnapshot { version: u64, items: Vec<OtpItem>, groups: Vec<OtpGroup>, trash: Vec<OtpItem> }
+    // items: favourites first, both parts in the person's own order. trash: last thrown away first.
+
+struct OtpCode { id: String, code: String, next: Option<String>, valid_from_ms: i64, valid_until_ms: i64 }
+```
+
+### Free functions
+
+```rust
+fn otp_new_vault_key() -> Vec<u8>                       // 32 random bytes, for the Keychain or the Keystore
+fn otp_new_device_id() -> String                        // a random UUID, kept next to the key
+fn otp_default_options() -> OtpOptions
+fn otp_spaced(code: String) -> String                   // "482916" -> "482 916", "48291673" -> "4829 1673", 7 digits "482 9167"
+fn otp_import_sources() -> Vec<OtpSource>               // the order of the import screen
+fn otp_read_file(file_name: String, bytes: Vec<u8>, password: Option<String>) -> Result<Arc<OtpImport>, OtpError>
+fn otp_check_backup_password(password: String) -> OtpPasswordCheck
+
+enum OtpSource { GoogleAuthenticator, Aegis, TwoFas, EnteAuth, Raivo, PlainLinks, BeebeebBackup }
+struct OtpPasswordCheck { ok: bool, strength: u8 /* 0 to 4 */, min_length: u32 }
+```
+
+### A new code, before it is saved
+
+```rust
+object OtpNewCode {
+    from_key(key: String, options: OtpOptions) -> Result<Arc<OtpNewCode>, OtpError>     // typed in; spaces and dashes are fine; a whole otpauth link too
+    from_link(link: String) -> Result<Arc<OtpNewCode>, OtpError>                         // otpauth://totp or hotp
+    fn details() -> OtpDetails                                                          // what the link said
+    fn options() -> OtpOptions
+    fn preview(now_ms: i64) -> OtpCode                                                  // id is empty; a Hotp preview changes nothing
+}
+```
+
+### Scanning
+
+One `OtpScan` lives as long as the camera screen. Give it every text the camera or the picture reader finds.
+
+```rust
+object OtpScan {
+    new() -> Arc<OtpScan>
+    fn feed(text: String) -> OtpScanResult
+}
+enum OtpScanResult {
+    Code { code: Arc<OtpNewCode> },
+    Part { have: u32, total: u32 },                   // Google Authenticator splits a long export over several QR codes
+    Seen,                                             // this part again; keep scanning
+    Import { import: Arc<OtpImport> },                // all parts are in (also with one part)
+    NotACode { reason: OtpNotACode },
+}
+enum OtpNotACode { OtherQrCode, UnsupportedKind, BadKey, NewerExport }
+```
+
+### Import
+
+```rust
+object OtpImport {
+    fn source() -> OtpSource
+    fn rows(vault: Arc<OtpVault>) -> Vec<OtpImportRow>
+    fn skipped() -> Vec<OtpSkipped>
+}
+struct OtpImportRow { index: u32, service: String, account: String, letter: String, tone: u8, group: Option<String>, state: OtpImportState }
+enum OtpImportState { New, AlreadyHere, InTrash }
+struct OtpSkipped { name: String, reason: OtpSkipReason }
+enum OtpSkipReason { SteamCode, UnknownKind, UnknownAlgorithm, DigitsNotSupported, NoKey, BadKey, DeletedThere }
+struct OtpImportReport { added: u32, restored: u32, already_here: u32 }
+```
+
+### The vault
+
+One file, encrypted with a key from the Keychain or the Keystore. Several processes may use it at once (the app, AutoFill, the widget): every
+change takes a lock on the file, reads what is there now, changes it and replaces the file in one step.
+
+```rust
+object OtpVault {
+    open(path: String, key: Vec<u8>, device_id: String) -> Result<Arc<OtpVault>, OtpError>   // makes an empty one when there is no file
+    fn refresh() -> Result<bool, OtpError>                      // true when another process or a sync changed it
+    fn snapshot() -> OtpSnapshot
+
+    fn codes_at(now_ms: i64) -> Vec<OtpCode>                    // every time-based code outside the Trash, with the next one
+    fn code_at(id: String, now_ms: i64) -> Result<OtpCode, OtpError>
+    fn next_counter_code(id: String) -> Result<OtpCode, OtpError>   // Hotp: saves the new counter first, then answers; valid_until_ms is 0
+    fn setup_key(id: String) -> Result<OtpSetupKey, OtpError>       // to show, only after the person proved who they are
+
+    fn add(code: Arc<OtpNewCode>, details: OtpDetails, even_if_known: bool) -> Result<String, OtpError>   // AlreadyHere { id } otherwise
+    fn edit(id: String, details: OtpDetails) -> Result<(), OtpError>
+    fn set_favorite(id: String, on: bool) -> Result<(), OtpError>
+    fn move_item(id: String, after: Option<String>) -> Result<(), OtpError>       // None: to the top of its part
+    fn remember_site(id: String, site: String) -> Result<(), OtpError>            // AutoFill: a host name, lower case
+    fn clear_earlier(id: String) -> Result<(), OtpError>
+
+    fn add_group(name: String) -> Result<String, OtpError>                        // GroupExists
+    fn rename_group(id: String, name: String) -> Result<(), OtpError>
+    fn move_group(id: String, after: Option<String>) -> Result<(), OtpError>
+    fn delete_group(id: String) -> Result<(), OtpError>                           // its codes stay, without a group
+    fn set_group(ids: Vec<String>, group_id: Option<String>) -> Result<(), OtpError>
+
+    fn move_to_trash(ids: Vec<String>) -> Result<(), OtpError>
+    fn restore(ids: Vec<String>) -> Result<(), OtpError>
+    fn delete_forever(ids: Vec<String>) -> Result<(), OtpError>                   // only what is in the Trash
+    fn empty_trash() -> Result<(), OtpError>
+    fn clean_trash() -> Result<u32, OtpError>                                     // removes what is older than 30 days; call when the app opens
+    fn erase_all() -> Result<(), OtpError>                                        // everything on this phone, nothing on the account
+
+    fn import(import: Arc<OtpImport>, picks: Vec<u32>, keep_groups: bool) -> Result<OtpImportReport, OtpError>
+
+    fn make_backup(password: String) -> Result<Vec<u8>, OtpError>
+    fn backup_saved() -> Result<(), OtpError>                                     // call once the file is really written
+    fn backup_state() -> OtpBackupState
+    fn account_risk(account_email: Option<String>) -> OtpAccountRisk
+
+    fn sync_state() -> OtpSyncState
+    fn sync_on(user_id: String) -> Result<(), OtpError>
+    fn sync_off() -> Result<(), OtpError>                                         // the codes stay on this phone and on the account
+    fn sync_run(user_id: String, master_key: Arc<MasterKeyHandle>) -> Result<Arc<OtpSyncRun>, OtpError>
+    fn keep_after_emptied(keep: bool) -> Result<(), OtpError>                      // the answer to SyncOutcome::EmptiedElsewhere; true turns sync off
+    fn remove_from_account_request(confirm_token: String) -> AuthHttpRequest       // DELETE /api/v1/records/twofa
+    fn removed_from_account(response: AuthHttpResponse, send_again: bool) -> Result<(), OtpError>
+        // send_again false: sync goes off, the codes stay here. true: after a new master key, everything is sent again
+}
+struct OtpSetupKey { key: String /* base32 in groups of four */, link: String /* otpauth://, for the QR code */ }
+struct OtpBackupState { last_saved_ms: Option<i64>, changed_since: u32, codes: u32 }
+enum OtpAccountRisk { None, NoOtherCopy { id: String } }
+    // The code of the person's own Beebeeb account is in here, and there is no backup file that holds it: losing this phone means the
+    // 12 words are the only way in. With sync on the copy on the account does not count, because it sits behind that same code.
+```
+
+### Sync
+
+Contract with the server: `contracts/records.yaml` in the server repository, product `twofa`. Sealing is done by the crate `beebeeb-records`.
+The run makes the requests, the app only sends them (`AccountClient.send` on Android, the account kit on iPhone).
+
+```rust
+object OtpSyncRun { fn next(response: Option<AuthHttpResponse>) -> OtpSyncStep }     // first call with None
+enum OtpSyncStep { Send { request: AuthHttpRequest }, Wait { seconds: u32 }, Done { report: OtpSyncReport } }
+    // After Wait, call next(None). When sending fails (no internet), drop the run: nothing is lost, start a new one later.
+struct OtpSyncReport { outcome: OtpSyncOutcome, added: u32, changed: u32, removed: u32, sent: u32, waiting: u32 }
+enum OtpSyncOutcome { UpToDate, ReadOnly { reason: String }, NotEnabled, SignedOut, EmptiedElsewhere, LimitReached, KeyChanged, Trouble { code: String } }
+struct OtpSyncState { on: bool, user_id: Option<String>, last_synced_ms: Option<i64>, waiting: u32, outcome: Option<OtpSyncOutcome> }
+```
+
+One run at a time per vault: a second `sync_run` while one is busy answers `SyncBusy`.
+
+### Errors
+
+```rust
+enum OtpError {
+    BadKey, BadLink, UnsupportedKind, UnsupportedOptions, NameMissing,
+    AlreadyHere { id: String }, GroupExists, NotFound,
+    WrongVaultKey,            // the file is there, the key does not open it (a restored phone). Offer the backup file or signing in; never erase by itself
+    Damaged, NewerVersion, Storage { detail: String },
+    NeedsPassword, WrongPassword, WeakPassword, NotRecognized, TooLarge, NothingFound,
+    TooMany,                  // 5,000 records is the most an account holds
+    SyncBusy, SyncOff,
+    Internal { detail: String },   // never holds a secret
+}
+```
+
+## How two phones stay equal
+
+- Every code and every group is one record. A record remembers what it looked like when this phone last agreed with the account.
+- Only one phone changed a field: that change stands. Both changed different fields: both stand.
+- Both changed the same text: the later edit is shown and the other text is kept in `earlier`.
+- A counter (Hotp) becomes the higher of the two. Sites are added together.
+- One phone deleted, the other changed: the change wins and the code is back. One phone threw it in the Trash and the other changed it: it is
+  back on the list with the change.
+- The same code was added on both phones before they met: it becomes one code (the oldest stays), when key, options, service and account are equal.
+- A field a newer version of the app wrote is kept, also when an older version changes the record.
+
+## Files
+
+- **Vault file:** `BB2FA` `0x01` (version), 24 random bytes, XChaCha20-Poly1305 over JSON, the first six bytes as associated data. Padded.
+- **Backup file** `Beebeeb 2FA backup 2026-12-22.bb2fa`: JSON with the format name, version, Argon2id settings, salt, nonce and the sealed
+  codes, groups, order and favourites (not the Trash, not the state of sync). The settings are read from the file within fixed limits, so a
+  made-up file cannot use up the memory of the phone.
+
+## What Pass can drop later
+
+Pass has its own `totp.rs`. This crate starts from it and adds Hotp and stricter reading; Pass can call `beebeeb_otp::code` instead. Pass stays
+as it is until its own session does that.
