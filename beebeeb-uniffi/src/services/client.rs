@@ -1,4 +1,9 @@
+use beebeeb_core::auth_flow::{HttpRequest, Method, RequestAuth};
+use beebeeb_core::kdf::MasterKey;
+
 use super::*;
+use crate::SecretBytes;
+use crate::auth_flow::{AuthHttpRequest, AuthHttpResponse};
 
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct EngineEventData {
@@ -321,5 +326,72 @@ impl NativeClientHandle {
             root: self.clone(),
             engine: Mutex::new(engine),
         }))
+    }
+}
+
+#[uniffi::export]
+impl NativeClientHandle {
+    /// Takes over a session and key the app already holds, in memory only.
+    pub fn adopt_session(&self, token: String, user_id: String, key: SecretBytes) -> Result<(), ServiceError> {
+        let bytes = key.into_zeroizing();
+        let mut key = Zeroizing::new([0u8; 32]);
+        if bytes.len() != key.len() {
+            return Err(ServiceError::InvalidInput);
+        }
+        key.copy_from_slice(&bytes);
+        // Held over the install, so a lock or sign-out is before it or after it.
+        let mut current = self.session.lock().map_err(|_| ServiceError::unavailable())?;
+        let session = self
+            .client
+            .adopt_session(&self.api_base, token, user_id, MasterKey::from_bytes(*key))
+            .map_err(map_client_error)?;
+        *current = Some(Arc::new(session));
+        Ok(())
+    }
+
+    /// Core's request door (`Client::send_flow`) for the step flows' requests.
+    pub fn send(&self, request: AuthHttpRequest) -> Result<AuthHttpResponse, ServiceError> {
+        let body = request
+            .body_json
+            .map(|body| serde_json::from_str(&body))
+            .transpose()
+            .map_err(|_| ServiceError::InvalidInput)?;
+        let method = match request.method.as_str() {
+            "GET" => Method::Get,
+            "POST" => Method::Post,
+            "PUT" => Method::Put,
+            "PATCH" => Method::Patch,
+            "DELETE" => Method::Delete,
+            _ => return Err(ServiceError::InvalidInput),
+        };
+        let mut flow = HttpRequest::session_post(request.path, serde_json::Value::Null);
+        flow.method = method;
+        flow.body = body;
+        if !request.needs_session {
+            flow.auth = RequestAuth::None;
+        }
+        let confirm_token = request.confirm_token.map(Zeroizing::new);
+        let response = self
+            .runtime
+            .block_on(
+                self.client
+                    .send_flow(flow, confirm_token.as_ref().map(|token| token.as_str())),
+            )
+            .map_err(|error| match error {
+                beebeeb_client::ClientError::Transport(beebeeb_client::TransportError::Configuration) => {
+                    ServiceError::InvalidInput
+                }
+                beebeeb_client::ClientError::InvalidAuthentication => ServiceError::SessionRequired,
+                other => map_client_error(other),
+            })?;
+        Ok(AuthHttpResponse {
+            status: response.status,
+            body_json: if response.body.is_null() {
+                String::new()
+            } else {
+                response.body.to_string()
+            },
+            retry_after_secs: response.retry_after_secs,
+        })
     }
 }
