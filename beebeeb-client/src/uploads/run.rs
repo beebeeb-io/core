@@ -55,7 +55,7 @@ impl UploadService {
         let mut record = decode_record(&self.transfer(id)?.payload)?;
         let after_ms = wait_ms(record.waits, seconds, FIRST_WAIT_MS, LONGEST_WAIT_MS);
         record.waits = record.waits.saturating_add(1);
-        self.persist(id, &record, now_ms)?;
+        self.persist(id, &mut record, now_ms)?;
         let postponed = self
             .store
             .lock()

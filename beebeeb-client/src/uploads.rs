@@ -20,8 +20,8 @@ use tokio::sync::broadcast;
 
 use crate::{Client, ClientError};
 
+mod moved;
 mod publish;
-pub(crate) use publish::AddedItem;
 mod queue;
 mod run;
 mod steps;
@@ -257,7 +257,7 @@ struct UploadRecord {
     name: String,
     mime_type: Option<String>,
     parent_id: Option<String>,
-    /// [`UploadRequest::shared_folder_id`].
+    /// [`UploadRequest::shared_folder_id`], or the one its folder moved to since.
     #[serde(default)]
     shared_folder_id: Option<String>,
     wifi_only: bool,
@@ -378,6 +378,19 @@ fn encode_record(record: &UploadRecord) -> Result<Vec<u8>, UploadServiceError> {
 }
 fn decode_record(bytes: &[u8]) -> Result<UploadRecord, UploadServiceError> {
     serde_json::from_slice(bytes).map_err(|_| UploadServiceError::State)
+}
+/// [`UploadRecord::shared_folder_id`] of the upload `id` as the store has it now.
+fn stored_shared_folder(store: &Store, id: i64) -> Result<Option<String>, UploadServiceError> {
+    #[derive(Deserialize)]
+    struct Place {
+        #[serde(default)]
+        shared_folder_id: Option<String>,
+    }
+    let transfer = store.transfer(id).map_err(|_| UploadServiceError::State)?;
+    let transfer = transfer.ok_or(UploadServiceError::NotActive)?;
+    serde_json::from_slice::<Place>(&transfer.payload)
+        .map(|place| place.shared_folder_id)
+        .map_err(|_| UploadServiceError::State)
 }
 fn map_background(_error: BackgroundError) -> UploadServiceError {
     UploadServiceError::State

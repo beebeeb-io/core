@@ -8,6 +8,7 @@ use base64::Engine;
 use beebeeb_api::routes::{file_requests, folder_links, invites, shares};
 use beebeeb_core::{
     auth_flow::{HttpRequest, HttpResponse, Method, RequestAuth},
+    contact_keys::normalize_email,
     item_id::{ItemClass, item_class},
     kdf::{FileKey, MasterKey, derive_file_key},
     share_flow::{
@@ -241,7 +242,7 @@ impl Client {
         email: &str,
     ) -> Result<InviteAnswer, ShareServiceError> {
         self.person_call(crate::LockedAction::ShareFiles)?;
-        let email = beebeeb_core::contact_keys::normalize_email(email);
+        let email = normalize_email(email);
         let (contact_id, peer_key) = match self.pinned_peer(store, &email).await? {
             PinnedPeer::Seal { contact_id, peer_key } => (contact_id, peer_key),
             PinnedPeer::KeyChanged { contact_id } => return Ok(InviteAnswer::ContactKeyChanged { contact_id }),
@@ -276,7 +277,7 @@ impl Client {
         };
         if let Some(contact_id) = response.body["contact"]["user_id"].as_str().filter(|_| response.ok()) {
             let now = chrono::Utc::now().timestamp();
-            let _ = crate::contacts::observe_contact_key(store, contact_id, key, now);
+            let _ = crate::contacts::observe_named_contact(store, email, contact_id, key, now);
         }
     }
 
@@ -292,7 +293,7 @@ impl Client {
         mut record_custody_seen: impl FnMut(&str) -> Result<(), ShareServiceError>,
     ) -> Result<InviteAnswer, ShareServiceError> {
         self.person_call(crate::LockedAction::ShareFiles)?;
-        let email = beebeeb_core::contact_keys::normalize_email(email);
+        let email = normalize_email(email);
         let (contact_id, peer_key) = match self.pinned_peer(store, &email).await? {
             PinnedPeer::Seal { contact_id, peer_key } => (contact_id, peer_key),
             PinnedPeer::KeyChanged { contact_id } => return Ok(InviteAnswer::ContactKeyChanged { contact_id }),
@@ -363,14 +364,15 @@ impl Client {
     /// Yes or no to an invite. A claim that waits for this account is approved (the file key sealed
     /// for the claimer) or denied; an invite sent to this account is claimed or declined.
     ///
-    /// `item_id` is the item the person was shown with the invite. Only that item's key is ever
-    /// sealed: a claim the server lists for another one is refused, and so is a yes to a claim
-    /// without it.
+    /// `item_id` and `email` are the item and the address the person was shown with the invite.
+    /// Only that item's key is ever sealed, and only for that address: a claim the server lists
+    /// for another one is refused, and so is a yes to a claim without them.
     pub async fn answer_invite(
         &self,
         store: &mut beebeeb_store::Store,
         invite_id: &str,
         item_id: Option<&str>,
+        email: Option<&str>,
         accept: bool,
     ) -> Result<InviteAnswer, ShareServiceError> {
         self.person_call(crate::LockedAction::ShareFiles)?;
@@ -413,10 +415,11 @@ impl Client {
         }
         let field = |name: &str| claim[name].as_str().ok_or(ShareFlowError::Protocol("claim"));
         let item_id = item_id.ok_or(ShareFlowError::InvalidInput("item id"))?;
-        if !field("file_id")?.eq_ignore_ascii_case(item_id) {
+        let email = normalize_email(email.ok_or(ShareFlowError::InvalidInput("email"))?);
+        if !field("file_id")?.eq_ignore_ascii_case(item_id) || normalize_email(field("recipient_email")?) != email {
             return Err(ShareFlowError::Protocol("claim").into());
         }
-        let (contact_id, peer_key) = match self.pinned_peer(store, field("recipient_email")?).await? {
+        let (contact_id, peer_key) = match self.pinned_peer(store, &email).await? {
             PinnedPeer::Seal { contact_id, peer_key } => (contact_id, peer_key),
             PinnedPeer::KeyChanged { contact_id } => return Ok(InviteAnswer::ContactKeyChanged { contact_id }),
         };
@@ -426,7 +429,7 @@ impl Client {
         {
             Ok(key) => {
                 if contact_id.is_none() {
-                    self.pin_sealed_key(store, field("recipient_email")?, &key).await;
+                    self.pin_sealed_key(store, &email, &key).await;
                 }
                 Ok(stored(LinkState::Approved))
             }

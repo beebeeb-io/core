@@ -388,24 +388,27 @@ impl ShareServiceHandle {
     }
 
     /// Yes or no to an incoming invite (claim, decline) or to a claim of one of yours (approve,
-    /// deny). `item_id` is the item of the invite the person was shown (`ShareInviteData.item_id`):
-    /// only its key is ever shared, and a claim cannot be approved without it (`InvalidInput`).
-    #[uniffi::method(default(item_id = None))]
+    /// deny). `item_id` and `email` are those of the invite the person was shown (`ShareInviteData`):
+    /// only that item's key is ever shared, only with that address, and a claim cannot be approved
+    /// without them (`InvalidInput`).
     pub fn answer_invite(
         &self,
         store: Arc<StoreHandle>,
         invite_id: String,
         accept: bool,
         item_id: Option<String>,
+        email: Option<String>,
     ) -> Result<InviteAnswer, ServiceError> {
         let mut store = store.store.lock().map_err(|_| ServiceError::unavailable())?;
         self.root
             .runtime
-            .block_on(
-                self.root
-                    .client
-                    .answer_invite(&mut store, &invite_id, item_id.as_deref(), accept),
-            )
+            .block_on(self.root.client.answer_invite(
+                &mut store,
+                &invite_id,
+                item_id.as_deref(),
+                email.as_deref(),
+                accept,
+            ))
             .map_err(map_share_error)
     }
 

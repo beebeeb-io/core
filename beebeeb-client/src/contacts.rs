@@ -35,6 +35,35 @@ pub fn observe_contact_key(
     }
 }
 
+/// [`observe_contact_key`] for the contact the server names for an address, which is remembered
+/// with it. A known address that suddenly is somebody else counts as a changed key until the person
+/// accepted that one's key.
+#[cfg(feature = "shares")]
+pub(crate) fn observe_named_contact(
+    store: &mut beebeeb_store::Store,
+    email: &str,
+    contact_id: &str,
+    public_key: &[u8],
+    observed_at: i64,
+) -> Result<ContactTrust, beebeeb_store::StoreError> {
+    let scope = address_scope(email);
+    let known = store.sync_position(&scope)?;
+    if known.is_some_and(|known| known != contact_id.as_bytes()) && store.contact_key(contact_id)?.is_none() {
+        return Ok(ContactTrust::KeyChanged);
+    }
+    let trust = observe_contact_key(store, contact_id, public_key, observed_at)?;
+    if trust != ContactTrust::KeyChanged {
+        store.set_sync_position(&scope, contact_id.as_bytes())?;
+    }
+    Ok(trust)
+}
+
+/// Where the store keeps which contact an address was.
+#[cfg(feature = "shares")]
+fn address_scope(email: &str) -> String {
+    format!("contact-address:{}", beebeeb_core::contact_keys::normalize_email(email))
+}
+
 /// Persist a key change only after the app has shown the warning and the
 /// person explicitly accepts the new identity.
 pub fn accept_contact_key(
@@ -125,18 +154,21 @@ impl Client {
         };
         let fingerprint = key_fingerprint(&key).map_err(|_| ContactServiceError::InvalidRecord)?;
         let observed_at = chrono::Utc::now().timestamp();
-        Ok(match observe_contact_key(store, &contact_id, &key, observed_at)? {
-            ContactTrust::KeyChanged => PinnedPeer::KeyChanged { contact_id },
-            ContactTrust::FirstUse | ContactTrust::Trusted => PinnedPeer::Seal {
-                contact_id: Some(contact_id),
-                peer_key: PeerKeyExpectation::Compared(fingerprint),
+        Ok(
+            match observe_named_contact(store, email, &contact_id, &key, observed_at)? {
+                ContactTrust::KeyChanged => PinnedPeer::KeyChanged { contact_id },
+                ContactTrust::FirstUse | ContactTrust::Trusted => PinnedPeer::Seal {
+                    contact_id: Some(contact_id),
+                    peer_key: PeerKeyExpectation::Compared(fingerprint),
+                },
             },
-        })
+        )
     }
 
     /// Whether `public_key` is the key of the contact `email` names, by the rule of
     /// [`Self::pinned_peer`]: the key this device remembers for them, a first key is remembered, and
-    /// for someone who is not a contact there is nothing to compare.
+    /// for someone who never was a contact there is nothing to compare. An address this device knows
+    /// keeps its key when the server does not name it any more.
     #[cfg(feature = "shares")]
     pub(crate) async fn is_contact_key(
         &self,
@@ -149,12 +181,21 @@ impl Client {
             _ => ClientError::State,
         };
         let email = beebeeb_core::contact_keys::normalize_email(email);
-        let Some((contact_id, key)) = self.resolve_contact(&email).await.map_err(failed)? else {
-            return Ok(true);
-        };
+        let contact = self.resolve_contact(&email).await.map_err(failed)?;
         let mut store = store.lock().map_err(|_| ClientError::State)?;
-        let trust = observe_contact_key(&mut store, &contact_id, &key, chrono::Utc::now().timestamp())
-            .map_err(|_| ClientError::State)?;
+        let Some((contact_id, key)) = contact else {
+            let known = store
+                .sync_position(&address_scope(&email))
+                .map_err(|_| ClientError::State)?;
+            let Some(known) = known.and_then(|id| String::from_utf8(id).ok()) else {
+                return Ok(true);
+            };
+            let pin = store.contact_key(&known).map_err(|_| ClientError::State)?;
+            return Ok(pin.is_some_and(|pin| pin.public_key == public_key));
+        };
+        let now = chrono::Utc::now().timestamp();
+        let trust =
+            observe_named_contact(&mut store, &email, &contact_id, &key, now).map_err(|_| ClientError::State)?;
         Ok(trust != ContactTrust::KeyChanged && key == public_key)
     }
 

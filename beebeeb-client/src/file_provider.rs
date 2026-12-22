@@ -389,6 +389,7 @@ impl FileProviderService {
                 .map_err(|_| FileProviderError::State)?
                 .lookup_node(id)?
                 .ok_or(FileProviderError::NotFound)?;
+            let shown = client.shown_item(&id.to_string(), node.is_folder)?;
             client
                 .check_backup_mutation(Rule::Drive, &id.to_string(), Mutation::Trash)
                 .await
@@ -439,6 +440,7 @@ impl FileProviderService {
                     .cancel_local_op(pending.client_op_id)?;
                 return Err(FileProviderError::State);
             };
+            client.drop_trashed_keys(shown.as_ref());
             self.engine
                 .lock()
                 .map_err(|_| FileProviderError::State)?

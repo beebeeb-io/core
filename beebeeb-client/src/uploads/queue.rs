@@ -356,13 +356,13 @@ impl UploadService {
             let source = File::open(&record.source_path).map_err(|_| UploadServiceError::Source)?;
             if let Err(error) = planner.record_staged_plaintext_hash(source).map_err(map_background) {
                 record.planner = Some(planner.to_bytes().map_err(map_background)?);
-                self.persist(transfer.id, &record, now_ms)?;
+                self.persist(transfer.id, &mut record, now_ms)?;
                 self.record_attempt_failure(transfer.id, "upload source hashing failed", now_ms)?;
                 return Err(error);
             }
         }
         record.planner = Some(planner.to_bytes().map_err(map_background)?);
-        self.persist(transfer.id, &record, now_ms)?;
+        self.persist(transfer.id, &mut record, now_ms)?;
         let stage_generation = match stage_result {
             Ok(generation) => generation,
             Err(error) => {
@@ -408,7 +408,7 @@ impl UploadService {
         let mut requests = planner.next_transfers(limit, &token.token, u64::try_from(now_ms).unwrap_or(0));
         self.label_transfers(&mut requests);
         record.planner = Some(planner.to_bytes().map_err(map_background)?);
-        self.persist(transfer.id, &record, now_ms)?;
+        self.persist(transfer.id, &mut record, now_ms)?;
         if requests.is_empty() {
             self.release(transfer.id, now_ms)?;
             self.emit(UploadEvent::Changed {
@@ -458,7 +458,7 @@ impl UploadService {
             && let Some(index) = planner.take_back(ticket)
         {
             record.planner = Some(planner.to_bytes().map_err(map_background)?);
-            self.persist(id, &record, now_ms)?;
+            self.persist(id, &mut record, now_ms)?;
             if status == 401 {
                 self.emit(UploadEvent::TokenExpired { id });
             }
@@ -495,7 +495,7 @@ impl UploadService {
             && planner.remaining_chunks() == 0
         {
             record.planner = Some(planner.to_bytes().map_err(map_background)?);
-            self.persist(id, &record, now_ms)?;
+            self.persist(id, &mut record, now_ms)?;
             if let Err(error) = self
                 .finish_completed_upload(id, &mut record, Some(&planner), now_ms)
                 .await
@@ -505,7 +505,7 @@ impl UploadService {
             }
         } else {
             record.planner = Some(planner.to_bytes().map_err(map_background)?);
-            self.persist(id, &record, now_ms)?;
+            self.persist(id, &mut record, now_ms)?;
             if self.in_run() {
                 self.renew_lease(id, now_ms)?;
             } else {

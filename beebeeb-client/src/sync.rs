@@ -110,7 +110,7 @@ impl Client {
             return Err(SyncLoopError::InvalidAnswer);
         }
         // A store from before it kept every fact is filled by one walk.
-        if engine.snapshot_due()? {
+        if engine.snapshot_due()? && !self.walk_waits() {
             self.refresh_sync_snapshot(session, engine).await?;
         }
         let mut since = engine.position().seq_id;
@@ -193,6 +193,7 @@ impl Client {
             match answer.next_cursor {
                 None => {
                     engine.finish_paged_snapshot(&listed, heads)?;
+                    self.walk_ended(generation, incomplete);
                     // The end of a walk clears the mark; this one still misses names.
                     if incomplete {
                         engine.mark_snapshot_due()?;

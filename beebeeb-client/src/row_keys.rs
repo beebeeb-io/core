@@ -55,6 +55,11 @@ const MAX_ROWS: usize = 50_000;
 const FOLDERS_AGE: Duration = Duration::from_secs(60);
 /// How soon a list that lacked a key is read again.
 const LIST_AGE: Duration = Duration::from_secs(2);
+/// The wait before the snapshot is walked again for keys the last walk did not get. It doubles.
+#[cfg(feature = "sync")]
+const FIRST_WALK_WAIT: Duration = Duration::from_secs(30);
+#[cfg(feature = "sync")]
+const LONGEST_WALK_WAIT: Duration = Duration::from_secs(60 * 60);
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum RowKeyError {
@@ -376,6 +381,9 @@ pub(crate) struct RowKeyMemory {
     requests: HashMap<String, RequestPrivate>,
     requests_read: Option<Instant>,
     folders: FolderMemory,
+    /// When the snapshot may be walked again, and how many walks in a row missed a key.
+    #[cfg(feature = "sync")]
+    next_walk: Option<(Instant, u32)>,
 }
 
 #[derive(Default)]
@@ -695,6 +703,26 @@ impl Client {
     #[cfg(any(feature = "shares", feature = "uploads"))]
     pub(crate) fn forget_folders(&self, generation: u64) {
         let _ = self.row_memory(generation, |memory| memory.folders = FolderMemory::default());
+    }
+
+    /// Whether the next walk of the snapshot has to wait: the last one missed a key as well.
+    #[cfg(feature = "sync")]
+    pub(crate) fn walk_waits(&self) -> bool {
+        self.row_memory(self.generation(), |memory| {
+            memory.next_walk.is_some_and(|(at, _)| Instant::now() < at)
+        })
+        .unwrap_or(false)
+    }
+
+    #[cfg(feature = "sync")]
+    pub(crate) fn walk_ended(&self, generation: u64, missed_keys: bool) {
+        let _ = self.row_memory(generation, |memory| {
+            memory.next_walk = missed_keys.then(|| {
+                let missed = memory.next_walk.map_or(0, |(_, missed)| missed + 1);
+                let wait = FIRST_WALK_WAIT * (1 << missed.min(7));
+                (Instant::now() + wait.min(LONGEST_WALK_WAIT), missed)
+            });
+        });
     }
 
     /// The folder's own key as sealed for its owner, or `None` when it has none to read.

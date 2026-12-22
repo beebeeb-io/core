@@ -85,6 +85,13 @@ impl Client {
         for row in &rows {
             self.keep_key(row, leaving).await?;
         }
+        // What others added to it and is in the Trash comes back outside the shared folder too. One
+        // that does not open now either has nothing to lose.
+        if entry.is_folder && leaving != Leaving::Trash {
+            for row in &self.foreign_rows_trashed_in(generation, &entry.id).await? {
+                self.keep_key(row, Leaving::Trash).await?;
+            }
+        }
         Ok(())
     }
 
