@@ -776,6 +776,7 @@ async fn truncated_download_is_never_published() {
         chunk_size_bytes: 4,
         chunk_count: 2,
         object_version_id: "v".into(),
+        shared_with_me: false,
     };
     assert!(matches!(
         service.open(&file, 1).await,
@@ -826,6 +827,7 @@ async fn metadata_without_a_version_commitment_never_opens_v2_content() {
         chunk_size_bytes: 4,
         chunk_count: 1,
         object_version_id: "v".into(),
+        shared_with_me: false,
     };
 
     // A record that pins v2 and has no commitment: refused before any fetch.
@@ -900,6 +902,7 @@ async fn authenticated_counter_is_recorded_only_after_content_authenticates() {
         chunk_size_bytes: 4,
         chunk_count: 1,
         object_version_id: "version".into(),
+        shared_with_me: false,
     };
     assert!(matches!(
         service.open(&description(huge_name), 1).await,
@@ -957,6 +960,7 @@ async fn replaying_authenticated_version_four_after_five_is_refused() {
         chunk_size_bytes: 4,
         chunk_count: 1,
         object_version_id: object_version_id.into(),
+        shared_with_me: false,
     };
     service.open(&description(name5, "v5"), 1).await.unwrap();
     assert!(matches!(
@@ -1008,6 +1012,7 @@ async fn video_range_opens_frame_zero_first_and_refuses_a_false_geometry() {
         chunk_size_bytes: 4,
         chunk_count: 2,
         object_version_id: "v".into(),
+        shared_with_me: false,
     };
     assert_eq!(service.video_range(&file, 4..8).await.unwrap(), b"efgh");
     let requests = transport.requests();

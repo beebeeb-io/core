@@ -28,6 +28,7 @@ use crate::{
 pub use beebeeb_transfer::{DownloadOutcome, download};
 
 mod sealed_file;
+pub use sealed_file::SealedFile;
 
 #[derive(Debug, Clone)]
 pub struct DownloadFile {
@@ -37,6 +38,9 @@ pub struct DownloadFile {
     pub chunk_size_bytes: u64,
     pub chunk_count: u32,
     pub object_version_id: String,
+    /// The person opens it from what others share with this account: only then it opens with the key
+    /// it was shared with. A file of the account's own drive never does.
+    pub shared_with_me: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,6 +96,10 @@ pub enum DownloadServiceError {
     /// cannot be read. No other key is tried.
     #[error("the key of this file is not available")]
     KeyUnavailable,
+    /// The person who shares the file has another key than the one this device remembers, so it is
+    /// not opened. The person can accept the new key ([`crate::contacts::accept_contact_key`]).
+    #[error("the key of the person who shares this file changed")]
+    SenderKeyChanged,
     #[error(transparent)]
     Client(#[from] ClientError),
 }
@@ -100,6 +108,7 @@ impl From<RowKeyError> for DownloadServiceError {
     fn from(error: RowKeyError) -> Self {
         match error {
             RowKeyError::Unavailable => Self::KeyUnavailable,
+            RowKeyError::SenderKeyChanged => Self::SenderKeyChanged,
             RowKeyError::Client(error) => Self::Client(error),
         }
     }
@@ -221,7 +230,7 @@ impl DownloadService {
             }
         }
         let directory = TrustedDirectory::open(&self.cache_root).map_err(|_| DownloadServiceError::Publish)?;
-        let name = format!("{}-{}.bbcache", file.file_id, cache_suffix(&version_id));
+        let name = format!("{}.bbcache", cache_key.replace(':', "-"));
         let outcome = self
             .save_internal(
                 file,
@@ -286,7 +295,8 @@ impl DownloadService {
     pub async fn prepare_row(&self, file: &DownloadFile) -> Result<(), DownloadServiceError> {
         self.client.person_call(crate::LockedAction::ViewFiles)?;
         let session_key = self.client.held_key()?;
-        if !self.client.row_is_known(&file.file_id) && self.row_material(&file.file_id)?.is_none() {
+        let known = file.shared_with_me || self.client.row_is_known(&file.file_id);
+        if !known && self.row_material(file)?.is_none() {
             let cached = decrypt_file_metadata(session_key.master_key(), &file.file_id, &file.name_encrypted)
                 .is_ok_and(|metadata| self.is_cached(&cache_identity(file, &metadata).0));
             if cached {
@@ -305,18 +315,50 @@ impl DownloadService {
             .is_some_and(|entry| std::path::Path::new(&entry.path).is_file())
     }
 
-    /// The sealed key of a row that is not under the account key, as this device holds it.
-    fn row_material(&self, file_id: &str) -> Result<Option<RowKeyMaterial>, DownloadServiceError> {
-        if let Some(held) = self.client.held_row_material(file_id) {
-            return Ok(Some(held));
+    /// The sealed key of a row that is not under the account key, as this device holds it. What an
+    /// item was shared with is kept apart, for a file opened as shared only.
+    fn row_material(&self, file: &DownloadFile) -> Result<Option<RowKeyMaterial>, DownloadServiceError> {
+        let held = if file.shared_with_me {
+            self.client.held_shared_material(&file.file_id)
+        } else {
+            self.client.held_row_material(&file.file_id)
+        };
+        if held.is_some() {
+            return Ok(held);
         }
         let stored = self
             .store
             .lock()
             .map_err(|_| DownloadServiceError::State)?
-            .sync_position(&row_key_scope(file_id))
+            .sync_position(&row_key_scope(file))
             .map_err(|_| DownloadServiceError::State)?;
-        Ok(stored.and_then(|stored| serde_json::from_slice(&stored).ok()))
+        Ok(stored
+            .and_then(|stored| serde_json::from_slice::<RowKeyMaterial>(&stored).ok())
+            .filter(|stored| stored.is_shared() == file.shared_with_me))
+    }
+
+    /// Asks the server how a file of somebody else was shared with this account.
+    #[cfg(all(feature = "shares", feature = "contacts"))]
+    async fn shared_material(
+        &self,
+        file: &DownloadFile,
+        session_key: &SessionKey,
+    ) -> Result<RowKeyMaterial, DownloadServiceError> {
+        let read = self
+            .client
+            .shared_material(
+                session_key.master_key(),
+                &self.store,
+                &file.file_id,
+                &file.name_encrypted,
+            )
+            .await;
+        Ok(read?)
+    }
+
+    #[cfg(not(all(feature = "shares", feature = "contacts")))]
+    async fn shared_material(&self, _: &DownloadFile, _: &SessionKey) -> Result<RowKeyMaterial, DownloadServiceError> {
+        Err(DownloadServiceError::KeyUnavailable)
     }
 
     /// Has the key of a row that is not under the account key ready, and keeps it (sealed) in the
@@ -327,26 +369,19 @@ impl DownloadService {
         session_key: &SessionKey,
     ) -> Result<(), DownloadServiceError> {
         let id = &file.file_id;
-        let held = self.row_material(id)?;
+        let held = self.row_material(file)?;
         let master = session_key.master_key();
         let material = match held {
             Some(held) if row_keys::open(master, id, &file.name_encrypted, &held).is_ok() => held,
-            None if !self.client.row_is_special(id) => {
-                if decrypt_file_metadata(master, id, &file.name_encrypted).is_ok() {
-                    return Ok(());
-                }
-                match self.client.shared_material(master, id, &file.name_encrypted).await? {
-                    Some(shared) => shared,
-                    None => return Ok(()),
-                }
-            }
+            _ if file.shared_with_me => self.shared_material(file, session_key).await?,
+            None if !self.client.row_is_special(id) => return Ok(()),
             _ => self.client.row_material(master, id, &file.name_encrypted).await?,
         };
         if !session_key.is_current(&self.client) {
             return Err(ClientError::StaleAccount.into());
         }
         let bytes = serde_json::to_vec(&material).map_err(|_| DownloadServiceError::State)?;
-        let scope = row_key_scope(id);
+        let scope = row_key_scope(file);
         let mut store = self.store.lock().map_err(|_| DownloadServiceError::State)?;
         if store.sync_position(&scope).ok().flatten().as_ref() != Some(&bytes) {
             store
@@ -578,6 +613,7 @@ impl DownloadService {
             chunk_size_bytes,
             chunk_count,
             object_version_id: String::new(),
+            shared_with_me: false,
         };
         if let Some(outcome) = self.check_budget(&description)? {
             return Ok(outcome);
@@ -697,11 +733,21 @@ impl DownloadService {
         file_id: &str,
         counter: u64,
     ) -> Result<VersionObservation, DownloadServiceError> {
+        self.observe_version(file_id, file_id, counter)
+    }
+
+    /// `scope` is where the highest version of the file `file_id` is remembered.
+    fn observe_version(
+        &self,
+        scope: &str,
+        file_id: &str,
+        counter: u64,
+    ) -> Result<VersionObservation, DownloadServiceError> {
         let observed = self
             .store
             .lock()
             .map_err(|_| DownloadServiceError::State)?
-            .observe_file_version(file_id, counter)
+            .observe_file_version(scope, counter)
             .map_err(|_| DownloadServiceError::State)?;
         if let VersionObservation::Older { highest } = observed {
             self.engine_events.emit(EngineEvent::VersionRollback {
@@ -835,14 +881,14 @@ impl DownloadService {
     /// is never opened with the account's.
     fn file_keys(&self, file: &DownloadFile, session_key: &SessionKey) -> Result<FileKeys, DownloadServiceError> {
         let id = &file.file_id;
-        if let Some(material) = self.row_material(id)? {
+        if let Some(material) = self.row_material(file)? {
             let row = row_keys::open(session_key.master_key(), id, &file.name_encrypted, &material)?;
             return Ok(FileKeys {
                 metadata: row.metadata,
                 content_key: row.content_key,
             });
         }
-        if self.client.row_is_special(id) {
+        if file.shared_with_me || self.client.row_is_special(id) {
             return Err(DownloadServiceError::KeyUnavailable);
         }
         let metadata = decrypt_file_metadata(session_key.master_key(), id, &file.name_encrypted)
@@ -867,7 +913,7 @@ impl DownloadService {
             .store
             .lock()
             .map_err(|_| DownloadServiceError::State)?
-            .highest_file_version(&file.file_id)
+            .highest_file_version(&local_id(file))
             .map_err(|_| DownloadServiceError::State)?;
         let Some(version) = metadata.version else {
             if let Some(highest) = highest {
@@ -900,7 +946,7 @@ impl DownloadService {
             return Ok(());
         };
         if matches!(
-            self.observe_file_version(&file.file_id, version.counter)?,
+            self.observe_version(&local_id(file), &file.file_id, version.counter)?,
             VersionObservation::Older { .. }
         ) {
             return Err(DownloadServiceError::VersionRollback);
@@ -994,9 +1040,20 @@ pub fn range_read_cap(file: &DownloadFile) -> u64 {
     beebeeb_core::archives::limits::MAX_CENTRAL_DIRECTORY_BYTES.saturating_add(file.chunk_size_bytes.saturating_mul(2))
 }
 
+/// The name this device keeps what it knows of the file under. A file opened as shared has one of
+/// its own: nothing of it, its content or its version, is ever taken for a file of the account's
+/// own drive.
+fn local_id(file: &DownloadFile) -> String {
+    if file.shared_with_me {
+        format!("shared:{}", file.file_id)
+    } else {
+        file.file_id.clone()
+    }
+}
+
 /// Where the store keeps the sealed key of a row that is not under the account key.
-fn row_key_scope(file_id: &str) -> String {
-    format!("row-key-v1:{file_id}")
+fn row_key_scope(file: &DownloadFile) -> String {
+    format!("row-key-v1:{}", local_id(file))
 }
 
 fn cache_identity(file: &DownloadFile, metadata: &NameMetadata) -> (String, Vec<u8>) {
@@ -1004,7 +1061,7 @@ fn cache_identity(file: &DownloadFile, metadata: &NameMetadata) -> (String, Vec<
         .version
         .map(|version| version.version_id.to_vec())
         .unwrap_or_else(|| beebeeb_core::hash::sha256(file.name_encrypted.as_bytes()));
-    let key = format!("{}:{}", file.file_id, cache_suffix(&version_id));
+    let key = format!("{}:{}", local_id(file), cache_suffix(&version_id));
     (key, version_id)
 }
 

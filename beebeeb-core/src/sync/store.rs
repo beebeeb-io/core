@@ -107,6 +107,11 @@ pub trait SyncStore: Send {
         Ok(false)
     }
 
+    /// [`SyncEngine::mark_snapshot_due`](super::SyncEngine::mark_snapshot_due).
+    fn mark_snapshot_due(&mut self) -> Result<(), SyncStoreError> {
+        Ok(())
+    }
+
     /// A paged snapshot walk reached its last page.
     fn snapshot_done(&mut self) -> Result<(), SyncStoreError> {
         Ok(())

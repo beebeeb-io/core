@@ -1,3 +1,4 @@
+use beebeeb_client::downloads::SealedFile;
 use beebeeb_core::path_safety::TrustedDirectory;
 
 use super::*;
@@ -11,6 +12,11 @@ impl DownloadServiceHandle {
     /// the first format under the account's key opens. A file of one chunk takes any
     /// `chunk_size_bytes` of at least its size. No request is sent for a file that opens with what
     /// this device has.
+    ///
+    /// `expected_size` is the size of the opened file where the app knows it: a copy that was cut
+    /// off is refused. `shared_with_me` as in `DownloadData`.
+    #[allow(clippy::too_many_arguments)]
+    #[uniffi::method(default(expected_size = None, shared_with_me = false))]
     pub fn open_sealed_file(
         &self,
         file_id: String,
@@ -18,6 +24,8 @@ impl DownloadServiceHandle {
         chunk_size_bytes: u64,
         sealed_path: String,
         output_path: Option<String>,
+        expected_size: Option<u64>,
+        shared_with_me: bool,
     ) -> Result<(), ServiceError> {
         let output = output_path
             .as_deref()
@@ -32,12 +40,17 @@ impl DownloadServiceHandle {
                 Ok((directory, name))
             })
             .transpose()?;
+        let file = SealedFile {
+            file_id: &file_id,
+            name_encrypted: name_encrypted.as_deref(),
+            chunk_size_bytes,
+            expected_size,
+            shared_with_me,
+        };
         self.root
             .runtime
             .block_on(self.service.open_sealed(
-                &file_id,
-                name_encrypted.as_deref(),
-                chunk_size_bytes,
+                &file,
                 std::path::Path::new(&sealed_path),
                 output.as_ref().map(|(directory, name)| (directory, *name)),
             ))

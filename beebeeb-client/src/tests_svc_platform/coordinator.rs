@@ -472,6 +472,7 @@ async fn a_locked_screen_refuses_a_duplicate() {
         chunk_size_bytes: 1,
         chunk_count: 1,
         object_version_id: "v".into(),
+        shared_with_me: false,
     };
 
     let refused = crate::files::duplicate_file(&downloads, &uploads, &source, "copy", None, None, 1).await;

@@ -1136,6 +1136,11 @@ impl SyncStore for Store {
             .is_some())
     }
 
+    fn mark_snapshot_due(&mut self) -> std::result::Result<(), SyncStoreError> {
+        self.set_sync_position(SNAPSHOT_DUE_SCOPE, b"1")
+            .map_err(|_| SyncStoreError::new("local sync store operation failed"))
+    }
+
     fn snapshot_done(&mut self) -> std::result::Result<(), SyncStoreError> {
         self.conn_mut()
             .execute("DELETE FROM sync_positions WHERE scope=?1", [SNAPSHOT_DUE_SCOPE])

@@ -4,8 +4,11 @@
 //! Which key a row has follows from its id class and its request fields, never from trying keys:
 //! an own id without request fields is the account's, a request row's content is under the key
 //! its sender sealed to the request, a foreign id has the owner envelope or the folder's child
-//! wrap. A row of somebody else's drive has the key its owner sealed for this account ([`member`]).
-//! A key that cannot be read is [`RowKeyError::Unavailable`]; no other key is tried.
+//! wrap. A key that cannot be read is [`RowKeyError::Unavailable`]; no other key is tried.
+//!
+//! A row of somebody else's drive has the key its owner sealed for this account ([`member`]). Only
+//! a caller that opens an item from what others share asks for it ([`Client::shared_material`]): a
+//! row of this account's own drive is never opened that way.
 //!
 //! What is remembered here is what the server sent (sealed keys, never an opened one), for one
 //! account generation: a sign-out or a vault lock drops it.
@@ -36,6 +39,10 @@ use serde_json::Value;
 
 use crate::{Client, ClientError, Session, TransportError};
 
+#[cfg_attr(
+    not(all(feature = "store", feature = "shares", feature = "contacts")),
+    allow(dead_code)
+)]
 mod member;
 
 /// The most parents a search for a shared folder reads.
@@ -53,6 +60,9 @@ const LIST_AGE: Duration = Duration::from_secs(2);
 pub(crate) enum RowKeyError {
     #[error("the key of this item is not available")]
     Unavailable,
+    /// The person who shares the item has another key than the one this device remembers.
+    #[error("the key of the person who shares this item changed")]
+    SenderKeyChanged,
     #[error(transparent)]
     Client(#[from] ClientError),
 }
@@ -75,6 +85,19 @@ pub(crate) fn refused(error: ClientError) -> RowKeyError {
 /// The answer for a folder that has no key of its own, and for a server without shared folders.
 pub(crate) fn not_shared(error: &ClientError) -> bool {
     matches!(error, ClientError::Api(ApiError::Server(server)) if matches!(server.status, 404 | 405))
+}
+
+/// The answer for a folder this account has no access to, or that is not there: above somebody
+/// else's shared folder there is nothing to read.
+#[cfg(feature = "files")]
+pub(crate) fn out_of_reach(error: &ClientError) -> bool {
+    matches!(error, ClientError::Api(ApiError::Server(server)) if matches!(server.status, 403 | 404))
+}
+
+/// Trouble of the server that passes on its own.
+#[cfg(feature = "sync")]
+fn is_busy(error: &ClientError) -> bool {
+    matches!(error, ClientError::Api(ApiError::Server(server)) if matches!(server.status, 408 | 429 | 500..=599))
 }
 
 /// Whether an error met for one row ends the read of all of them: the network or the session is
@@ -164,6 +187,14 @@ pub(crate) enum RowKeyMaterial {
         folder: Option<FolderMaterial>,
     },
     Member(member::MemberMaterial),
+}
+
+impl RowKeyMaterial {
+    /// Whether it opens an item somebody else shares with this account.
+    #[cfg(feature = "downloads")]
+    pub(crate) fn is_shared(&self) -> bool {
+        matches!(self, Self::Member(_))
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -340,6 +371,8 @@ pub(crate) struct RowKeyMemory {
     /// The rows an authoritative answer named; `None` for one under the account key.
     rows: HashMap<String, Option<RowFacts>>,
     material: HashMap<String, RowKeyMaterial>,
+    /// The rows opened from what others share, apart from the account's own.
+    shared: HashMap<String, RowKeyMaterial>,
     requests: HashMap<String, RequestPrivate>,
     requests_read: Option<Instant>,
     folders: FolderMemory,
@@ -354,13 +387,44 @@ struct FolderMemory {
     children: HashMap<String, (Instant, HashMap<String, String>)>,
     /// What others share with this account.
     incoming: Option<Vec<member::IncomingShare>>,
+    /// The senders (email and key) whose key was the one this device remembers.
+    senders: HashSet<(String, String)>,
 }
 
-/// A row to open: its id and its sealed name.
-pub(crate) type SealedName<'a> = (&'a str, &'a str);
-/// The material of the rows of one answer that are not under the account key; `None` for one
-/// whose key is not available.
-pub(crate) type RowMaterials = HashMap<String, Option<RowKeyMaterial>>;
+/// A row to open.
+#[cfg(feature = "sync")]
+pub(crate) struct SealedRow<'a> {
+    pub(crate) id: &'a str,
+    pub(crate) name_encrypted: &'a str,
+    /// The folder it is in, where the answer says so.
+    pub(crate) folder: Option<&'a str>,
+}
+
+/// The folders a busy server gave no key for: they are not asked for again in the same pass. `None`
+/// stands for the rows whose folder is not known.
+#[cfg(feature = "sync")]
+pub(crate) type BusyFolders = HashSet<Option<String>>;
+
+/// The material of the rows of one answer that are not under the account key.
+#[derive(Default)]
+pub(crate) struct RowMaterials {
+    /// `None` for a row whose key is not available.
+    found: HashMap<String, Option<RowKeyMaterial>>,
+    /// The rows of `found` whose key a busy server did not give: it may be there later.
+    later: HashSet<String>,
+}
+
+impl RowMaterials {
+    #[cfg(feature = "sync")]
+    pub(crate) fn is_later(&self, id: &str) -> bool {
+        self.later.contains(id)
+    }
+
+    #[cfg(feature = "sync")]
+    pub(crate) fn any_later(&self) -> bool {
+        !self.later.is_empty()
+    }
+}
 
 /// The name of a row of one answer, by the key the row has.
 pub(crate) fn open_name_with(
@@ -369,7 +433,7 @@ pub(crate) fn open_name_with(
     name_encrypted: &str,
     rows: &RowMaterials,
 ) -> Option<NameMetadata> {
-    match rows.get(id) {
+    match rows.found.get(id) {
         Some(material) => open(session.master_key(), id, name_encrypted, material.as_ref()?)
             .ok()
             .map(|row| row.metadata),
@@ -428,6 +492,7 @@ impl Client {
             if memory.rows.len() >= MAX_ROWS {
                 memory.rows.clear();
                 memory.material.clear();
+                memory.shared.clear();
             }
             if memory.folders.parents.len() >= MAX_ROWS {
                 memory.folders = FolderMemory::default();
@@ -498,10 +563,6 @@ impl Client {
                     read = true;
                     facts = self.read_facts(generation, id).await?;
                 }
-                Err(RowKeyError::Unavailable) => {
-                    let shared = self.member_material(master, generation, id, name_encrypted).await?;
-                    break shared.ok_or(RowKeyError::Unavailable)?;
-                }
                 found => break found?,
             }
         };
@@ -513,12 +574,21 @@ impl Client {
     }
 
     async fn read_facts(&self, generation: u64, id: &str) -> Result<Option<RowFacts>, RowKeyError> {
-        let row = self
-            .execute_for_generation(&files_api::get(id), &(), generation)
-            .await
-            .map_err(refused)?;
-        self.remember_read_row(generation, &row);
+        let row = self.read_file_row(generation, id).await.map_err(refused)?;
         Ok(RowFacts::read(id, row.parent_id.as_deref(), row.is_folder, &row.extra))
+    }
+
+    /// The row `id` as the server has it now. Every read of one row goes through here: an answer
+    /// about another item is refused, so it never decides whose key is used or sealed.
+    pub(crate) async fn read_file_row(&self, generation: u64, id: &str) -> Result<FileEntry, ClientError> {
+        let row: FileEntry = self
+            .execute_for_generation(&files_api::get(id), &(), generation)
+            .await?;
+        if !row.id.eq_ignore_ascii_case(id) {
+            return Err(ClientError::State);
+        }
+        self.remember_read_row(generation, &row);
+        Ok(row)
     }
 
     async fn request_material(&self, generation: u64, request: &RequestFields) -> Result<RowKeyMaterial, RowKeyError> {
@@ -696,23 +766,18 @@ impl Client {
     }
 
     async fn folder_parent(&self, generation: u64, folder_id: &str) -> Result<Option<String>, RowKeyError> {
-        match self.parent_of(generation, folder_id).await {
+        match self.parent_of(generation, folder_id).await.map_err(refused) {
             Err(RowKeyError::Unavailable) => Ok(None),
             read => read,
         }
     }
 
     /// The folder `id` is in, or `None` for one at the top of the drive.
-    pub(crate) async fn parent_of(&self, generation: u64, folder_id: &str) -> Result<Option<String>, RowKeyError> {
+    pub(crate) async fn parent_of(&self, generation: u64, folder_id: &str) -> Result<Option<String>, ClientError> {
         if let Some(held) = self.folder_memory(generation, |folders| folders.parents.get(folder_id).cloned())? {
             return Ok(held);
         }
-        let row = self
-            .execute_for_generation(&files_api::get(folder_id), &(), generation)
-            .await
-            .map_err(refused)?;
-        self.remember_read_row(generation, &row);
-        Ok(row.parent_id)
+        Ok(self.read_file_row(generation, folder_id).await?.parent_id)
     }
 
     /// A row that is not under the account key, opened, or `None` for one that is.
@@ -743,38 +808,37 @@ impl Client {
         open(session.master_key(), id, name_encrypted, &material).map(|row| Some(row.metadata))
     }
 
-    /// The name of a row in a folder that somebody shares with this account, or `None` for one
-    /// that no share covers.
-    #[cfg(feature = "files")]
-    pub(crate) async fn open_shared_name(
-        &self,
-        session: &Session,
-        id: &str,
-        name_encrypted: &str,
-    ) -> Result<Option<NameMetadata>, RowKeyError> {
-        let master = session.master_key();
-        let Some(material) = self.shared_material(master, id, name_encrypted).await? else {
-            return Ok(None);
-        };
-        open(master, id, name_encrypted, &material).map(|row| Some(row.metadata))
+    pub(crate) fn held_shared_material(&self, id: &str) -> Option<RowKeyMaterial> {
+        self.row_memory(self.generation(), |memory| memory.shared.get(id).cloned())
+            .ok()
+            .flatten()
     }
 
-    /// The material of a row the account key does not open, from what others share with this
-    /// account; `None` for one that no share covers.
+    /// The material of a row the person opens from what others share with this account. The key of
+    /// who shares it must be the one this device remembers for that contact (`contacts`).
+    #[cfg(all(feature = "store", feature = "shares", feature = "contacts"))]
     pub(crate) async fn shared_material(
         &self,
         master: &MasterKey,
+        contacts: &std::sync::Mutex<beebeeb_store::Store>,
         id: &str,
         name_encrypted: &str,
-    ) -> Result<Option<RowKeyMaterial>, RowKeyError> {
-        let generation = self.generation();
-        let found = self.member_material(master, generation, id, name_encrypted).await?;
-        if let Some(material) = &found {
-            self.row_memory(generation, |memory| {
-                memory.material.insert(id.to_owned(), material.clone())
-            })?;
+    ) -> Result<RowKeyMaterial, RowKeyError> {
+        if let Some(held) = self.held_shared_material(id)
+            && open(master, id, name_encrypted, &held).is_ok()
+        {
+            return Ok(held);
         }
-        Ok(found)
+        let generation = self.generation();
+        let material = self
+            .member_material(master, generation, id, name_encrypted)
+            .await?
+            .ok_or(RowKeyError::Unavailable)?;
+        self.check_sender(generation, contacts, &material).await?;
+        self.row_memory(generation, |memory| {
+            memory.shared.insert(id.to_owned(), material.clone());
+        })?;
+        Ok(material)
     }
 
     /// A new name for a row that is not under the account key, or `None` for one that is.
@@ -795,37 +859,60 @@ impl Client {
     }
 
     /// The material of those rows of one answer that are not under the account key. Rows whose
-    /// key is not available are in it as such; only a lost network or session ends the read.
+    /// key is not available are in it as such; only a lost network or session ends the read. A
+    /// folder a busy server gave no key for goes to `busy` and is not asked for again.
     #[cfg(feature = "sync")]
     pub(crate) async fn row_materials(
         &self,
         session: &Session,
-        rows: &[SealedName<'_>],
+        rows: &[SealedRow<'_>],
+        busy: &mut BusyFolders,
     ) -> Result<RowMaterials, ClientError> {
-        let mut found = RowMaterials::new();
-        for (id, name_encrypted) in rows {
-            let read = matches!(found.get(*id), Some(Some(_)));
+        let master = session.master_key();
+        let mut materials = RowMaterials::default();
+        for row in rows {
+            let (id, name_encrypted) = (row.id, row.name_encrypted);
+            let read = matches!(materials.found.get(id), Some(Some(_)));
             if read || !self.row_is_special(id) || named_by_owner(session, id, name_encrypted) {
                 continue;
             }
-            let material = match self.row_material(session.master_key(), id, name_encrypted).await {
-                Ok(material) => Some(material),
-                Err(RowKeyError::Client(error)) if ends_every_read(&error) => return Err(error),
-                Err(_) => None,
+            let folder = row.folder.map(str::to_owned);
+            let held = self
+                .held_row_material(id)
+                .filter(|held| open(master, id, name_encrypted, held).is_ok());
+            let mut later = held.is_none() && busy.contains(&folder);
+            let material = if held.is_some() || later {
+                held
+            } else {
+                match self.row_material(master, id, name_encrypted).await {
+                    Ok(material) => Some(material),
+                    Err(RowKeyError::Client(error)) if ends_every_read(&error) => return Err(error),
+                    Err(RowKeyError::Client(error)) if is_busy(&error) => {
+                        busy.insert(folder);
+                        later = true;
+                        None
+                    }
+                    Err(_) => None,
+                }
             };
-            found.insert((*id).to_owned(), material);
+            if later {
+                materials.later.insert(id.to_owned());
+            } else {
+                materials.later.remove(id);
+            }
+            materials.found.insert(id.to_owned(), material);
         }
-        Ok(found)
+        Ok(materials)
     }
 
     /// The name of a row with what is remembered, without a request.
     #[cfg(feature = "sync")]
     pub(crate) fn open_held_name(&self, session: &Session, id: &str, name_encrypted: &str) -> Option<NameMetadata> {
-        let mut rows = RowMaterials::new();
+        let mut rows = RowMaterials::default();
         if let Some(material) = self.held_row_material(id)
             && !named_by_owner(session, id, name_encrypted)
         {
-            rows.insert(id.to_owned(), Some(material));
+            rows.found.insert(id.to_owned(), Some(material));
         }
         open_name_with(session, id, name_encrypted, &rows)
     }

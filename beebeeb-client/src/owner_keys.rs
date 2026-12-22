@@ -20,12 +20,14 @@ use serde_json::Value;
 use crate::{
     Client,
     files::FILE_LIST_PAGE_CAP,
-    row_keys::{RowKeyError, folder_item_key, is_folder_item_key, is_foreign, refused},
+    row_keys::{RowKeyError, folder_item_key, is_folder_item_key, is_foreign, out_of_reach, refused},
 };
 
 /// The most items of others one folder takes along, and the most items looked through for them.
 const MAX_KEPT: usize = 10_000;
 const MAX_WALKED: usize = 50_000;
+/// The most pages of the Trash looked through for them.
+const MAX_TRASH_PAGES: usize = 1_000;
 const MAX_ANCESTORS: usize = 64;
 
 /// How an item leaves the folder it is in.
@@ -63,7 +65,7 @@ impl Client {
         };
         let parent = match row.as_ref().unwrap_or(entry).parent_id.clone() {
             Some(parent) => Some(parent),
-            None => self.parent_of(generation, &entry.id).await?,
+            None => self.parent_of(generation, &entry.id).await.map_err(refused)?,
         };
         let Some(parent) = parent else {
             return Ok(());
@@ -86,21 +88,48 @@ impl Client {
         Ok(())
     }
 
-    /// Before `entry` comes back from the Trash: the server puts it at the top of the drive when
-    /// the folder it was in is in the Trash too, and there only the owner's copy opens it.
-    pub(crate) async fn keep_key_before_restore(&self, entry: &FileEntry) -> Result<(), RowKeyError> {
-        if !is_foreign(&entry.id) {
+    /// Before `entry`, or a folder with what is in it, comes back from the Trash: the server puts
+    /// it at the top of the drive when the folder it was in is in the Trash too. Where no shared
+    /// folder is above it, only the owner's copy opens what somebody else added.
+    pub(crate) async fn keep_keys_before_restore(&self, entry: &FileEntry) -> Result<(), RowKeyError> {
+        let foreign = is_foreign(&entry.id);
+        if !foreign && !entry.is_folder {
             return Ok(());
         }
-        let row = self.get_file_inner(&entry.id).await.map_err(refused)?;
-        let Some(parent) = &row.parent_id else {
+        let generation = self.generation();
+        let row = self.read_file_row(generation, &entry.id).await.map_err(refused)?;
+        // It was at the top already, and comes back as it was.
+        let Some(parent_id) = row.parent_id.clone() else {
             return Ok(());
         };
-        match self.get_file_inner(parent).await.map_err(refused) {
-            Ok(parent) if parent.is_trashed => self.keep_key(&row, Leaving::Move(None)).await,
-            // A folder that is gone does not come back, whatever is done here.
-            Ok(_) | Err(RowKeyError::Unavailable) => Ok(()),
-            Err(error) => Err(error),
+        let landing = match self.read_file_row(generation, &parent_id).await {
+            Ok(parent) => Some(parent_id).filter(|_| !parent.is_trashed),
+            Err(error) if out_of_reach(&error) => None,
+            Err(error) => return Err(refused(error)),
+        };
+        if let Some(landing) = landing
+            && self.nearest_shared_folder(generation, &landing).await?.is_some()
+        {
+            return Ok(());
+        }
+        let mut rows = Vec::new();
+        if entry.is_folder {
+            rows = self.foreign_rows_trashed_in(generation, &entry.id).await?;
+        }
+        if foreign {
+            rows.push(row);
+        }
+        for row in &rows {
+            self.keep_key(row, Leaving::Move(None)).await?;
+        }
+        Ok(())
+    }
+
+    /// The folder above `folder_id`; `None` as well where this account has no access any more.
+    async fn folder_above(&self, generation: u64, folder_id: &str) -> Result<Option<String>, RowKeyError> {
+        match self.parent_of(generation, folder_id).await {
+            Err(error) if out_of_reach(&error) => Ok(None),
+            read => read.map_err(refused),
         }
     }
 
@@ -111,10 +140,58 @@ impl Client {
             let Some(folder_id) = at else {
                 return Ok(None);
             };
-            if self.custody_now(generation, &folder_id).await?.is_some() {
+            let custody = match self.custody_now(generation, &folder_id).await {
+                Err(error) if out_of_reach(&error) => None,
+                read => read?,
+            };
+            if custody.is_some() {
                 return Ok(Some(folder_id));
             }
-            at = self.parent_of(generation, &folder_id).await?;
+            at = self.folder_above(generation, &folder_id).await?;
+        }
+        Err(RowKeyError::Unavailable)
+    }
+
+    /// Every item in the Trash that somebody else added below `folder_id` and that the owner has no
+    /// copy of the key of. The Trash is one list that does not say where its rows were.
+    async fn foreign_rows_trashed_in(&self, generation: u64, folder_id: &str) -> Result<Vec<FileEntry>, RowKeyError> {
+        let session_key = self.held_key()?;
+        let mut found = Vec::new();
+        let mut cursor: Option<String> = None;
+        for _ in 0..MAX_TRASH_PAGES {
+            let endpoint = api::list_page(None, true, cursor.as_deref(), Some(FILE_LIST_PAGE_CAP));
+            let page: ListResponse = self
+                .execute_for_generation(&endpoint, &(), generation)
+                .await
+                .map_err(refused)?;
+            let more = !page.files.is_empty();
+            for row in page.files {
+                if is_foreign(&row.id)
+                    && owner_copy(session_key.master_key(), &row).is_none()
+                    && self.is_below(generation, &row.id, folder_id).await?
+                {
+                    found.push(row);
+                }
+            }
+            if found.len() > MAX_KEPT {
+                return Err(RowKeyError::Unavailable);
+            }
+            match page.next_cursor {
+                Some(next) if more && cursor.as_ref() != Some(&next) => cursor = Some(next),
+                _ => return Ok(found),
+            }
+        }
+        Err(RowKeyError::Unavailable)
+    }
+
+    async fn is_below(&self, generation: u64, id: &str, folder_id: &str) -> Result<bool, RowKeyError> {
+        let mut at = self.folder_above(generation, id).await?;
+        for _ in 0..MAX_ANCESTORS {
+            match at {
+                Some(above) if above == folder_id => return Ok(true),
+                Some(above) => at = self.folder_above(generation, &above).await?,
+                None => return Ok(false),
+            }
         }
         Err(RowKeyError::Unavailable)
     }
@@ -179,11 +256,7 @@ impl Client {
         self.execute_for_generation(&shared_folders::keep_owner_key(&row.id), &request, generation)
             .await
             .map_err(refused)?;
-        let stored = self
-            .execute_for_generation(&api::get(&row.id), &(), generation)
-            .await
-            .map_err(refused)?;
-        self.remember_read_row(generation, &stored);
+        let stored = self.read_file_row(generation, &row.id).await.map_err(refused)?;
         owner_copy(master, &stored)
             .filter(|stored| is_folder_item_key(master, &row.id, &material, stored))
             .map(|_| ())

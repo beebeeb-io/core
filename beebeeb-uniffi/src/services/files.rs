@@ -80,6 +80,7 @@ impl FileData {
             chunk_size_bytes: self.chunk_size_bytes?,
             chunk_count: self.chunk_count?,
             object_version_id: self.object_version_id.clone()?,
+            shared_with_me: false,
         })
     }
 }
@@ -537,13 +538,16 @@ impl FileServiceHandle {
     }
 
     /// Queues a copy of the file beside it, under the next free name. `None`:
-    /// the file is too large to copy in this process.
+    /// the file is too large to copy in this process. `shared_folder_id` as for
+    /// `create_folder`: the shared folder the person was shown the file in.
+    #[uniffi::method(default(shared_folder_id = None))]
     pub fn duplicate(
         &self,
         store: Arc<StoreHandle>,
         downloads: Arc<DownloadServiceHandle>,
         uploads: Arc<UploadServiceHandle>,
         id: String,
+        shared_folder_id: Option<String>,
     ) -> Result<Option<DuplicateData>, ServiceError> {
         let file = self.get(id)?;
         let source = file
@@ -564,6 +568,7 @@ impl FileServiceHandle {
             name: keep_both_name(file.name, false, taken),
             mime_type: file.mime_type,
             parent_id: file.parent_id,
+            shared_folder_id,
         })?;
         let file_id = uploads
             .list()?
@@ -666,12 +671,37 @@ impl FileServiceHandle {
         Ok(FileData::from(&record))
     }
 
-    pub fn create_folder(&self, name: String, parent_id: Option<String>) -> Result<FileData, ServiceError> {
+    /// An item the person opens from what others share with this account, itself or in a shared
+    /// folder. `get` never opens one. `store` holds the keys this device remembers of people: when
+    /// the sender has another one, the item is refused with `ShareRefused` `peer_key_changed`.
+    pub fn get_shared(&self, store: Arc<StoreHandle>, id: String) -> Result<FileData, ServiceError> {
         let session = self.root.session()?;
         let record = self
             .root
             .runtime
-            .block_on(self.root.client.create_folder(&session, &name, parent_id))
+            .block_on(self.root.client.shared_file_record(&session, &store.store, &id))
+            .map_err(map_client_error)?;
+        Ok(FileData::from(&record))
+    }
+
+    /// `shared_folder_id` is the shared folder the person was shown: `parent_id` itself or a folder
+    /// above it. The new folder's key goes to its members only when this says so.
+    #[uniffi::method(default(shared_folder_id = None))]
+    pub fn create_folder(
+        &self,
+        name: String,
+        parent_id: Option<String>,
+        shared_folder_id: Option<String>,
+    ) -> Result<FileData, ServiceError> {
+        let session = self.root.session()?;
+        let record = self
+            .root
+            .runtime
+            .block_on(
+                self.root
+                    .client
+                    .create_folder(&session, &name, parent_id, shared_folder_id.as_deref()),
+            )
             .map_err(map_client_error)?;
         Ok(FileData::from(&record))
     }
@@ -693,7 +723,15 @@ impl FileServiceHandle {
         Ok(FileData::from(&record))
     }
 
-    pub fn move_entry(&self, id: String, parent_id: Option<String>) -> Result<FileData, ServiceError> {
+    /// `shared_folder_id` is the shared folder the person was shown as the destination: `parent_id`
+    /// itself or a folder above it. The keys of what moved go to its members only when this says so.
+    #[uniffi::method(default(shared_folder_id = None))]
+    pub fn move_entry(
+        &self,
+        id: String,
+        parent_id: Option<String>,
+        shared_folder_id: Option<String>,
+    ) -> Result<FileData, ServiceError> {
         let session = self.root.session()?;
         let entry = self
             .root
@@ -703,7 +741,11 @@ impl FileServiceHandle {
         let record = self
             .root
             .runtime
-            .block_on(self.root.client.move_entry(&session, &entry, parent_id))
+            .block_on(
+                self.root
+                    .client
+                    .move_entry(&session, &entry, parent_id, shared_folder_id.as_deref()),
+            )
             .map_err(map_client_error)?;
         Ok(FileData::from(&record))
     }

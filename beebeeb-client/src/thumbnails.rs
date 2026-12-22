@@ -458,7 +458,9 @@ impl ThumbnailService {
                 derive_file_key(master, file_id.as_bytes()),
             ),
             Err(RowKeyError::Client(error)) => return Err(error.into()),
-            Err(RowKeyError::Unavailable) => return Err(ThumbnailServiceError::Authentication),
+            Err(RowKeyError::Unavailable | RowKeyError::SenderKeyChanged) => {
+                return Err(ThumbnailServiceError::Authentication);
+            }
         };
         let sealed = self
             .client

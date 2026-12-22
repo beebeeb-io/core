@@ -614,6 +614,7 @@ async fn download_uploaded_file(account: &LiveAccount, root: &tempfile::TempDir,
         chunk_size_bytes: plan.chunk_size_bytes,
         chunk_count: version.chunk_count,
         object_version_id: version.id.clone(),
+        shared_with_me: false,
     };
     let downloads = DownloadService::new(
         account.client.clone(),
@@ -1015,11 +1016,11 @@ async fn rename_move_trash_and_restore() -> TestResult {
     let account = provision_account().await?;
     let parent = account
         .client
-        .create_folder(&account.session, "live parent", None)
+        .create_folder(&account.session, "live parent", None, None)
         .await?;
     let child = account
         .client
-        .create_folder(&account.session, "live child", Some(parent.id.clone()))
+        .create_folder(&account.session, "live child", Some(parent.id.clone()), None)
         .await?;
     let renamed = account
         .client
@@ -1027,7 +1028,7 @@ async fn rename_move_trash_and_restore() -> TestResult {
         .await?;
     let moved = account
         .client
-        .move_entry(&account.session, renamed.wire(), None)
+        .move_entry(&account.session, renamed.wire(), None, None)
         .await?;
     account.client.trash_entry(moved.wire()).await?;
     account.client.restore_entry(moved.wire()).await?;
@@ -1146,7 +1147,7 @@ async fn complete_snapshot_then_sse_event_and_catch_up() -> TestResult {
         sleep(Duration::from_millis(500)).await;
         account
             .client
-            .create_folder(&account.session, "live SSE folder", None)
+            .create_folder(&account.session, "live SSE folder", None, None)
             .await
     };
     let (stream_result, mutation_result) = tokio::join!(stream, mutation);
