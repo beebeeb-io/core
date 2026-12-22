@@ -93,8 +93,10 @@ pub struct UploadData {
     pub attempts: u32,
     /// Why the upload failed, or what put it off last. "stale_base_version": a newer version of the
     /// file was saved than the one this replaces. "quota_exceeded", or a text that ends in it: the
-    /// storage is full. Others name what failed and end in the server's code or "http_" and the
-    /// status ("upload initialization failed: billing_read_only"), or in "no_answer".
+    /// storage is full. "ended_elsewhere": the file was deleted, or its upload ended, somewhere else
+    /// while it was sent; only `retry` starts it over. Others name what failed and end in the
+    /// server's code or "http_" and the status ("upload initialization failed: billing_read_only"),
+    /// or in "no_answer".
     pub last_error: Option<String>,
     /// 0 to 1: the share of its chunks the server has.
     pub progress: f64,
@@ -285,8 +287,9 @@ impl UploadServiceHandle {
     /// Sends up to `limit` chunks of the oldest upload whose turn it is, and says how many the
     /// server took. One run at a time: a second call while one goes on answers 0. An upload that
     /// met no network or a busy server waits a while by itself, without a counted try. One whose
-    /// session the server lost or refuses to finish, or that gets nowhere for some twenty waits,
-    /// starts over from its source as one counted try.
+    /// session ran out at the server, or that gets nowhere for some twenty waits, starts over from
+    /// its source as one counted try; one the server refuses starts over once. The entry's
+    /// `file_id` may change then, for a file added to someone else's folder.
     pub fn run_next(
         &self,
         limit: u32,

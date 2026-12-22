@@ -23,9 +23,11 @@ pub(super) const WAITS_BEFORE_ASKING: u32 = 3;
 /// So many waits that say something about the upload, and it starts over.
 pub(super) const MOST_STUCK: u32 = 20;
 /// A chunk cut off after this long may have sent all of its bytes for nothing, and weighs as
-/// many waits.
+/// many waits when a fresh session can make it smaller.
 pub(super) const SLOW_CHUNK_MS: i64 = 60_000;
 pub(super) const SLOW_CHUNK_WAITS: u32 = 5;
+/// So many sessions the server refused, and the upload fails.
+pub(super) const MOST_REFUSALS: u32 = 2;
 
 /// The one run of an upload service. Ends when dropped.
 pub struct UploadRun<'a> {

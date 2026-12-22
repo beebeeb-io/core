@@ -42,6 +42,11 @@ pub const STALE_BASE_VERSION: &str = "stale_base_version";
 /// `last_error` of an upload that does not fit in the account's storage; it ends the text when the
 /// refusal came at the completion.
 pub const QUOTA_EXCEEDED: &str = "quota_exceeded";
+/// `last_error` of an upload whose file was deleted, or whose session was ended, somewhere else
+/// while it was sent. Only a person's retry starts it over.
+pub const ENDED_ELSEWHERE: &str = "ended_elsewhere";
+/// So long the server keeps a session after it last heard of it.
+const SERVER_LEASE_MS: i64 = 60 * 60 * 1000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NetworkKind {
@@ -291,6 +296,24 @@ struct UploadRecord {
     /// A chunk was cut off after a long time: the next session asks for the smallest chunks.
     #[serde(default)]
     small_chunks: bool,
+    /// The furthest point, in bytes, at which the upload got its tries back: a restart goes back
+    /// to 0, this does not.
+    #[serde(default)]
+    furthest: u64,
+    /// How many of its sessions the server refused.
+    #[serde(default)]
+    refusals: u32,
+    /// When the server surely still held the session: never later than it was.
+    #[serde(default)]
+    alive_ms: Option<i64>,
+}
+
+impl UploadRecord {
+    /// Whether a session that is gone now cannot have run out by itself.
+    fn within_lease(&self, now_ms: i64) -> bool {
+        self.alive_ms
+            .is_some_and(|alive| (0..SERVER_LEASE_MS).contains(&now_ms.saturating_sub(alive)))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

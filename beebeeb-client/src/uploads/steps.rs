@@ -1,15 +1,29 @@
 use super::*;
 
 /// The smallest chunk of any plan: what a line that cannot carry a larger one in time gets.
-const SMALL_CHUNK_BYTES: u64 = 4 * 1024 * 1024;
+pub(super) const SMALL_CHUNK_BYTES: u64 = 4 * 1024 * 1024;
+const SESSION_GONE: &str = "upload session is gone";
 
-/// Whether the server's answer to `complete` means that this session can never be finished: it is
-/// gone, lacks a chunk, or the file changed under it. Not when it was finished a moment ago.
+/// Whether the server refuses to start because the file is in the trash, or a file that gets a new
+/// version is no longer there.
+pub(super) fn file_is_gone(error: &ClientError, record: &UploadRecord) -> bool {
+    matches!(
+        error,
+        ClientError::Api(beebeeb_api::ApiError::Server(server))
+            if (server.status == 409 && server.message.contains("file is in trash"))
+                || (server.status == 404 && record.replacement.is_some())
+    )
+}
+
+/// Whether the server's answer to `complete` means that this session can never be finished: it
+/// lacks a chunk, or the file changed under it. Not when it was finished a moment ago, and not for
+/// another conflict: an account that may not upload now can finish it once it may again.
 fn refuses_to_finish(error: &beebeeb_api::ApiError) -> bool {
     matches!(
         error,
         beebeeb_api::ApiError::Server(server)
-            if matches!(server.status, 404 | 409 | 413)
+            if server.status == 413
+                || server.is_code("file_changed_during_upload")
                 || (server.status == 400 && !server.message.contains("from status: completed"))
     )
 }
@@ -161,6 +175,7 @@ impl UploadService {
         record.session_id = Some(response.upload_session_id);
         record.chunk_size = Some(response.chunk_size_bytes);
         record.chunk_count = Some(chunk_count);
+        record.alive_ms = Some(now_ms);
         self.persist(id, record, now_ms)?;
         Ok(planner)
     }
@@ -366,7 +381,8 @@ impl UploadService {
 
     /// Record a failed completion: an upgrade stops the upload for good, a
     /// restart for a changed source is no failure, a session the server lost
-    /// or refuses to finish starts over, anything else is one attempt.
+    /// or refuses to finish starts over, anything else is one attempt that
+    /// keeps the finished upload.
     pub(super) async fn completion_failed(
         &self,
         id: i64,
@@ -387,12 +403,21 @@ impl UploadService {
                         self.emit(UploadEvent::QuotaFull { id });
                         return self.fail(id, &format!("{WHAT}: {QUOTA_EXCEEDED}"), now_ms);
                     }
+                    if let beebeeb_api::ApiError::Server(server) = refusal {
+                        if server.status == 404 {
+                            return self.session_gone(id, record, now_ms).map(|_| ());
+                        }
+                        // It was there a moment ago: the file was deleted.
+                        if server.status == 409 && server.message.contains("abandoned") {
+                            return self.session_ended_elsewhere(id, record, now_ms);
+                        }
+                    }
                     if refuses_to_finish(refusal) {
                         if matches!(refusal, beebeeb_api::ApiError::Server(server) if server.is_code("file_changed_during_upload"))
                         {
                             self.take_current_name(record).await;
                         }
-                        return self.restart_later(id, record, &run::refusal_reason(WHAT, error), now_ms);
+                        return self.session_refused(id, record, &run::refusal_reason(WHAT, error), now_ms);
                     }
                 }
                 self.attempt_failed(id, WHAT, error, now_ms)
@@ -417,8 +442,53 @@ impl UploadService {
         }
     }
 
-    /// The server lost the upload's session, refuses to finish it, or takes no chunk of it: the
-    /// next run ends that session and starts a fresh one from chunk 0. One try, counted here.
+    /// The server no longer holds the upload's session. One that rested past its lease starts over;
+    /// one that cannot have run out was ended somewhere else. Whether it starts over.
+    pub(super) fn session_gone(
+        &self,
+        id: i64,
+        record: &mut UploadRecord,
+        now_ms: i64,
+    ) -> Result<bool, UploadServiceError> {
+        if record.within_lease(now_ms) {
+            self.session_ended_elsewhere(id, record, now_ms)?;
+            return Ok(false);
+        }
+        self.restart_later(id, record, SESSION_GONE, now_ms)?;
+        Ok(true)
+    }
+
+    /// Fails the upload, so a file deleted meanwhile does not come back by itself; a person's
+    /// retry starts it over.
+    fn session_ended_elsewhere(
+        &self,
+        id: i64,
+        record: &mut UploadRecord,
+        now_ms: i64,
+    ) -> Result<(), UploadServiceError> {
+        self.plan_restart(id, record, now_ms)?;
+        self.fail(id, ENDED_ELSEWHERE, now_ms)
+    }
+
+    /// The server holds the session and refuses it: the next run starts a fresh one, without a
+    /// counted try, and a later refusal fails the upload.
+    pub(super) fn session_refused(
+        &self,
+        id: i64,
+        record: &mut UploadRecord,
+        reason: &str,
+        now_ms: i64,
+    ) -> Result<(), UploadServiceError> {
+        record.refusals = record.refusals.saturating_add(1);
+        self.plan_restart(id, record, now_ms)?;
+        if record.refusals >= run::MOST_REFUSALS {
+            return self.fail(id, reason, now_ms);
+        }
+        self.wait_to_retry(id, reason, None, 0, now_ms).map(|_| ())
+    }
+
+    /// The server lost the upload's session, or takes no chunk of it: the next run ends that
+    /// session and starts a fresh one from chunk 0. One try, counted here.
     pub(super) fn restart_later(
         &self,
         id: i64,
@@ -426,6 +496,15 @@ impl UploadService {
         reason: &str,
         now_ms: i64,
     ) -> Result<(), UploadServiceError> {
+        self.plan_restart(id, record, now_ms)?;
+        if self.transfer(id)?.state == TransferState::Running {
+            self.record_attempt_failure(id, reason, now_ms)?;
+        }
+        Ok(())
+    }
+
+    /// Stores that the next run ends the old session and starts a fresh one.
+    fn plan_restart(&self, id: i64, record: &mut UploadRecord, now_ms: i64) -> Result<(), UploadServiceError> {
         record.restart_intent = Some(RestartIntent {
             source_identity: source_identity(&record.source_path).unwrap_or_else(|_| record.source_identity.clone()),
             file_id: record.file_id.clone(),
@@ -435,11 +514,7 @@ impl UploadService {
         });
         record.waits = 0;
         record.stuck = 0;
-        self.persist(id, record, now_ms)?;
-        if self.transfer(id)?.state == TransferState::Running {
-            self.record_attempt_failure(id, reason, now_ms)?;
-        }
-        Ok(())
+        self.persist(id, record, now_ms)
     }
 
     /// Whether the server still holds the upload session (and keeps it a while longer).
@@ -555,6 +630,7 @@ impl UploadService {
                 return Err(error.into());
             }
         };
+        let abandoned_nothing = abandoned.is_none();
         for path in intent
             .delete_files
             .iter()
@@ -571,6 +647,19 @@ impl UploadService {
             record.remote_completed = true;
             record.restart_intent = None;
             return self.persist(id, record, now_ms);
+        }
+        // Only the owner of a folder may end an upload in it: while the old session of a file
+        // added to someone else's folder lasts, the file goes under a new id.
+        if abandoned_nothing
+            && record.replacement.is_none()
+            && record.backup_local_identifier.is_none()
+            && record.parent_id.is_some()
+            && matches!(self.session_lives(&intent.upload_session_id).await, Ok(true))
+        {
+            let session_key = self.client.held_key()?;
+            let item = NewItemId::owner(session_key.master_key()).map_err(|_| UploadServiceError::Encryption)?;
+            record.file_id = item.as_str().to_owned();
+            record.item_tag = item.tag().to_vec();
         }
         record.complete_name_encrypted = None;
         record.session_token = false;

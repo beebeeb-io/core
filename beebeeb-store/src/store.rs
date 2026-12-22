@@ -716,6 +716,14 @@ impl Store {
         )? != 0)
     }
 
+    /// Gives an unfinished transfer all its tries back.
+    pub fn reset_transfer_attempts(&mut self, id: i64) -> Result<bool> {
+        Ok(self.conn_mut().execute(
+            "UPDATE transfers SET attempts=0 WHERE id=?1 AND state IN ('queued','running','paused')",
+            params![id],
+        )? != 0)
+    }
+
     pub fn mark_transfer_failed(&mut self, id: i64, message: &str, now: i64) -> Result<bool> {
         Ok(self.conn_mut().execute(
             "UPDATE transfers SET state='failed',lease_until=NULL,last_error=?1,updated_at=?2 WHERE id=?3 AND state IN ('queued','running','paused')",

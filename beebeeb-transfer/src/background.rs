@@ -686,6 +686,12 @@ impl BackgroundUploadPlanner {
         self.state.chunks.len()
     }
 
+    /// How many chunks the server has.
+    pub fn committed_chunks(&self) -> u32 {
+        let waiting = u32::try_from(self.state.chunks.len()).unwrap_or(u32::MAX);
+        self.state.next_encrypt_index.saturating_sub(waiting)
+    }
+
     /// Dequeue ready work. The token is deliberately absent from serialized
     /// state and is copied only into API-route requests that ask for it.
     /// Frames staged after the last [`Self::to_bytes`] are held back until the

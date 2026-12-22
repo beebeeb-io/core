@@ -1,7 +1,6 @@
 use super::*;
 
 const SOURCE_UNAVAILABLE: &str = "upload source is unavailable";
-const SESSION_GONE: &str = "upload session is gone";
 
 impl UploadService {
     pub fn new(
@@ -169,6 +168,9 @@ impl UploadService {
             stuck: 0,
             session_token: false,
             small_chunks: false,
+            furthest: 0,
+            refusals: 0,
+            alive_ms: None,
         };
         let payload = encode_record(&record)?;
         let id = self
@@ -298,12 +300,13 @@ impl UploadService {
                     return Err(error.into());
                 }
             };
-            if !lives || record.stuck >= run::MOST_STUCK {
-                let reason = if lives {
-                    transfer.last_error.as_deref().unwrap_or("upload failed")
-                } else {
-                    SESSION_GONE
-                };
+            if !lives {
+                self.session_gone(transfer.id, &mut record, now_ms)?;
+                return Ok(Vec::new());
+            }
+            record.alive_ms = Some(now_ms);
+            if record.stuck >= run::MOST_STUCK {
+                let reason = transfer.last_error.as_deref().unwrap_or("upload failed");
                 self.restart_later(transfer.id, &mut record, reason, now_ms)?;
                 return Ok(Vec::new());
             }
@@ -363,6 +366,9 @@ impl UploadService {
                         UploadServiceError::QuotaFull => self.fail(transfer.id, QUOTA_EXCEEDED, now_ms)?,
                         UploadServiceError::HostileChunkPlan | UploadServiceError::Protected(_) => {
                             self.fail(transfer.id, "upload cannot be started", now_ms)?;
+                        }
+                        UploadServiceError::Client(error) if steps::file_is_gone(error, &record) => {
+                            self.fail(transfer.id, ENDED_ELSEWHERE, now_ms)?;
                         }
                         UploadServiceError::Client(error) => {
                             self.attempt_failed(transfer.id, "upload initialization failed", error, now_ms)?;
@@ -489,11 +495,31 @@ impl UploadService {
                 return Err(UploadServiceError::SourceChangedRestarted);
             }
         };
-        // The server no longer knows the session (it rested past its lease): the upload starts over.
+        // The server no longer knows the session.
         if status == 404
             && let Some(index) = planner.take_back(ticket)
         {
-            self.restart_later(id, &mut record, SESSION_GONE, now_ms)?;
+            return Ok(if self.session_gone(id, &mut record, now_ms)? {
+                TransferFinished::RetryScheduled { index, after_ms: 0 }
+            } else {
+                TransferFinished::Failed {
+                    index,
+                    reason: BackgroundFailure::SessionExpired,
+                }
+            });
+        }
+        // A run knows no more of a refusal than its status. When the account may no longer upload,
+        // the server says why at the next start.
+        if self.in_run()
+            && status == 409
+            && let Some(index) = planner.take_back(ticket)
+        {
+            self.session_refused(
+                id,
+                &mut record,
+                &run::status_reason("chunk upload failed", status),
+                now_ms,
+            )?;
             return Ok(TransferFinished::RetryScheduled { index, after_ms: 0 });
         }
         // In a run, a chunk that met no network, a busy server or a spent token is sent again
@@ -516,7 +542,9 @@ impl UploadService {
             }
             let seconds = retry_after.and_then(beebeeb_core::retry::parse_retry_after);
             let reason = run::status_reason("chunk upload failed", status);
-            let stuck = if slow { run::SLOW_CHUNK_WAITS } else { 1 };
+            // The smallest chunks get no smaller by starting over.
+            let shrinks = record.chunk_size.is_some_and(|size| size > steps::SMALL_CHUNK_BYTES);
+            let stuck = if slow && shrinks { run::SLOW_CHUNK_WAITS } else { 1 };
             let after_ms = self.wait_to_retry(id, &reason, seconds, stuck, now_ms)?;
             return Ok(TransferFinished::RetryScheduled { index, after_ms });
         }
@@ -534,6 +562,23 @@ impl UploadService {
         if matches!(result, TransferFinished::Committed { .. }) {
             record.waits = 0;
             record.stuck = 0;
+            // The entry was last written before this chunk went out; its answer may have waited
+            // for the app to wake up.
+            record.alive_ms = Some(transfer.updated_at);
+            // New ground gives the tries back, at most once per tenth of the file: an upload that
+            // comes no further than before runs out of them.
+            let size = record.source_identity.size_bytes;
+            let sent = u64::from(planner.committed_chunks())
+                .saturating_mul(record.chunk_size.unwrap_or(0))
+                .min(size);
+            if sent >= record.furthest.saturating_add((size / 10).max(1)) {
+                record.furthest = sent;
+                self.store
+                    .lock()
+                    .map_err(|_| UploadServiceError::State)?
+                    .reset_transfer_attempts(id)
+                    .map_err(|_| UploadServiceError::State)?;
+            }
         }
         if matches!(result, TransferFinished::Failed { .. }) {
             if status == 413 {
@@ -659,6 +704,8 @@ impl UploadService {
         record.backup_outcome_applied = false;
         record.waits = 0;
         record.stuck = 0;
+        record.furthest = 0;
+        record.refusals = 0;
         if !record.remote_completed && record.complete_name_encrypted.is_none() && record.restart_intent.is_none() {
             record.planner = None;
             for path in staged_files(&self.upload_directory(id)) {
