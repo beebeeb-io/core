@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 beebeeb-core = { path = "../beebeeb-core", default-features = false }
+beebeeb-records = { path = "../beebeeb-records" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
