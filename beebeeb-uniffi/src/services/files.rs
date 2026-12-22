@@ -1,4 +1,11 @@
+use beebeeb_client::files::{FILE_LIST_PAGE_CAP, delete_forever_confirmed, empty_trash, local_file_page, timestamp_ms};
+use beebeeb_client::sync::conflict_state;
+use beebeeb_core::sync::conflict::{AuthenticatedVersionId, VersionInfo};
+use beebeeb_store::{Node, NodeScope, NodeSort};
+use serde_json::Value;
+
 use super::*;
+use crate::drive_rules::{PreviewKind, keep_both_name, kind_of};
 
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FileData {
@@ -11,11 +18,57 @@ pub struct FileData {
     pub size_bytes: u64,
     pub managed_by: Option<String>,
     pub storage_country: Option<String>,
+    pub system_role: Option<String>,
+    pub name_encrypted: String,
+    pub created_at_ms: Option<i64>,
+    pub modified_at_ms: Option<i64>,
+    pub version_number: Option<i32>,
+    /// The chunk facts and `object_version_id` a download needs. A page of the
+    /// local store has none: `get` the file first.
+    pub object_version_id: Option<String>,
+    pub chunk_size_bytes: Option<u64>,
+    pub chunk_count: Option<u32>,
+    pub share_count: u64,
+    pub is_starred: bool,
+    pub has_thumbnail: bool,
+}
+
+impl FileData {
+    pub(crate) fn download_data(&self) -> Option<DownloadData> {
+        Some(DownloadData {
+            file_id: self.id.clone(),
+            name_encrypted: self.name_encrypted.clone(),
+            size_bytes: self.size_bytes,
+            chunk_size_bytes: self.chunk_size_bytes?,
+            chunk_count: self.chunk_count?,
+            object_version_id: self.object_version_id.clone()?,
+        })
+    }
 }
 
 impl From<&FileRecord> for FileData {
     fn from(value: &FileRecord) -> Self {
+        let extra = &value.wire().extra;
+        let version = extra.get("download_version");
+        let fact = |key: &str| version.and_then(|version| version.get(key)).or_else(|| extra.get(key));
+        let text = |key: &str| extra.get(key).and_then(Value::as_str);
+        let flag = |key: &str| extra.get(key).and_then(Value::as_bool).unwrap_or(false);
         Self {
+            system_role: text("system_role").map(str::to_owned),
+            name_encrypted: value.wire().name_encrypted.clone().unwrap_or_default(),
+            created_at_ms: text("created_at").and_then(timestamp_ms),
+            modified_at_ms: text("updated_at").and_then(timestamp_ms),
+            version_number: fact("version_number")
+                .and_then(Value::as_i64)
+                .and_then(|number| i32::try_from(number).ok()),
+            object_version_id: fact("object_version_id").and_then(Value::as_str).map(str::to_owned),
+            chunk_size_bytes: fact("chunk_size_bytes").and_then(Value::as_u64),
+            chunk_count: fact("chunk_count")
+                .and_then(Value::as_u64)
+                .and_then(|count| u32::try_from(count).ok()),
+            share_count: extra.get("share_count").and_then(Value::as_u64).unwrap_or(0),
+            is_starred: flag("is_starred"),
+            has_thumbnail: flag("has_thumbnail"),
             id: value.id.clone(),
             parent_id: value.parent_id.clone(),
             name: value.name.clone(),
@@ -27,6 +80,109 @@ impl From<&FileRecord> for FileData {
             storage_country: value.storage_country.clone(),
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, uniffi::Enum)]
+pub enum FileSortKind {
+    Name,
+    Modified,
+    Size,
+    Kind,
+}
+
+impl From<FileSortKind> for NodeSort {
+    fn from(value: FileSortKind) -> Self {
+        match value {
+            FileSortKind::Name => Self::Name,
+            FileSortKind::Modified => Self::Modified,
+            FileSortKind::Size => Self::Size,
+            FileSortKind::Kind => Self::Kind,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, uniffi::Enum)]
+pub enum SearchFilterKind {
+    All,
+    Folders,
+    Photos,
+    Videos,
+    Documents,
+}
+
+impl SearchFilterKind {
+    fn matches(self, node: &Node, name: &str) -> bool {
+        if node.is_folder {
+            return matches!(self, Self::All | Self::Folders);
+        }
+        let kind = kind_of(name, node.mime_type.as_deref());
+        let photo = matches!(kind, PreviewKind::Image | PreviewKind::Raw | PreviewKind::Svg);
+        match self {
+            Self::All => true,
+            Self::Folders => false,
+            Self::Photos => photo,
+            Self::Videos => kind == PreviewKind::Video,
+            Self::Documents => !photo && kind != PreviewKind::Video,
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct BulkFileData {
+    pub completed: Vec<String>,
+    pub already_done: Vec<String>,
+    pub missing: Vec<String>,
+    pub refused: Vec<String>,
+    /// Trash is left: get a new token and empty it again.
+    pub more: bool,
+}
+
+impl BulkFileData {
+    fn new(result: beebeeb_client::files::BulkFileResult, more: bool) -> Self {
+        Self {
+            completed: result.completed,
+            already_done: result.already_done,
+            missing: result.missing,
+            refused: result.refused,
+            more,
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct DuplicateData {
+    pub upload_id: i64,
+    pub file_id: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FileVersionData {
+    pub id: String,
+    pub number: i32,
+    pub created_at_ms: Option<i64>,
+    pub size_bytes: u64,
+    pub current: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct StorageUsageData {
+    pub used_bytes: i64,
+    pub limit_bytes: i64,
+    pub plan_name: String,
+}
+
+/// One side of a file that may be in conflict: the version from its
+/// authenticated metadata and when it changed.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct VersionData {
+    pub version: String,
+    pub modified_at: u64,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ConflictData {
+    pub status: String,
+    pub decision_deadline: Option<u64>,
 }
 
 #[derive(uniffi::Object)]
@@ -149,8 +305,205 @@ pub struct FileServiceHandle {
     pub(super) root: Arc<NativeClientHandle>,
 }
 
+impl FileServiceHandle {
+    #[allow(clippy::too_many_arguments)]
+    fn local_page(
+        &self,
+        store: &StoreHandle,
+        scope: NodeScope<'_>,
+        sort: NodeSort,
+        after: Option<String>,
+        limit: u16,
+        keep: impl Fn(&Node) -> bool,
+    ) -> Result<Arc<FilePageHandle>, ServiceError> {
+        let page = local_file_page(
+            &self.root.client,
+            &store.store,
+            scope,
+            sort,
+            after.as_deref(),
+            limit.min(FILE_LIST_PAGE_CAP),
+            keep,
+        )
+        .map_err(map_client_error)?;
+        Ok(Arc::new(FilePageHandle { page }))
+    }
+}
+
 #[uniffi::export]
 impl FileServiceHandle {
+    /// One page of a folder from the local store the sync handle fills.
+    pub fn children_page(
+        &self,
+        store: Arc<StoreHandle>,
+        parent_id: Option<String>,
+        sort: FileSortKind,
+        after: Option<String>,
+        limit: u16,
+    ) -> Result<Arc<FilePageHandle>, ServiceError> {
+        let scope = NodeScope::Children(parent_id.as_deref());
+        self.local_page(&store, scope, sort.into(), after, limit, |_| true)
+    }
+
+    pub fn trash_page(
+        &self,
+        store: Arc<StoreHandle>,
+        after: Option<String>,
+        limit: u16,
+    ) -> Result<Arc<FilePageHandle>, ServiceError> {
+        self.local_page(&store, NodeScope::Trash, NodeSort::Modified, after, limit, |_| true)
+    }
+
+    /// A page may be empty and still have a next one.
+    pub fn search_page(
+        &self,
+        store: Arc<StoreHandle>,
+        query: String,
+        filter: SearchFilterKind,
+        after: Option<String>,
+        limit: u16,
+    ) -> Result<Arc<FilePageHandle>, ServiceError> {
+        let needle = query.to_lowercase();
+        self.local_page(
+            &store,
+            NodeScope::Everywhere,
+            NodeSort::Name,
+            after,
+            limit,
+            move |node| {
+                let name = node.decrypted_name.as_deref().unwrap_or_default();
+                name.to_lowercase().contains(&needle) && filter.matches(node, name)
+            },
+        )
+    }
+
+    /// `confirm_token` is the step-up or device-owner token; it pays for one call.
+    pub fn delete_entries_forever(
+        &self,
+        ids: Vec<String>,
+        confirm_token: String,
+    ) -> Result<BulkFileData, ServiceError> {
+        self.root.session()?;
+        let entries = ids
+            .iter()
+            .map(|id| self.root.runtime.block_on(self.root.client.get_file(id)))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(map_client_error)?;
+        self.root
+            .runtime
+            .block_on(delete_forever_confirmed(&self.root.client, &entries, &confirm_token))
+            .map(|result| BulkFileData::new(result, false))
+            .map_err(map_client_error)
+    }
+
+    /// Deletes one batch of the Trash; see `more`.
+    pub fn empty_trash(&self, confirm_token: String) -> Result<BulkFileData, ServiceError> {
+        self.root.session()?;
+        self.root
+            .runtime
+            .block_on(empty_trash(&self.root.client, &confirm_token))
+            .map(|(result, more)| BulkFileData::new(result, more))
+            .map_err(map_client_error)
+    }
+
+    /// Queues a copy of the file beside it, under the next free name. `None`:
+    /// the file is too large to copy in this process.
+    pub fn duplicate(
+        &self,
+        store: Arc<StoreHandle>,
+        downloads: Arc<DownloadServiceHandle>,
+        uploads: Arc<UploadServiceHandle>,
+        id: String,
+    ) -> Result<Option<DuplicateData>, ServiceError> {
+        let file = self.get(id)?;
+        let source = file
+            .download_data()
+            .filter(|_| !file.is_folder)
+            .ok_or_else(|| ServiceError::new(ServiceErrorKind::InvalidInput))?;
+        let Some(source_path) = downloads.open(source)?.path else {
+            return Ok(None);
+        };
+        let taken = store
+            .store
+            .lock()
+            .map_err(|_| ServiceError::unavailable())?
+            .child_names(file.parent_id.as_deref())
+            .map_err(|_| ServiceError::new(ServiceErrorKind::Storage))?;
+        let upload_id = uploads.enqueue(UploadEnqueueData {
+            source_path,
+            name: keep_both_name(file.name, false, taken),
+            mime_type: file.mime_type,
+            parent_id: file.parent_id,
+        })?;
+        let file_id = uploads
+            .list()?
+            .into_iter()
+            .find(|upload| upload.id == upload_id)
+            .ok_or_else(ServiceError::unavailable)?
+            .file_id;
+        Ok(Some(DuplicateData { upload_id, file_id }))
+    }
+
+    pub fn versions(&self, id: String) -> Result<Vec<FileVersionData>, ServiceError> {
+        self.root.session()?;
+        let answer = self
+            .root
+            .runtime
+            .block_on(self.root.client.file_versions(&id))
+            .map_err(map_client_error)?;
+        Ok(answer
+            .versions
+            .into_iter()
+            .map(|version| FileVersionData {
+                current: version.version_number == answer.current_version,
+                id: version.id,
+                number: version.version_number,
+                created_at_ms: timestamp_ms(&version.created_at),
+                size_bytes: version.size_bytes,
+            })
+            .collect())
+    }
+
+    pub fn storage_usage(&self) -> Result<StorageUsageData, ServiceError> {
+        self.root.session()?;
+        let usage = self
+            .root
+            .runtime
+            .block_on(self.root.client.storage_usage())
+            .map_err(map_client_error)?;
+        Ok(StorageUsageData {
+            used_bytes: usage.used_bytes,
+            limit_bytes: usage.plan_limit_bytes,
+            plan_name: usage.plan_name,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn conflict_state(
+        &self,
+        file_id: String,
+        local: VersionData,
+        remote: VersionData,
+        base: Option<VersionData>,
+        detected_at: u64,
+        now: u64,
+    ) -> Result<ConflictData, ServiceError> {
+        let info = |data: VersionData| {
+            AuthenticatedVersionId::new(data.version)
+                .map(|authenticated_version| VersionInfo {
+                    authenticated_version,
+                    modified_at: data.modified_at,
+                })
+                .map_err(|_| ServiceError::new(ServiceErrorKind::InvalidInput))
+        };
+        let base = base.map(info).transpose()?;
+        let state = conflict_state(file_id, &info(local)?, &info(remote)?, base.as_ref(), detected_at, now);
+        Ok(ConflictData {
+            status: state.status.to_owned(),
+            decision_deadline: state.decision_deadline,
+        })
+    }
+
     pub fn list_page(
         &self,
         parent_id: Option<String>,
@@ -193,39 +546,34 @@ impl FileServiceHandle {
         Ok(FileData::from(&record))
     }
 
-    pub fn rename(&self, page: &FilePageHandle, id: String, new_name: String) -> Result<FileData, ServiceError> {
+    // Rename and move read the file first: a page of the local store can hold
+    // an older sealed name, and a rename from it would record an older version.
+    pub fn rename(&self, id: String, new_name: String) -> Result<FileData, ServiceError> {
         let session = self.root.session()?;
-        let entry = page
-            .page
-            .files
-            .iter()
-            .find(|record| record.id == id)
-            .ok_or_else(|| ServiceError::new(ServiceErrorKind::InvalidInput))?;
+        let entry = self
+            .root
+            .runtime
+            .block_on(self.root.client.get_file(&id))
+            .map_err(map_client_error)?;
         let record = self
             .root
             .runtime
-            .block_on(self.root.client.rename_entry(&session, entry.wire(), &new_name))
+            .block_on(self.root.client.rename_entry(&session, &entry, &new_name))
             .map_err(map_client_error)?;
         Ok(FileData::from(&record))
     }
 
-    pub fn move_entry(
-        &self,
-        page: &FilePageHandle,
-        id: String,
-        parent_id: Option<String>,
-    ) -> Result<FileData, ServiceError> {
+    pub fn move_entry(&self, id: String, parent_id: Option<String>) -> Result<FileData, ServiceError> {
         let session = self.root.session()?;
-        let entry = page
-            .page
-            .files
-            .iter()
-            .find(|record| record.id == id)
-            .ok_or_else(|| ServiceError::new(ServiceErrorKind::InvalidInput))?;
+        let entry = self
+            .root
+            .runtime
+            .block_on(self.root.client.get_file(&id))
+            .map_err(map_client_error)?;
         let record = self
             .root
             .runtime
-            .block_on(self.root.client.move_entry(&session, entry.wire(), parent_id))
+            .block_on(self.root.client.move_entry(&session, &entry, parent_id))
             .map_err(map_client_error)?;
         Ok(FileData::from(&record))
     }

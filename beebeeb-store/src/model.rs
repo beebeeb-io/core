@@ -17,6 +17,26 @@ pub struct Node {
     pub payload: Vec<u8>,
 }
 
+/// Which rows of the tree [`crate::Store::node_page`] pages through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NodeScope<'a> {
+    /// The live rows of one folder (`None`: the drive's root).
+    Children(Option<&'a str>),
+    /// What was put in the Trash: not the rows inside a trashed folder.
+    Trash,
+    /// Every row not in the Trash, directly or through a folder.
+    Everywhere,
+}
+
+/// Folders always come first; this orders within them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NodeSort {
+    Name,
+    Modified,
+    Size,
+    Kind,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpLogEntry {
     pub id: i64,

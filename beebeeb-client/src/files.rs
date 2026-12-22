@@ -38,6 +38,118 @@ pub struct FileRecordPage {
     pub next_cursor: Option<String>,
 }
 
+/// A server timestamp (RFC 3339) as milliseconds since 1970.
+pub fn timestamp_ms(text: &str) -> Option<i64> {
+    chrono::DateTime::parse_from_rfc3339(text)
+        .ok()
+        .map(|value| value.timestamp_millis())
+}
+
+/// Items one "empty Trash" call deletes: the server's batch limit.
+const TRASH_BATCH: u16 = 500;
+
+/// One page of the local store's tree ([`beebeeb_store::Store::node_page`]),
+/// in the shape a server listing has. The store holds no share, service or
+/// chunk facts: ask [`Client::get_file_record`] for those. `cursor` is the last
+/// page's `next_cursor`.
+#[cfg(feature = "store")]
+pub fn local_file_page(
+    client: &Client,
+    store: &Mutex<beebeeb_store::Store>,
+    scope: beebeeb_store::NodeScope<'_>,
+    sort: beebeeb_store::NodeSort,
+    cursor: Option<&str>,
+    limit: u16,
+    keep: impl Fn(&beebeeb_store::Node) -> bool,
+) -> Result<FileRecordPage, FileServiceError> {
+    client.person_call(crate::LockedAction::ViewFiles)?;
+    if limit == 0 || limit > FILE_LIST_PAGE_CAP {
+        return Err(FileServiceError::ListingTooLarge);
+    }
+    let offset = cursor
+        .map_or(Ok(0), str::parse)
+        .map_err(|_| FileServiceError::InvalidRecord)?;
+    let (nodes, next) = store
+        .lock()
+        .map_err(|_| FileServiceError::InvalidRecord)?
+        .node_page(scope, sort, offset, usize::from(limit), keep)
+        .map_err(|_| FileServiceError::InvalidRecord)?;
+    let files = nodes
+        .into_iter()
+        .map(|node| stored_record(&node.payload))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(FileRecordPage {
+        files,
+        next_cursor: next.map(|offset| offset.to_string()),
+    })
+}
+
+#[cfg(feature = "store")]
+fn stored_record(payload: &[u8]) -> Result<FileRecord, FileServiceError> {
+    let node: beebeeb_core::sync::TreeNode =
+        serde_json::from_slice(payload).map_err(|_| FileServiceError::InvalidRecord)?;
+    let id = node.id.to_string();
+    let parent_id = node.parent_id.map(|parent| parent.to_string());
+    let size_bytes = u64::try_from(node.size_bytes).unwrap_or(0);
+    let extra = [
+        ("updated_at", Value::from(node.updated_at.to_rfc3339())),
+        ("version_number", Value::from(node.version_number)),
+        ("has_thumbnail", Value::from(node.has_thumbnail)),
+        ("is_starred", Value::from(node.is_starred)),
+    ];
+    Ok(FileRecord {
+        wire: FileEntry {
+            id: id.clone(),
+            parent_id: parent_id.clone(),
+            name_encrypted: Some(node.name_encrypted),
+            is_folder: node.is_folder,
+            is_trashed: node.is_trashed,
+            size_bytes,
+            extra: extra.into_iter().map(|(key, value)| (key.to_owned(), value)).collect(),
+        },
+        id,
+        parent_id,
+        name: node.name,
+        mime_type: node.mime_type,
+        is_folder: node.is_folder,
+        is_trashed: node.is_trashed,
+        size_bytes,
+        managed_by: None,
+        storage_country: None,
+    })
+}
+
+/// "Delete forever" with the step-up or device-owner token the server asks for.
+/// One token pays for one call.
+pub async fn delete_forever_confirmed(
+    client: &Client,
+    entries: &[FileEntry],
+    confirmation: &str,
+) -> Result<BulkFileResult, FileServiceError> {
+    client.person_call(crate::LockedAction::MutateFiles)?;
+    client.delete_forever_inner(entries, Some(confirmation)).await
+}
+
+/// Deletes the first batch of the Trash for good. `true`: more is left, so ask
+/// for a new token and call again.
+pub async fn empty_trash(client: &Client, confirmation: &str) -> Result<(BulkFileResult, bool), FileServiceError> {
+    client.person_call(crate::LockedAction::MutateFiles)?;
+    let listing: ListResponse = client
+        .execute(&api::list_page(None, true, None, Some(TRASH_BATCH)), &())
+        .await?;
+    let entries: Vec<FileEntry> = listing
+        .files
+        .into_iter()
+        .filter(|entry| refuse_managed(entry).is_ok())
+        .collect();
+    if entries.is_empty() {
+        return Ok((bulk_result(&Value::Null, "", "", ""), false));
+    }
+    let result = client.delete_forever_inner(&entries, Some(confirmation)).await?;
+    let more = listing.next_cursor.is_some() && !result.completed.is_empty();
+    Ok((result, more))
+}
+
 impl FileRecord {
     pub fn wire(&self) -> &FileEntry {
         &self.wire
@@ -394,6 +506,14 @@ impl Client {
 
     pub async fn delete_entries_forever(&self, entries: &[FileEntry]) -> Result<BulkFileResult, FileServiceError> {
         self.person_call(crate::LockedAction::MutateFiles)?;
+        self.delete_forever_inner(entries, None).await
+    }
+
+    async fn delete_forever_inner(
+        &self,
+        entries: &[FileEntry],
+        confirmation: Option<&str>,
+    ) -> Result<BulkFileResult, FileServiceError> {
         for entry in entries {
             refuse_managed(entry)?;
         }
@@ -401,15 +521,15 @@ impl Client {
             self.check_backup_mutation(Rule::App, &entry.id, Mutation::DeletePermanently)
                 .await?;
         }
-        let value: Value = self
-            .execute(
-                &api::permanent_delete_many(),
-                &api::Ids {
-                    ids: entries.iter().map(|entry| entry.id.clone()).collect(),
-                },
-            )
-            .await
-            .map_err(map_client_error)?;
+        let endpoint = api::permanent_delete_many();
+        let ids = api::Ids {
+            ids: entries.iter().map(|entry| entry.id.clone()).collect(),
+        };
+        let value: Value = match confirmation {
+            Some(token) => self.execute_confirmed(&endpoint, &ids, token).await,
+            None => self.execute(&endpoint, &ids).await,
+        }
+        .map_err(map_client_error)?;
         Ok(bulk_result(&value, "deleted", "skipped_not_trashed", "refused"))
     }
 

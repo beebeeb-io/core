@@ -151,10 +151,52 @@ pub struct UploadSummary {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UploadEvent {
-    Changed { id: i64, state: TransferState },
-    TokenExpired { id: i64 },
-    SourceChanged { id: i64 },
-    QuotaFull { id: i64 },
+    Changed {
+        id: i64,
+        state: TransferState,
+    },
+    TokenExpired {
+        id: i64,
+    },
+    SourceChanged {
+        id: i64,
+    },
+    QuotaFull {
+        id: i64,
+    },
+    Progress {
+        id: i64,
+        chunks_done: u32,
+        chunk_count: u32,
+    },
+}
+
+/// How many chunks of upload `id` the server has, of how many. `None` before
+/// its session is planned.
+pub fn upload_progress(store: &Store, id: i64) -> Option<(u32, u32)> {
+    #[derive(Deserialize)]
+    struct Planned {
+        chunk_count: u32,
+        next_encrypt_index: u32,
+        chunks: Vec<serde::de::IgnoredAny>,
+    }
+    let transfer = store.transfer(id).ok()??;
+    let planner = decode_record(&transfer.payload).ok()?.planner?;
+    let planned: Planned = serde_json::from_slice(&planner).ok()?;
+    let waiting = u32::try_from(planned.chunks.len()).ok()?;
+    Some((planned.next_encrypt_index.saturating_sub(waiting), planned.chunk_count))
+}
+
+/// Tells the observers how far upload `id` is, after one of its chunks.
+pub fn report_progress(service: &UploadService, id: i64) {
+    let progress = service.store.lock().ok().and_then(|store| upload_progress(&store, id));
+    if let Some((chunks_done, chunk_count)) = progress {
+        service.emit(UploadEvent::Progress {
+            id,
+            chunks_done,
+            chunk_count,
+        });
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
