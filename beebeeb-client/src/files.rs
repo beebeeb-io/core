@@ -11,8 +11,6 @@ use serde_json::Value;
 #[cfg(feature = "store")]
 use std::sync::Mutex;
 
-#[cfg(all(feature = "store", feature = "uploads"))]
-use crate::uploads::AddedItem;
 use crate::{
     Client, ClientError, Session,
     backup_guard::{GuardError, Rule},
@@ -447,6 +445,18 @@ fn name_parent(rows: &mut [FileEntry], parent_id: Option<&str>, trashed: bool) {
     }
 }
 
+/// Without a store and uploads no key ever waits.
+#[cfg(not(all(feature = "store", feature = "uploads")))]
+impl Client {
+    fn shown_item(&self, _: &str, _: bool) -> Result<Option<()>, ClientError> {
+        Ok(None)
+    }
+
+    fn queue_moved_keys(&self, _: Option<&()>, _: Option<&str>, _: Option<&str>) {}
+
+    fn drop_trashed_keys(&self, _: Option<&()>) {}
+}
+
 impl Client {
     pub async fn list_files(&self, parent_id: Option<&str>, trashed: bool) -> Result<ListResponse, ClientError> {
         self.person_call(crate::LockedAction::ViewFiles)?;
@@ -580,15 +590,7 @@ impl Client {
             return Err(FileServiceError::ItemIdMismatch);
         }
         #[cfg(all(feature = "store", feature = "uploads"))]
-        self.queue_item_key(
-            AddedItem {
-                id: item.as_str(),
-                is_folder: true,
-                moved: false,
-            },
-            request.parent_id.as_deref(),
-            shared_folder_id,
-        );
+        self.queue_folder_key(item.as_str(), request.parent_id.as_deref(), shared_folder_id);
         self.open_record(session, entry).await
     }
 
@@ -663,8 +665,8 @@ impl Client {
         parent_id: Option<String>,
         shared_folder_id: Option<&str>,
     ) -> Result<FileRecord, FileServiceError> {
-        #[cfg(not(all(feature = "store", feature = "uploads")))]
-        let _ = shared_folder_id;
+        // What goes along is what the person sees in it now, whatever the server says later.
+        let shown = self.shown_item(&entry.id, entry.is_folder)?;
         refuse_managed(entry)?;
         self.check_backup_mutation(rule, &entry.id, Mutation::Move).await?;
         self.check_backup_create_in(parent_id.as_deref()).await?;
@@ -681,23 +683,17 @@ impl Client {
             )
             .await
             .map_err(map_client_error)?;
-        #[cfg(all(feature = "store", feature = "uploads"))]
-        self.queue_item_key(
-            AddedItem {
-                id: &entry.id,
-                is_folder: entry.is_folder,
-                moved: true,
-            },
-            parent_id.as_deref(),
-            shared_folder_id,
-        );
+        self.queue_moved_keys(shown.as_ref(), parent_id.as_deref(), shared_folder_id);
         same_item(entry, &updated)?;
         self.open_record(session, updated).await
     }
 
     pub async fn trash_file(&self, id: &str) -> Result<(), ClientError> {
         self.person_call(crate::LockedAction::MutateFiles)?;
-        self.execute(&api::trash(id), &()).await.map(|_| ())
+        let shown = self.shown_item(id, false)?;
+        self.execute(&api::trash(id), &()).await?;
+        self.drop_trashed_keys(shown.as_ref());
+        Ok(())
     }
 
     /// An item somebody else shares with this account is not trashed (`KeyUnavailable`).
@@ -707,19 +703,24 @@ impl Client {
     }
 
     pub(crate) async fn trash_entry_under(&self, rule: Rule, entry: &FileEntry) -> Result<(), FileServiceError> {
+        let shown = self.shown_item(&entry.id, entry.is_folder)?;
         refuse_managed(entry)?;
         self.check_backup_mutation(rule, &entry.id, Mutation::Trash).await?;
         self.refuse_shared_with_me(entry).await?;
         self.keep_keys_before_leaving(entry, Leaving::Trash).await?;
         self.execute(&api::trash(&entry.id), &())
             .await
-            .map(|_| ())
             .map_err(map_client_error)?;
+        self.drop_trashed_keys(shown.as_ref());
         Ok(())
     }
 
     pub async fn trash_entries(&self, entries: &[FileEntry]) -> Result<BulkFileResult, FileServiceError> {
         self.person_call(crate::LockedAction::MutateFiles)?;
+        let shown = entries
+            .iter()
+            .map(|entry| self.shown_item(&entry.id, entry.is_folder))
+            .collect::<Result<Vec<_>, _>>()?;
         for entry in entries {
             refuse_managed(entry)?;
         }
@@ -742,7 +743,13 @@ impl Client {
             )
             .await
             .map_err(map_client_error)?;
-        Ok(bulk_result(&value, "trashed", "already_trashed", "refused"))
+        let result = bulk_result(&value, "trashed", "already_trashed", "refused");
+        for (entry, shown) in entries.iter().zip(&shown) {
+            if !result.refused.contains(&entry.id) {
+                self.drop_trashed_keys(shown.as_ref());
+            }
+        }
+        Ok(result)
     }
 
     pub async fn restore_file(&self, id: &str) -> Result<(), ClientError> {

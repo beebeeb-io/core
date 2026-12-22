@@ -40,7 +40,7 @@ use tokio::task::JoinHandle;
 use crate::backup_guard::GuardError;
 use crate::downloads::{DownloadFile, DownloadService, DownloadServiceError, RangeReader, range_read_cap};
 use crate::files::{FILE_LIST_PAGE_CAP, FileServiceError};
-use crate::uploads::{AddedItem, UploadEvent, UploadRequest, UploadService, UploadServiceError, transfer_now_ms};
+use crate::uploads::{UploadEvent, UploadRequest, UploadService, UploadServiceError, transfer_now_ms};
 use crate::{Client, ClientError};
 
 mod driver;
@@ -764,13 +764,8 @@ impl Inner {
         if entry.id != item.as_str() {
             return Err(ArchiveServiceError::State);
         }
-        let folder = AddedItem {
-            id: item.as_str(),
-            is_folder: true,
-            moved: false,
-        };
         self.client
-            .queue_item_key(folder, request.parent_id.as_deref(), shared_folder_id);
+            .queue_folder_key(item.as_str(), request.parent_id.as_deref(), shared_folder_id);
         Ok(entry.id)
     }
 

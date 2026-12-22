@@ -375,7 +375,7 @@ impl UploadService {
                 self.persist(id, record, now_ms)?;
             }
         }
-        self.queue_key_publication(record, now_ms)?;
+        self.queue_key_publication(id, record, now_ms)?;
         self.mark_succeeded(id, now_ms)
     }
 
@@ -685,12 +685,13 @@ impl UploadService {
             .ok_or(UploadServiceError::NotActive)
     }
 
-    pub(super) fn persist(&self, id: i64, record: &UploadRecord, now_ms: i64) -> Result<(), UploadServiceError> {
+    /// Writes the record, with the shared folder the stored one has: a move changes that while the
+    /// upload goes on.
+    pub(super) fn persist(&self, id: i64, record: &mut UploadRecord, now_ms: i64) -> Result<(), UploadServiceError> {
+        let mut store = self.store.lock().map_err(|_| UploadServiceError::State)?;
+        record.shared_folder_id = stored_shared_folder(&store, id)?;
         let payload = encode_record(record)?;
-        if !self
-            .store
-            .lock()
-            .map_err(|_| UploadServiceError::State)?
+        if !store
             .update_transfer_payload(id, &payload, now_ms)
             .map_err(|_| UploadServiceError::State)?
         {

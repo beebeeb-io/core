@@ -76,7 +76,7 @@ impl UploadService {
         let after_ms = wait_ms(record.waits, seconds, FIRST_WAIT_MS, LONGEST_WAIT_MS);
         record.waits = record.waits.saturating_add(1);
         record.stuck = record.stuck.saturating_add(stuck);
-        self.persist(id, &record, now_ms)?;
+        self.persist(id, &mut record, now_ms)?;
         let postponed = self
             .store
             .lock()
@@ -122,7 +122,7 @@ impl UploadService {
             }
             record.waits = 0;
             record.stuck = 0;
-            self.persist(id, &record, now_ms)?;
+            self.persist(id, &mut record, now_ms)?;
         }
         self.record_attempt_failure(id, &reason, now_ms)
     }

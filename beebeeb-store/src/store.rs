@@ -499,6 +499,18 @@ impl Store {
         names.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
     }
 
+    /// The ids of everything below a folder, each with whether it is in the Trash, itself or in a
+    /// folder that is.
+    pub fn ids_below(&self, folder_id: &str) -> Result<Vec<(String, bool)>> {
+        let mut statement = self.conn().prepare(&format!(
+            "WITH RECURSIVE below(id,trashed) AS (SELECT ?1, 0 \
+             UNION SELECT nodes.id, below.trashed OR {TRASHED} FROM below CROSS JOIN nodes ON nodes.parent_id=below.id) \
+             SELECT id, trashed FROM below WHERE id IS NOT ?1"
+        ))?;
+        let ids = statement.query_map([folder_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        ids.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+    }
+
     pub fn delete_node(&mut self, id: &str) -> Result<bool> {
         Ok(self.conn_mut().execute("DELETE FROM nodes WHERE id=?1", [id])? != 0)
     }

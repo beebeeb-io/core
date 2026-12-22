@@ -10,6 +10,8 @@
 //! itself, or a folder whose own key the shared folder holds. Without a shared folder shown nothing
 //! is kept and nothing is sent.
 
+use std::collections::HashSet;
+
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use beebeeb_api::{
     ApiError,
@@ -32,7 +34,7 @@ use super::run::{RUN_LEASE_MS, later, passing, wait_ms};
 use super::*;
 use crate::row_keys::{RowFacts, RowKeyError, is_foreign, not_shared};
 
-const PUBLISH_KIND: &str = "folder-key-publish-v1";
+pub(super) const PUBLISH_KIND: &str = "folder-key-publish-v1";
 const PUBLISH_FOR_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 const PUBLISH_PER_CALL: usize = 20;
 const FIRST_WAIT_MS: u64 = 5_000;
@@ -40,28 +42,36 @@ const LONGEST_WAIT_MS: u64 = 60 * 60 * 1000;
 /// The most folders of a moved one whose items are read, and the rows one read asks for.
 const MAX_FOLDERS: usize = 10_000;
 const LIST_PAGE: u16 = 500;
+const MAX_ANCESTORS: usize = 64;
 
 #[derive(Serialize, Deserialize)]
-struct PendingKey {
+pub(super) struct PendingKey {
     #[serde(rename = "file_id")]
-    item_id: String,
-    parent_id: String,
+    pub(super) item_id: String,
+    pub(super) parent_id: String,
     /// The shared folder the person was shown: only its key ever seals this one. An entry without
     /// it does not read, and is given up.
-    shared_folder_id: String,
+    pub(super) shared_folder_id: String,
     is_folder: bool,
-    /// Whether everything in the item goes with it: it is a folder that was moved.
-    tree: bool,
+    /// What goes with a folder that was moved: the ids this device showed below it at that moment.
+    /// What turns up there later was not the person's to give.
     #[serde(default)]
-    waits: u32,
+    pub(super) shown: HashSet<String>,
+    #[serde(default)]
+    pub(super) waits: u32,
 }
 
-/// An item the person put in a folder, as they were shown it.
-pub(crate) struct AddedItem<'a> {
-    pub(crate) id: &'a str,
-    pub(crate) is_folder: bool,
-    /// Whether it was there already and moved, with all that is in it.
-    pub(crate) moved: bool,
+impl PendingKey {
+    pub(super) fn new(item_id: &str, parent_id: &str, shared_folder_id: &str, is_folder: bool) -> Self {
+        Self {
+            item_id: item_id.to_ascii_lowercase(),
+            parent_id: parent_id.to_ascii_lowercase(),
+            shared_folder_id: shared_folder_id.to_ascii_lowercase(),
+            is_folder,
+            shown: HashSet::new(),
+            waits: 0,
+        }
+    }
 }
 
 /// A shared folder and its key.
@@ -70,6 +80,8 @@ struct SharedRoot<'a> {
     key: FileKey,
     master: &'a MasterKey,
     generation: u64,
+    /// The entry the keys are sent for.
+    entry: i64,
 }
 
 /// A sealed value or an answer that does not read, or a place that is not proven: tried again, as
@@ -93,11 +105,9 @@ fn there<T>(answer: Result<T, ClientError>) -> Result<Option<T>, ClientError> {
     }
 }
 
-fn queue(store: &Mutex<Store>, pending: &PendingKey, now_ms: i64) -> Result<(), UploadServiceError> {
+pub(super) fn enqueue(store: &mut Store, pending: &PendingKey, now_ms: i64) -> Result<(), UploadServiceError> {
     let payload = serde_json::to_vec(pending).map_err(|_| UploadServiceError::State)?;
     store
-        .lock()
-        .map_err(|_| UploadServiceError::State)?
         .enqueue_transfer(PUBLISH_KIND, &payload, 1, now_ms)
         .map_err(|_| UploadServiceError::State)?;
     Ok(())
@@ -121,52 +131,44 @@ fn own_key(master: &MasterKey, row: &FileEntry) -> Option<ResolvedOwnedKey> {
 }
 
 impl Client {
-    /// Remembers that the key of an item put in `parent_id` has to go to the members of the shared
-    /// folder `shared_folder_id`, where a host publishes them ([`UploadService::publish_for_client`]).
-    pub(crate) fn queue_item_key(&self, item: AddedItem<'_>, parent_id: Option<&str>, shared_folder_id: Option<&str>) {
-        let store = self.waiting_keys.lock().ok().and_then(|store| store.upgrade());
-        let (Some(store), Some(parent_id), Some(shared_folder_id)) = (store, parent_id, shared_folder_id) else {
-            return;
-        };
-        // What moved is what this device showed the person, whatever the server calls it by now.
-        let shown = store
-            .lock()
-            .ok()
-            .and_then(|store| store.get_node(item.id).ok().flatten());
-        let is_folder = shown.map_or(item.is_folder, |shown| shown.is_folder);
-        let pending = PendingKey {
-            item_id: item.id.to_owned(),
-            parent_id: parent_id.to_owned(),
-            shared_folder_id: shared_folder_id.to_owned(),
-            is_folder,
-            tree: item.moved && is_folder,
-            waits: 0,
-        };
-        // The folder exists or the item has moved: a store that cannot be written undoes neither.
-        let _ = queue(&store, &pending, chrono::Utc::now().timestamp_millis());
+    /// The store a host publishes from ([`UploadService::publish_for_client`]).
+    pub(super) fn waiting_key_store(&self) -> Option<Arc<Mutex<Store>>> {
+        self.waiting_keys.lock().ok()?.upgrade()
+    }
+
+    /// Remembers that the key of a new folder in `parent_id` has to go to the members of the shared
+    /// folder `shared_folder_id`.
+    pub(crate) fn queue_folder_key(&self, folder_id: &str, parent_id: Option<&str>, shared_folder_id: Option<&str>) {
+        if let (Some(store), Some(parent_id), Some(shared_folder_id)) =
+            (self.waiting_key_store(), parent_id, shared_folder_id)
+            && let Ok(mut store) = store.lock()
+        {
+            let pending = PendingKey::new(folder_id, parent_id, shared_folder_id, true);
+            // The folder exists: a store that cannot be written does not undo that.
+            let _ = enqueue(&mut store, &pending, chrono::Utc::now().timestamp_millis());
+        }
     }
 }
 
 impl UploadService {
     /// Remembers that the key of a new file has to go to the members of the shared folder it was
-    /// added to.
-    pub(super) fn queue_key_publication(&self, record: &UploadRecord, now_ms: i64) -> Result<(), UploadServiceError> {
-        let place = record.parent_id.clone().zip(record.shared_folder_id.clone());
-        let Some((parent_id, shared_folder_id)) = place.filter(|_| record.replacement.is_none()) else {
-            return Ok(());
-        };
-        if !self.in_run() {
+    /// added to, or that it is in now.
+    pub(super) fn queue_key_publication(
+        &self,
+        id: i64,
+        record: &UploadRecord,
+        now_ms: i64,
+    ) -> Result<(), UploadServiceError> {
+        if record.replacement.is_some() || !self.in_run() {
             return Ok(());
         }
-        let pending = PendingKey {
-            item_id: record.file_id.clone(),
-            parent_id,
-            shared_folder_id,
-            is_folder: false,
-            tree: false,
-            waits: 0,
+        let mut store = self.store.lock().map_err(|_| UploadServiceError::State)?;
+        let place = record.parent_id.as_deref().zip(stored_shared_folder(&store, id)?);
+        let Some((parent_id, shared_folder_id)) = place else {
+            return Ok(());
         };
-        queue(&self.store, &pending, now_ms)
+        let pending = PendingKey::new(&record.file_id, parent_id, &shared_folder_id, false);
+        enqueue(&mut store, &pending, now_ms)
     }
 
     /// From now on this service also publishes the keys of the folders its client makes and of the
@@ -224,7 +226,7 @@ impl UploadService {
             };
             let pending = serde_json::from_slice::<PendingKey>(&transfer.payload).ok();
             let outcome = match &pending {
-                Some(pending) => self.publish_key(pending).await,
+                Some(pending) => self.publish_key(transfer.id, pending).await,
                 None => Err(unread()),
             };
             let mut store = self.store.lock().map_err(|_| UploadServiceError::State)?;
@@ -241,6 +243,11 @@ impl UploadService {
             // Given up only after a try the server answered: a phone that was off for a week, or
             // that met a busy server or an ended session, has not tried yet.
             let expired = !stops && now_ms.saturating_sub(transfer.created_at) >= PUBLISH_FOR_MS;
+            // Read again: a move may have changed what it is for in the meantime.
+            let pending = store
+                .transfer(transfer.id)
+                .map_err(|_| UploadServiceError::State)?
+                .and_then(|transfer| serde_json::from_slice::<PendingKey>(&transfer.payload).ok());
             let Some(mut pending) = pending.filter(|_| !expired) else {
                 store
                     .mark_transfer_failed(transfer.id, "the key was not published", now_ms)
@@ -268,7 +275,7 @@ impl UploadService {
     /// well when the item is not in that folder any more, when the shared folder it was added to is
     /// not shared any more, and when its folder has to be converted by the owner first: that
     /// conversion sends every key.
-    async fn publish_key(&self, pending: &PendingKey) -> Result<(), ClientError> {
+    async fn publish_key(&self, entry: i64, pending: &PendingKey) -> Result<(), ClientError> {
         let session_key = self.client.held_key()?;
         let generation = session_key.generation();
         // Every answer is asked for again: a share may have ended since the last one.
@@ -286,6 +293,9 @@ impl UploadService {
         if item.is_trashed || !still_there {
             return Ok(());
         }
+        if self.is_shown_outside(pending)? {
+            return Err(unread());
+        }
         let id = pending.shared_folder_id.clone();
         let Some(custody) = self.client.custody_now(generation, &id).await? else {
             return Ok(());
@@ -300,6 +310,7 @@ impl UploadService {
             id,
             master,
             generation,
+            entry,
         };
         if !self.is_in(&root, &pending.parent_id).await? {
             return Err(unread());
@@ -307,13 +318,47 @@ impl UploadService {
         let mut keys = Vec::new();
         root.seal(&item, &mut keys)?;
         let mut all_shown = true;
-        if pending.tree && !self.send_tree(&root, item.id, &mut keys, &mut all_shown).await? {
+        if !pending.shown.is_empty()
+            && !self
+                .send_tree(&root, item.id, &pending.shown, &mut keys, &mut all_shown)
+                .await?
+        {
             return Ok(());
         }
         if !self.send_keys(&root, keys).await? || all_shown {
             return Ok(());
         }
         Err(unread())
+    }
+
+    /// Whether this device shows the item, or a folder above it, in another place than the shared
+    /// folder. After a move that is so until the next sync; at any other time the server says two
+    /// things. An item this device does not know yet is where the person put it.
+    fn is_shown_outside(&self, pending: &PendingKey) -> Result<bool, ClientError> {
+        let store = self.store.lock().map_err(|_| ClientError::State)?;
+        let node = |id: &str| {
+            let id = uuid::Uuid::parse_str(id).map_err(|_| ClientError::State)?;
+            SyncStore::get_node(&*store, id).map_err(|_| ClientError::State)
+        };
+        if let Some(item) = node(&pending.item_id)?
+            && (item.is_trashed || item.parent_id.map(|id| id.to_string()).as_ref() != Some(&pending.parent_id))
+        {
+            return Ok(true);
+        }
+        let mut above = pending.parent_id.clone();
+        for _ in 0..MAX_ANCESTORS {
+            if above == pending.shared_folder_id {
+                return Ok(false);
+            }
+            let Some(folder) = node(&above)? else {
+                return Ok(false);
+            };
+            match folder.parent_id.filter(|_| !folder.is_trashed) {
+                Some(parent) => above = parent.to_string(),
+                None => return Ok(true),
+            }
+        }
+        Ok(true)
     }
 
     /// Whether this device shows the row where the server lists it: which items are in a moved
@@ -330,17 +375,19 @@ impl UploadService {
         }))
     }
 
-    /// The keys of everything below `folder_id`, sent as they fill a call; what is left over stays
-    /// in `keys`. An item this device does not show there (yet) is left out, and `all_shown` says
-    /// so: it waits for the next sync. `false` once the shared folder takes none.
+    /// The keys of everything below `folder_id` that is one of `shown`, sent as they fill a call;
+    /// what is left over stays in `keys`. One of them that this device does not show there now is
+    /// left out, and `all_shown` says so: it waits for the next sync. `false` once the shared folder
+    /// takes none.
     async fn send_tree(
         &self,
         root: &SharedRoot<'_>,
         folder_id: String,
+        shown: &HashSet<String>,
         keys: &mut Vec<shared_folders::ItemKey>,
         all_shown: &mut bool,
     ) -> Result<bool, ClientError> {
-        let mut seen = std::collections::HashSet::from([folder_id.clone()]);
+        let mut seen = HashSet::from([folder_id.clone()]);
         let mut folders = vec![folder_id];
         while let Some(folder) = folders.pop() {
             let mut cursor: Option<String> = None;
@@ -350,7 +397,7 @@ impl UploadService {
                     .client
                     .execute_for_generation(&endpoint, &(), root.generation)
                     .await?;
-                for row in &page.files {
+                for row in page.files.iter().filter(|row| shown.contains(&row.id)) {
                     if !self.is_shown(row, &folder)? {
                         *all_shown = false;
                         continue;
@@ -377,9 +424,32 @@ impl UploadService {
         Ok(true)
     }
 
+    /// Whether the entry the keys are sent for still goes on, asked right before they are sent: the
+    /// person may have taken the item out, or something in it, while the server was asked. Leaves
+    /// in `keys` only what the entry is for now.
+    fn still_waits(&self, root: &SharedRoot<'_>, keys: &mut Vec<shared_folders::ItemKey>) -> Result<bool, ClientError> {
+        let store = self.store.lock().map_err(|_| ClientError::State)?;
+        let entry = store.transfer(root.entry).map_err(|_| ClientError::State)?;
+        let pending = entry
+            .filter(|entry| entry.state == TransferState::Running)
+            .and_then(|entry| serde_json::from_slice::<PendingKey>(&entry.payload).ok());
+        let Some(pending) = pending else {
+            return Ok(false);
+        };
+        keys.retain(|key| key.file_id == pending.item_id || pending.shown.contains(&key.file_id));
+        Ok(true)
+    }
+
     /// Sends sealed keys to the shared folder. `false` when it takes none: it is not shared any
-    /// more, or its owner has to convert it first.
-    async fn send_keys(&self, root: &SharedRoot<'_>, keys: Vec<shared_folders::ItemKey>) -> Result<bool, ClientError> {
+    /// more, its owner has to convert it first, or the entry ended.
+    async fn send_keys(
+        &self,
+        root: &SharedRoot<'_>,
+        mut keys: Vec<shared_folders::ItemKey>,
+    ) -> Result<bool, ClientError> {
+        if !self.still_waits(root, &mut keys)? {
+            return Ok(false);
+        }
         if keys.is_empty() {
             return Ok(true);
         }
