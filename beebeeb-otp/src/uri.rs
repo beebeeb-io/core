@@ -92,7 +92,8 @@ pub(crate) fn read(link: &str) -> Result<Link, LinkFailure> {
         fault,
         name: [&service, &account]
             .into_iter()
-            .find(|name| !name.is_empty())
+            // A link without its question mark has the key in the label.
+            .find(|name| !name.is_empty() && !name.to_ascii_lowercase().contains("secret="))
             .cloned()
             .unwrap_or_default(),
     };
