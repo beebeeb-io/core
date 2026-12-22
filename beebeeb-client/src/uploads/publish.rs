@@ -7,8 +7,9 @@
 //!
 //! A key is sealed only for the shared folder the person was shown when they added the item, only
 //! while this account shares it, and only into a place that is proven to be in it: the shared folder
-//! itself, or a folder whose own key the shared folder holds. Without a shared folder shown nothing
-//! is kept and nothing is sent.
+//! itself, or a folder whose own key the shared folder holds. A folder on the way down to it that
+//! has no key there yet, made by another app or an older version, gets it in the same call, when this
+//! device shows it there too. Without a shared folder shown nothing is kept and nothing is sent.
 
 use std::collections::HashSet;
 
@@ -82,6 +83,36 @@ struct SharedRoot<'a> {
     generation: u64,
     /// The entry the keys are sent for.
     entry: i64,
+}
+
+/// What a folder is to the shared folder an item in it is published for.
+enum Place {
+    /// Proven to be in it.
+    In,
+    /// This account's own, and the shared folder holds no key for it.
+    KeyMissing(FileEntry),
+    Unproven,
+}
+
+/// The folders from `folder_id` up to the shared folder, without that one, where this device shows
+/// `folder_id` in it.
+fn way_up(store: &Store, shared_folder_id: &str, folder_id: &str) -> Result<Option<Vec<String>>, ClientError> {
+    let mut way = Vec::new();
+    let mut at = folder_id.to_owned();
+    while at != shared_folder_id {
+        let id = uuid::Uuid::parse_str(&at).map_err(|_| ClientError::State)?;
+        let node = SyncStore::get_node(store, id).map_err(|_| ClientError::State)?;
+        let parent = node.filter(|node| node.is_folder && !node.is_trashed);
+        let Some(parent) = parent.and_then(|node| node.parent_id) else {
+            return Ok(None);
+        };
+        if way.len() >= MAX_ANCESTORS {
+            return Ok(None);
+        }
+        way.push(at);
+        at = parent.to_string();
+    }
+    Ok(Some(way))
 }
 
 /// A sealed value or an answer that does not read, or a place that is not proven: tried again, as
@@ -312,10 +343,10 @@ impl UploadService {
             generation,
             entry,
         };
-        if !self.is_in(&root, &pending.parent_id).await? {
+        let mut keys = Vec::new();
+        if !self.open_way(&root, &pending.parent_id, &mut keys).await? {
             return Err(unread());
         }
-        let mut keys = Vec::new();
         root.seal(&item, &mut keys)?;
         let mut all_shown = true;
         if !pending.shown.is_empty()
@@ -436,7 +467,10 @@ impl UploadService {
         let Some(pending) = pending else {
             return Ok(false);
         };
-        keys.retain(|key| key.file_id == pending.item_id || pending.shown.contains(&key.file_id));
+        let way = way_up(&store, &pending.shared_folder_id, &pending.parent_id)?.unwrap_or_default();
+        keys.retain(|key| {
+            key.file_id == pending.item_id || pending.shown.contains(&key.file_id) || way.contains(&key.file_id)
+        });
         Ok(true)
     }
 
@@ -468,45 +502,84 @@ impl UploadService {
         }
     }
 
-    /// Whether `folder_id` is proven to be in the shared folder: it is that folder, or one of this
-    /// account whose own key, proven by its own name, is the key the shared folder holds for it, or
-    /// one a guest made whose own name opens with the key the shared folder holds for it. Where the
-    /// server says a folder is proves nothing.
-    async fn is_in(&self, root: &SharedRoot<'_>, folder_id: &str) -> Result<bool, ClientError> {
+    /// Whether members can open `folder_id` once `keys` are sent. Adds the keys the shared folder
+    /// misses on the way down to it, for folders of this account that this device shows there.
+    async fn open_way(
+        &self,
+        root: &SharedRoot<'_>,
+        folder_id: &str,
+        keys: &mut Vec<shared_folders::ItemKey>,
+    ) -> Result<bool, ClientError> {
         if root.id == folder_id {
             return Ok(true);
         }
+        let way = {
+            let store = self.store.lock().map_err(|_| ClientError::State)?;
+            way_up(&store, &root.id, folder_id)?
+        };
+        let place = self.place_of(root, folder_id).await?;
+        let Some(way) = way else {
+            return Ok(matches!(place, Place::In));
+        };
+        let is_shown_there = |row: &FileEntry, at: usize| {
+            let parent = way.get(at + 1).unwrap_or(&root.id);
+            !row.is_trashed && row.parent_id.as_deref() == Some(parent.as_str())
+        };
+        match place {
+            Place::In => {}
+            Place::KeyMissing(row) if is_shown_there(&row, 0) => root.seal(&row, keys)?,
+            Place::KeyMissing(_) | Place::Unproven => return Ok(false),
+        }
+        // A folder higher up that is not the account's own does not hold back what is below it.
+        for (at, above) in way.iter().enumerate().skip(1) {
+            if let Some(Place::KeyMissing(row)) = there(self.place_of(root, above).await)?
+                && is_shown_there(&row, at)
+            {
+                root.seal(&row, keys)?;
+            }
+        }
+        Ok(true)
+    }
+
+    /// Whether `folder_id` is proven to be in the shared folder: it is one of this account whose own
+    /// key, proven by its own name, is the key the shared folder holds for it, or one a guest made
+    /// whose own name opens with the key the shared folder holds for it. Where the server says a
+    /// folder is proves nothing.
+    async fn place_of(&self, root: &SharedRoot<'_>, folder_id: &str) -> Result<Place, ClientError> {
         let row = self.client.read_file_row(root.generation, folder_id).await?;
         if !row.is_folder {
-            return Ok(false);
+            return Ok(Place::Unproven);
         }
         let own = own_key(root.master, &row);
         if own.is_none() && !is_foreign(folder_id) {
-            return Ok(false);
+            return Ok(Place::Unproven);
         }
         let wrap = self
             .client
             .child_wrap(root.generation, &root.id, folder_id)
             .await
             .map_err(client_error)?;
-        let Some(wrap) = wrap.and_then(|wrap| STANDARD.decode(wrap).ok()) else {
-            return Ok(false);
+        let Some(wrap) = wrap else {
+            return Ok(own.map_or(Place::Unproven, |_| Place::KeyMissing(row)));
+        };
+        let Ok(wrap) = STANDARD.decode(wrap) else {
+            return Ok(Place::Unproven);
         };
         let kind = ItemKind::Folder.as_u8();
-        if let Some(own) = own {
-            return Ok(child_wrap_matches(
-                &root.key, &root.id, folder_id, kind, &wrap, &own.key,
-            ));
-        }
-        let guests = FolderWrap {
-            shared_folder_id: &root.id,
-            kind,
-            folder_key: &root.key,
-            wrapped_key: &wrap,
+        let proven = if let Some(own) = own {
+            child_wrap_matches(&root.key, &root.id, folder_id, kind, &wrap, &own.key)
+        } else {
+            let guests = FolderWrap {
+                shared_folder_id: &root.id,
+                kind,
+                folder_key: &root.key,
+                wrapped_key: &wrap,
+            };
+            let name = row.name_encrypted.as_deref().unwrap_or_default();
+            resolve_owned_key(root.master, folder_id, ItemKind::Folder, None, Some(guests), name, None)
+                .is_ok_and(|folder| folder.name.metadata().is_some())
         };
-        let name = row.name_encrypted.as_deref().unwrap_or_default();
-        let opened = resolve_owned_key(root.master, folder_id, ItemKind::Folder, None, Some(guests), name, None);
-        Ok(opened.is_ok_and(|folder| folder.name.metadata().is_some()))
+        Ok(if proven { Place::In } else { Place::Unproven })
     }
 
     /// Whether the folder has a link or an invite that was not taken back. When one ends is the
