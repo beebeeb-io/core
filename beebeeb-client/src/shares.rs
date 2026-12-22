@@ -13,7 +13,9 @@ use beebeeb_core::{
     kdf::{FileKey, MasterKey, derive_file_key},
     share_flow::{
         ShareFlowError,
-        folder::{CreatedFolderLink, FolderInviteInput, FolderLinkInput, FolderSend, FolderShare, FolderStep},
+        folder::{
+            CreatedFolderLink, FolderInviteInput, FolderLinkInput, FolderRows, FolderSend, FolderShare, FolderStep,
+        },
         folder_keys::{CustodyMemory, canonical_folder_id},
         link::{CreateLink, CreatedLink, LinkOptions, LinkStep},
         member::{self, InviteOutcome, InviteStep, MemberInvite, PeerKeyExpectation, SealedApproval, ShareTarget},
@@ -112,15 +114,16 @@ fn is_past(at: Option<&str>) -> bool {
 /// What became of an invite that was made or answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InviteAnswer {
+    /// `left_out`: how many items in a shared folder got no key, because this device does not show
+    /// them there.
     Stored {
         invite_id: String,
         state: LinkState,
+        left_out: u32,
     },
     /// The contact's key is not the remembered one: nothing was sealed. Show the warning;
     /// [`crate::contacts::accept_contact_key`] is the only way on.
-    ContactKeyChanged {
-        contact_id: String,
-    },
+    ContactKeyChanged { contact_id: String },
 }
 
 impl Client {
@@ -251,7 +254,7 @@ impl Client {
         if contact_id.is_none() {
             self.pin_first_key(store, &email, &outcome).await;
         }
-        invite_answer(outcome, contact_id)
+        invite_answer(outcome, contact_id, 0)
     }
 
     /// A first share seals to a key this device had none to compare with: remember it under the
@@ -282,7 +285,8 @@ impl Client {
     }
 
     /// A person share of a folder by email: the contact's key as for [`Self::invite_by_email`], the
-    /// custody arguments as for [`Self::create_folder_link`].
+    /// custody arguments as for [`Self::create_folder_link`]. Only what this device shows in the folder
+    /// is shared; before its first sync ended nothing is ([`ClientError::State`]).
     pub async fn invite_to_folder(
         &self,
         store: &mut beebeeb_store::Store,
@@ -306,16 +310,18 @@ impl Client {
             custody,
             peer_key,
         };
-        let (flow, step) = FolderShare::invite(input, session_key.master_key())?;
+        let rows = shown_rows(store, folder_id)?;
+        let (mut flow, step) = FolderShare::invite(input, session_key.master_key())?;
+        flow.take_only(rows);
         match self
-            .run_folder_share(flow, step, session_key.generation(), &mut record_custody_seen)
+            .run_folder_share(&mut flow, step, session_key.generation(), &mut record_custody_seen)
             .await?
         {
             FolderStep::Done(outcome) => {
                 if contact_id.is_none() {
                     self.pin_first_key(store, &email, &outcome).await;
                 }
-                invite_answer(outcome, contact_id)
+                invite_answer(outcome, contact_id, left_out(&flow))
             }
             _ => Err(ShareFlowError::WrongState.into()),
         }
@@ -380,6 +386,7 @@ impl Client {
         let stored = |state| InviteAnswer::Stored {
             invite_id: invite_id.to_owned(),
             state,
+            left_out: 0,
         };
         let claims = self
             .share_ok(share_request(
@@ -474,19 +481,51 @@ impl Client {
     /// persist the id durably there, or return an error (such as
     /// [`ShareServiceError::CustodyNotRecorded`]) to stop with that request unsent. The returned
     /// `link` carries the link key after `#key=`.
+    ///
+    /// Every row the server lists below the folder is shared: for a host that keeps no tree. One
+    /// that does uses [`Self::create_shown_folder_link`].
     pub async fn create_folder_link(
         &self,
         input: FolderLinkInput<'_>,
-        mut record_custody_seen: impl FnMut(&str) -> Result<(), ShareServiceError>,
+        record_custody_seen: impl FnMut(&str) -> Result<(), ShareServiceError>,
     ) -> Result<CreatedFolderLink, ShareServiceError> {
         self.person_call(crate::LockedAction::ShareFiles)?;
+        self.folder_link(input, FolderRows::AsListed, record_custody_seen)
+            .await
+            .map(|(link, _)| link)
+    }
+
+    /// [`Self::create_folder_link`] for only what this device shows in the folder, and how many
+    /// items the server listed there that are left out. Before the device's first sync ended
+    /// nothing is shared ([`ClientError::State`]).
+    pub async fn create_shown_folder_link(
+        &self,
+        store: &std::sync::Mutex<beebeeb_store::Store>,
+        input: FolderLinkInput<'_>,
+        record_custody_seen: impl FnMut(&str) -> Result<(), ShareServiceError>,
+    ) -> Result<(CreatedFolderLink, u32), ShareServiceError> {
+        self.person_call(crate::LockedAction::ShareFiles)?;
+        let rows = {
+            let store = store.lock().map_err(|_| ClientError::State)?;
+            shown_rows(&store, input.folder_id)?
+        };
+        self.folder_link(input, rows, record_custody_seen).await
+    }
+
+    async fn folder_link(
+        &self,
+        input: FolderLinkInput<'_>,
+        rows: FolderRows,
+        mut record_custody_seen: impl FnMut(&str) -> Result<(), ShareServiceError>,
+    ) -> Result<(CreatedFolderLink, u32), ShareServiceError> {
         let session_key = self.held_key()?;
-        let (flow, step) = FolderShare::link(input, session_key.master_key())?;
+        let (mut flow, step) = FolderShare::link(input, session_key.master_key())?;
+        flow.take_only(rows);
         match self
-            .run_folder_share(flow, step, session_key.generation(), &mut record_custody_seen)
+            .run_folder_share(&mut flow, step, session_key.generation(), &mut record_custody_seen)
             .await?
         {
-            FolderStep::LinkCreated(created) => Ok(created),
+            FolderStep::LinkCreated(created) => Ok((created, left_out(&flow))),
             // A link flow never ends in an invite's outcome.
             _ => Err(ShareFlowError::WrongState.into()),
         }
@@ -495,7 +534,7 @@ impl Client {
     /// Sends a folder flow's requests until it ends.
     async fn run_folder_share(
         &self,
-        mut flow: FolderShare,
+        flow: &mut FolderShare,
         mut step: FolderStep,
         generation: u64,
         record_custody_seen: &mut impl FnMut(&str) -> Result<(), ShareServiceError>,
@@ -708,7 +747,21 @@ pub fn share_request(method: Method, path: String) -> HttpRequest {
     request
 }
 
-fn invite_answer(outcome: InviteOutcome, contact_id: Option<String>) -> Result<InviteAnswer, ShareServiceError> {
+/// What this device shows in the folder it shares.
+fn shown_rows(store: &beebeeb_store::Store, folder_id: &str) -> Result<FolderRows, ShareServiceError> {
+    let shown = store.shown_below(folder_id)?.ok_or(ClientError::State)?;
+    Ok(FolderRows::Shown(shown.into_iter().collect()))
+}
+
+fn left_out(flow: &FolderShare) -> u32 {
+    u32::try_from(flow.left_out()).unwrap_or(u32::MAX)
+}
+
+fn invite_answer(
+    outcome: InviteOutcome,
+    contact_id: Option<String>,
+    left_out: u32,
+) -> Result<InviteAnswer, ShareServiceError> {
     let (invite_id, state) = match outcome {
         InviteOutcome::Shared { invite_id, .. } => (invite_id, LinkState::Approved),
         InviteOutcome::Invited { invite_id, .. } => (invite_id, LinkState::Pending),
@@ -719,7 +772,11 @@ fn invite_answer(outcome: InviteOutcome, contact_id: Option<String>) -> Result<I
                 .ok_or_else(|| ShareFlowError::PeerKeyChanged.into());
         }
     };
-    Ok(InviteAnswer::Stored { invite_id, state })
+    Ok(InviteAnswer::Stored {
+        invite_id,
+        state,
+        left_out,
+    })
 }
 
 /// The key that opens one of the account's own files (web's `shareFileKey`). An owner id's key is

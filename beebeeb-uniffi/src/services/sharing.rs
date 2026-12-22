@@ -35,8 +35,15 @@ pub enum LinkState {
 /// (`ContactServiceHandle::accept`), call again.
 #[uniffi::remote(Enum)]
 pub enum InviteAnswer {
-    Stored { invite_id: String, state: LinkState },
-    ContactKeyChanged { contact_id: String },
+    /// `left_out` as `CreatedLinkData.left_out`.
+    Stored {
+        invite_id: String,
+        state: LinkState,
+        left_out: u32,
+    },
+    ContactKeyChanged {
+        contact_id: String,
+    },
 }
 
 /// A link the server stored. `link` carries the link key after `#key=`: copy it, show `display`.
@@ -46,6 +53,9 @@ pub struct CreatedLinkData {
     pub share_id: String,
     pub link: SecretString,
     pub display: SecretString,
+    /// A folder link: how many items in the folder are not shared, because this device does not show
+    /// them there yet.
+    pub left_out: u32,
 }
 
 /// One link of the account: to a file, to a bundle of files, or to a folder.
@@ -166,6 +176,7 @@ impl ShareServiceHandle {
             display: SecretString::from(display_form(&created.link)),
             link: SecretString::from(std::mem::take(&mut *created.link)),
             share_id: created.share_id,
+            left_out: 0,
         })
     }
 
@@ -304,9 +315,12 @@ impl ShareServiceHandle {
 
     /// A live link to a folder; `access_level` is `view`, `add` or `edit`. `custody_seen` and
     /// `custody_unreadable` are the device's custody memory. `too_many_links` is the server's limit.
+    /// Only what this device shows in the folder is shared, `store` being its own; before its first
+    /// sync ended, or when it shows nothing of what is there, the answer is `Unavailable`.
     #[allow(clippy::too_many_arguments)]
     pub fn create_folder_link(
         &self,
+        store: Arc<StoreHandle>,
         app_url: String,
         folder_id: String,
         access_level: String,
@@ -330,19 +344,20 @@ impl ShareServiceHandle {
             passphrase: passphrase.map(SecretString::into_zeroizing),
             custody: CustodyMemory::new(custody_seen, custody_unreadable),
         };
-        let created = self
+        let (created, left_out) = self
             .root
             .runtime
             .block_on(
                 self.root
                     .client
-                    .create_folder_link(input, |id| record_custody(&*custody, id)),
+                    .create_shown_folder_link(&store.store, input, |id| record_custody(&*custody, id)),
             )
             .map_err(map_share_error)?;
         Ok(CreatedLinkData {
             display: SecretString::from(display_form(&created.link)),
             link: secret(created.link),
             share_id: created.share_id,
+            left_out,
         })
     }
 
@@ -361,7 +376,8 @@ impl ShareServiceHandle {
     }
 
     /// A person share of a folder by email; set its level with `set_invite_permission`.
-    /// `shared_folders_write` is the server's `shared_folders_v1` flag, read now.
+    /// `shared_folders_write` is the server's `shared_folders_v1` flag, read now. What is shared as for
+    /// `create_folder_link`.
     #[allow(clippy::too_many_arguments)]
     pub fn create_folder_invite(
         &self,
@@ -569,6 +585,7 @@ impl ShareServiceHandle {
             share_id: created.id,
             link: secret(created.link),
             display: SecretString::from(created.display),
+            left_out: 0,
         })
     }
 
@@ -865,6 +882,7 @@ mod share_error_tests {
             share_id: "8d2f0000-0000-4000-8000-000000000001".into(),
             display: SecretString::from(display_form(&link)),
             link: SecretString::from(link),
+            left_out: 0,
         };
         let printed = format!("{created:?}");
         assert!(printed.contains("8d2f0000-0000-4000-8000-000000000001"), "{printed}");

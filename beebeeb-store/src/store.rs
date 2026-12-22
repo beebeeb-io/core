@@ -511,6 +511,23 @@ impl Store {
         ids.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
     }
 
+    /// Everything live below a folder, down through live folders: id, parent and whether it is a
+    /// folder. `None` before the account's tree was read to its end once.
+    pub fn shown_below(&self, folder_id: &str) -> Result<Option<Vec<(String, String, bool)>>> {
+        let metadata = SyncStore::load_metadata(self).map_err(|_| StoreError::InvalidValue("invalid sync metadata"))?;
+        if metadata.position.seq_id <= 0 {
+            return Ok(None);
+        }
+        let mut statement = self.conn().prepare(&format!(
+            "WITH RECURSIVE below(id,parent_id,is_folder) AS (SELECT ?1, NULL, 1 \
+             UNION SELECT nodes.id, nodes.parent_id, nodes.is_folder FROM below CROSS JOIN nodes ON nodes.parent_id=below.id \
+             WHERE below.is_folder AND NOT {TRASHED}) \
+             SELECT id, parent_id, is_folder FROM below WHERE parent_id IS NOT NULL"
+        ))?;
+        let rows = statement.query_map([folder_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+        rows.collect::<rusqlite::Result<Vec<_>>>().map(Some).map_err(Into::into)
+    }
+
     pub fn delete_node(&mut self, id: &str) -> Result<bool> {
         Ok(self.conn_mut().execute("DELETE FROM nodes WHERE id=?1", [id])? != 0)
     }

@@ -35,7 +35,10 @@
 //! invites and no custody record, shared folders on) is refused with
 //! [`ShareFlowError::FolderNeedsUpgrade`]; web runs the upgrade (`folder-custody-upgrade.ts`), which
 //! is not ported. Web takes the same refusal when its upgrade runner is absent. Nothing is written.
-use std::collections::VecDeque;
+//!
+//! A host with a tree of its own names the rows it shows ([`FolderShare::take_only`]): only those
+//! get a key, whatever else the server lists.
+use std::collections::{HashMap, VecDeque};
 
 use serde_json::{Value, json};
 
@@ -62,6 +65,43 @@ pub struct FolderInviteInput<'a> {
     /// Required: `Compared(fingerprint)` of the host's mark for this person (a different server key
     /// ends in [`InviteOutcome::PeerKeyChanged`], nothing sealed) or `NotCompared`.
     pub peer_key: PeerKeyExpectation,
+}
+
+/// Which rows below the folder its members get the keys of.
+#[derive(Debug, Default)]
+pub enum FolderRows {
+    /// Every row the server lists there: for a host that keeps no tree.
+    #[default]
+    AsListed,
+    /// Only the rows this device shows there, each in the folder it shows it in.
+    Shown(ShownRows),
+}
+
+/// The rows a device shows below a folder: by id, the folder a row is in and whether it is one.
+#[derive(Debug, Default)]
+pub struct ShownRows(HashMap<String, (String, bool)>);
+
+impl FromIterator<(String, String, bool)> for ShownRows {
+    /// `(id, parent id, is folder)`, canonical ids.
+    fn from_iter<T: IntoIterator<Item = (String, String, bool)>>(rows: T) -> Self {
+        Self(
+            rows.into_iter()
+                .map(|(id, parent_id, is_folder)| (id, (parent_id, is_folder)))
+                .collect(),
+        )
+    }
+}
+
+impl FolderRows {
+    fn takes(&self, id: &str, parent_id: &str, is_folder: bool) -> bool {
+        match self {
+            Self::AsListed => true,
+            Self::Shown(shown) => shown
+                .0
+                .get(id)
+                .is_some_and(|(parent, folder)| parent == parent_id && *folder == is_folder),
+        }
+    }
 }
 
 /// A request to send. `mark_custody_seen` is a folder id the host must add to its durable custody
@@ -146,6 +186,8 @@ pub struct FolderShare {
     keyed: Option<Keyed>,
     active: Vec<SentInvite>,
     peer_key: PeerKeyExpectation,
+    rows: FolderRows,
+    left_out: usize,
 }
 
 impl std::fmt::Debug for FolderShare {
@@ -208,7 +250,21 @@ impl FolderShare {
             keyed: None,
             active: Vec::new(),
             peer_key: PeerKeyExpectation::NotCompared,
+            rows: FolderRows::AsListed,
+            left_out: 0,
         })
+    }
+
+    /// Says which rows get a key, right after the start. One that is left out is not looked into.
+    /// When the server lists rows and none of them is taken, the flow ends in
+    /// [`ShareFlowError::Protocol`] and nothing is shared.
+    pub fn take_only(&mut self, rows: FolderRows) {
+        self.rows = rows;
+    }
+
+    /// How many rows the server listed that got no key.
+    pub fn left_out(&self) -> usize {
+        self.left_out
     }
 
     /// A person share of a folder (web `share-dialog.tsx` folder branch).
@@ -365,6 +421,10 @@ impl FolderShare {
                     // The child's id is HKDF info for its key and its wrap.
                     let id = super::canonical_item_id(id, "child id")?.to_owned();
                     let is_folder = file.get("is_folder").and_then(Value::as_bool).unwrap_or(false);
+                    if !self.rows.takes(&id, &parent, is_folder) {
+                        self.left_out += 1;
+                        continue;
+                    }
                     if is_folder {
                         queue.push_back(id.clone());
                     }
@@ -386,6 +446,9 @@ impl FolderShare {
                             children,
                         };
                         Ok(send(request))
+                    }
+                    None if children.is_empty() && self.left_out > 0 => {
+                        Err(ShareFlowError::Protocol("no listed row is shown here"))
                     }
                     None => self.finish(children),
                 }
