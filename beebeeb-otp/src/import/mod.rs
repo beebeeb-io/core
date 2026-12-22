@@ -1,0 +1,260 @@
+//! Reading the files of other apps. Every format has its own file with `sniff` (is this mine?) and `read`.
+//! The format is found by looking at the content, never by the name of the file.
+
+mod aegis;
+mod apply;
+mod ente;
+pub(crate) mod google;
+mod plain;
+mod raivo;
+mod twofas;
+
+use std::fmt;
+
+use zeroize::Zeroizing;
+
+use crate::item::{OtpDetails, OtpEarlier, OtpOptions, clean_line, clean_note};
+use crate::{OtpError, backup};
+
+/// The largest file that is looked at.
+pub const MAX_FILE_BYTES: usize = 32 * 1024 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    GoogleAuthenticator,
+    Aegis,
+    TwoFas,
+    EnteAuth,
+    Raivo,
+    PlainLinks,
+    BeebeebBackup,
+}
+
+/// The apps in the order of the import screen.
+pub fn sources() -> Vec<Source> {
+    vec![
+        Source::GoogleAuthenticator,
+        Source::Aegis,
+        Source::TwoFas,
+        Source::EnteAuth,
+        Source::Raivo,
+        Source::PlainLinks,
+        Source::BeebeebBackup,
+    ]
+}
+
+/// Why a code of the other app was left out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkipReason {
+    SteamCode,
+    UnknownKind,
+    UnknownAlgorithm,
+    DigitsNotSupported,
+    NoKey,
+    BadKey,
+    DeletedThere,
+}
+
+/// A code that was left out. `name` is for a person and never holds a part of a key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Skipped {
+    pub name: String,
+    pub reason: SkipReason,
+}
+
+impl Skipped {
+    pub(crate) fn new(name: &str, reason: SkipReason) -> Self {
+        Self {
+            name: clean_line(name),
+            reason,
+        }
+    }
+}
+
+/// One code of an export. Build it with `..ParsedCode::default()`; texts are cleaned by `OtpImport::new`.
+#[derive(Clone, Default)]
+pub struct ParsedCode {
+    pub service: String,
+    pub account: String,
+    pub note: String,
+    /// The name of its group.
+    pub group: Option<String>,
+    pub favorite: bool,
+    pub options: OtpOptions,
+    pub secret: Zeroizing<Vec<u8>>,
+    /// In the Trash of the other app since then.
+    pub trashed_at_ms: Option<i64>,
+    /// Only from our own backup file.
+    pub ours: Option<OurParts>,
+}
+
+/// What only our own backup file knows of a code.
+#[derive(Debug, Clone, Default)]
+pub struct OurParts {
+    pub id: String,
+    pub issuer: String,
+    pub sites: Vec<String>,
+    pub created_at_ms: i64,
+    pub earlier: Vec<OtpEarlier>,
+}
+
+impl fmt::Debug for ParsedCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ParsedCode")
+            .field("options", &self.options)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What a reader gives back: the codes in the order of the other app.
+#[derive(Debug, Clone, Default)]
+pub struct Parsed {
+    pub(crate) codes: Vec<ParsedCode>,
+    pub(crate) skipped: Vec<Skipped>,
+    /// The names of the groups in the order of the other app; groups that are not in it come after.
+    pub(crate) group_order: Vec<String>,
+}
+
+/// An export that was read and can be added to the vault. `rows` is in `apply.rs`.
+#[derive(Debug, Clone)]
+pub struct OtpImport {
+    pub(crate) source: Source,
+    pub(crate) parsed: Parsed,
+}
+
+impl OtpImport {
+    /// Cleans the texts, and leaves out what can make no codes. `NothingFound` when there is nothing to show at all.
+    pub(crate) fn new(source: Source, parsed: Parsed) -> Result<Self, OtpError> {
+        let mut clean = Parsed {
+            skipped: parsed.skipped,
+            ..Parsed::default()
+        };
+        for mut code in parsed.codes {
+            code.clean();
+            match code.fault() {
+                Some(reason) => clean.skipped.push(Skipped::new(code.name(), reason)),
+                None => clean.codes.push(code),
+            }
+        }
+        for name in parsed.group_order {
+            let name = clean_line(&name);
+            if !name.is_empty() && !clean.group_order.contains(&name) {
+                clean.group_order.push(name);
+            }
+        }
+        if clean.codes.is_empty() && clean.skipped.is_empty() {
+            return Err(OtpError::NothingFound);
+        }
+        Ok(Self { source, parsed: clean })
+    }
+
+    pub fn source(&self) -> Source {
+        self.source
+    }
+
+    pub fn skipped(&self) -> Vec<Skipped> {
+        self.parsed.skipped.clone()
+    }
+}
+
+impl ParsedCode {
+    /// Its name for a list: the service, else the account.
+    pub(crate) fn name(&self) -> &str {
+        if self.service.is_empty() {
+            &self.account
+        } else {
+            &self.service
+        }
+    }
+
+    pub(crate) fn details(&self, group_id: Option<String>) -> OtpDetails {
+        OtpDetails {
+            service: self.service.clone(),
+            account: self.account.clone(),
+            note: self.note.clone(),
+            group_id,
+            favorite: self.favorite,
+        }
+    }
+
+    /// Without a service the account becomes the name, so that a row always says something.
+    fn clean(&mut self) {
+        self.service = clean_line(&self.service);
+        self.account = clean_line(&self.account);
+        self.note = clean_note(&self.note);
+        self.group = self.group.as_deref().map(clean_line).filter(|name| !name.is_empty());
+        if self.service.is_empty() {
+            self.service = std::mem::take(&mut self.account);
+        }
+    }
+
+    fn fault(&self) -> Option<SkipReason> {
+        if self.secret.is_empty() {
+            return Some(SkipReason::NoKey);
+        }
+        if self.secret.len() > crate::base32::MAX_SECRET_BYTES {
+            return Some(SkipReason::BadKey);
+        }
+        if !(crate::code::MIN_DIGITS..=crate::code::MAX_DIGITS).contains(&self.options.digits) {
+            return Some(SkipReason::DigitsNotSupported);
+        }
+        crate::code::check_options(&self.options)
+            .err()
+            .map(|_| SkipReason::UnknownKind)
+    }
+}
+
+/// How one code of an export stands to the vault.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImportState {
+    New,
+    AlreadyHere,
+    InTrash,
+}
+
+/// One line of the overview before importing. `index` is what `picks` takes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportRow {
+    pub index: u32,
+    pub service: String,
+    pub account: String,
+    pub letter: String,
+    pub tone: u8,
+    pub group: Option<String>,
+    pub state: ImportState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ImportReport {
+    pub added: u32,
+    pub restored: u32,
+    pub already_here: u32,
+}
+
+/// Reads an export of any app we know, or our own backup file. The name of the file decides nothing.
+/// `NeedsPassword` when it is locked and there is no password; an empty one counts as none.
+pub fn read_file(_file_name: &str, bytes: &[u8], password: Option<&str>) -> Result<OtpImport, OtpError> {
+    type Sniff = fn(&[u8]) -> bool;
+    type Read = fn(&[u8], Option<&str>) -> Result<Parsed, OtpError>;
+    // The narrow ones first: Ente's list also is a list of links, and that is last.
+    const READERS: [(Source, Sniff, Read); 7] = [
+        (Source::BeebeebBackup, backup::sniff, backup::read),
+        (Source::Aegis, aegis::sniff, aegis::read),
+        (Source::TwoFas, twofas::sniff, twofas::read),
+        (Source::Raivo, raivo::sniff, raivo::read),
+        (Source::GoogleAuthenticator, google::sniff, google::read),
+        (Source::EnteAuth, ente::sniff, ente::read),
+        (Source::PlainLinks, plain::sniff, plain::read),
+    ];
+
+    if bytes.len() > MAX_FILE_BYTES {
+        return Err(OtpError::TooLarge);
+    }
+    let password = password.filter(|password| !password.is_empty());
+    for (source, sniff, read) in READERS {
+        if sniff(bytes) {
+            return OtpImport::new(source, read(bytes, password)?);
+        }
+    }
+    Err(OtpError::NotRecognized)
+}

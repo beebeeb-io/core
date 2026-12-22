@@ -1,0 +1,30 @@
+[package]
+name = "beebeeb-otp"
+description = "Two-factor codes: making them, reading the exports of other apps, the encrypted vault, backup files and sync"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+beebeeb-core = { path = "../beebeeb-core", default-features = false }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+zeroize = { version = "1", features = ["derive"] }
+subtle = "2.6"
+rand = "0.8"
+uuid = { version = "1", features = ["v4"] }
+base64 = "0.23"
+unicode-normalization = "0.1"
+hmac = "0.12"
+sha1 = "0.10"
+sha2 = "0.10"
+argon2 = { version = "0.5", features = ["zeroize"] }
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
+# The exports of other apps: Aegis (scrypt, AES-GCM), 2FAS (PBKDF2, AES-GCM) and Ente Auth (Argon2id with
+# libsodium's secretstream, which is built from ChaCha20 and Poly1305).
+aes-gcm = { version = "0.10", features = ["zeroize"] }
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+scrypt = { version = "0.11", default-features = false }
+chacha20 = { version = "0.9", features = ["zeroize"] }
+poly1305 = { version = "0.8", features = ["zeroize"] }
