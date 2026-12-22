@@ -29,6 +29,7 @@ mod offers;
 mod passkey;
 mod plan_state;
 mod platform_services;
+mod received_link;
 mod request_seal;
 mod secret_types;
 mod services;
