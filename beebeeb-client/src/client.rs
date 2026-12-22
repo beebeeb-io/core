@@ -12,7 +12,8 @@ use std::time::Duration;
 use beebeeb_api::RawEndpoint;
 use beebeeb_api::flows::{AppLockDevice, CallRefused, LockFlow, LockState, StartFacts, call_may_run};
 pub use beebeeb_api::flows::{Call, LockedAction};
-use beebeeb_api::{ApiError, ClientIdentity, Endpoint, RequestBuilder};
+use beebeeb_api::{ApiError, ClientIdentity, Endpoint, FlowRequest, RequestBuilder};
+use beebeeb_core::auth_flow::{HttpRequest, HttpResponse, RequestAuth};
 use beebeeb_core::kdf::MasterKey;
 use serde::{Serialize, de::DeserializeOwned};
 use zeroize::Zeroizing;
@@ -393,7 +394,7 @@ impl Client {
         }
     }
 
-    pub(crate) fn with_lock_flow<R>(&self, step: impl FnOnce(&mut LockFlow) -> R) -> Result<R, ClientError> {
+    pub fn with_lock_flow<R>(&self, step: impl FnOnce(&mut LockFlow) -> R) -> Result<R, ClientError> {
         let mut cell = self.lock.lock().map_err(|_| ClientError::State)?;
         Ok(step(&mut cell.flow))
     }
@@ -413,6 +414,97 @@ impl Client {
             }
             Ok(self.put_session(authentication, session))
         })?
+    }
+
+    /// Installs a session the host already holds: in memory only, nothing is stored. Refused
+    /// while the vault is closed, as [`Self::set_session`] is. A lock that is signed out is open
+    /// afterwards; any other lock state stays as it is.
+    pub fn adopt_session(
+        &self,
+        api_url: &str,
+        token: String,
+        owner: String,
+        master_key: MasterKey,
+    ) -> Result<Session, ClientError> {
+        self.with_session(|authentication, flow| {
+            if flow.state() == LockState::VaultClosed {
+                return Err(ClientError::VaultClosed);
+            }
+            let next = self.generation().saturating_add(1);
+            let session = Session::from_authenticated(api_url, token, owner, master_key, next)
+                .map_err(|_| ClientError::InvalidAuthentication)?;
+            self.put_session(authentication, &session);
+            if flow.state() == LockState::SignedOut {
+                let _ = flow.known_device_unlocked();
+            }
+            Ok(session)
+        })?
+    }
+
+    /// The start of the lock for a host that keeps the key itself ([`Self::adopt_session`]);
+    /// `start_from_store` is the one for core's store. Once, before any session is installed.
+    pub fn start_lock(&self, facts: StartFacts) -> Result<(), ClientError> {
+        self.with_session(|authentication, flow| {
+            if flow.state() != LockState::SignedOut || authentication.is_some() {
+                return Err(ClientError::InvalidAuthentication);
+            }
+            *flow = LockFlow::at_start(facts);
+            Ok(())
+        })?
+    }
+
+    /// The one request door of a host: the step flows' requests, and the calls core has no typed
+    /// function for. Only the configured server, only `/api/v1/` paths. The answer is returned
+    /// whatever its status. A request on the session is work: a closed vault refuses it.
+    pub async fn send_flow(
+        &self,
+        request: HttpRequest,
+        confirm_token: Option<&str>,
+    ) -> Result<HttpResponse, ClientError> {
+        if !crate::transport::is_api_path(&request.path) {
+            return Err(TransportError::Configuration.into());
+        }
+        let on_session = request.auth == RequestAuth::Session;
+        if on_session {
+            self.work_call()?;
+        }
+        // These answer 401 to a refused password as they do to a dead session.
+        let step_up = request.path.starts_with("/api/v1/auth/confirm")
+            || request.path.starts_with("/api/v1/auth/password-proof/");
+        let generation = self.generation();
+        let mut builder = self.request_builder();
+        if on_session {
+            let authentication = self.authentication.lock().map_err(|_| ClientError::State)?;
+            let authentication = authentication.as_ref().ok_or(ClientError::InvalidAuthentication)?;
+            if authentication.generation != generation {
+                return Err(ClientError::StaleAccount);
+            }
+            builder = builder.with_auth(authentication.token.as_str(), authentication.expected_user.clone());
+        }
+        if let Some(confirm_token) = confirm_token {
+            builder = builder.with_confirmation(confirm_token);
+        }
+        let flow = FlowRequest::new(request);
+        let answer = self
+            .transport
+            .send(flow.build(builder)?, flow.max_response_bytes())
+            .await?;
+        if generation != self.generation() {
+            return Err(ClientError::StaleAccount);
+        }
+        if on_session && !(200..=299).contains(&answer.status) {
+            let error =
+                beebeeb_core::api_error::ServerError::parse_body(answer.status, &String::from_utf8_lossy(&answer.body));
+            if error.is_code("account_mismatch") {
+                self.events.emit(EngineEvent::AccountMismatch);
+                return Err(ClientError::Api(ApiError::Server(error)));
+            }
+            // Some routes answer 401 to a wrong code: only the session's own refusal ends it.
+            if error.status == 401 && !step_up && (error.is_code("unauthorized") || error.is_code("session_expired")) {
+                self.session_expired(generation);
+            }
+        }
+        flow.answer(answer).map_err(ClientError::Api)
     }
 
     pub(crate) fn install_session(&self, session: &Session) -> Result<u64, ClientError> {
@@ -524,12 +616,12 @@ impl Client {
     /// Drops the key and the token. An app that held the key (`Open`, `ScreenLocked`) is left
     /// with a closed vault: the stored session is still there, and only the strong unlock
     /// loads its key again. A sign-out follows with [`Self::sign_out_authentication`].
-    pub(crate) fn clear_authentication(&self) -> Result<u64, ClientError> {
+    pub fn clear_authentication(&self) -> Result<u64, ClientError> {
         self.drop_session(LockFlow::session_ended)
     }
 
     /// [`Self::clear_authentication`] for a sign-out: the app is signed out, not closed.
-    pub(crate) fn sign_out_authentication(&self) -> Result<u64, ClientError> {
+    pub fn sign_out_authentication(&self) -> Result<u64, ClientError> {
         let generation = self.drop_session(|flow| {
             self.sign_outs.fetch_add(1, Ordering::AcqRel);
             flow.signed_out();

@@ -20,6 +20,8 @@ mod backup;
 mod chunk_decryptor;
 mod contacts;
 mod key_entry;
+mod key_owner;
+mod lock;
 mod offers;
 mod passkey;
 mod platform_services;
