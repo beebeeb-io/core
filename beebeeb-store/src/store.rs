@@ -368,7 +368,7 @@ impl Store {
         limit: usize,
     ) -> Result<(Vec<Node>, Option<String>)> {
         let after = after
-            .map(|cursor| serde_json::from_str::<(i64, String)>(cursor))
+            .map(serde_json::from_str::<(i64, String)>)
             .transpose()
             .map_err(|_| StoreError::InvalidValue("invalid page cursor"))?;
         let (after_ms, after_id) = after.unwrap_or((i64::MAX, String::new()));

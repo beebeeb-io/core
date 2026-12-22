@@ -31,13 +31,28 @@ pub fn storage_kind(filename: &str, mime_type: Option<&str>) -> StorageKind {
         StorageKind::Other
     } else if mime.starts_with("video/") {
         StorageKind::Video
-    } else if mime.starts_with("image/") {
-        StorageKind::Photo
-    } else if matches!(
-        ext.as_str(),
-        "jpg" | "jpeg" | "png" | "gif" | "heic" | "heif" | "webp" | "bmp" | "tif" | "tiff" | "dng" | "raw" | "cr2"
-            | "cr3" | "nef" | "arw" | "raf"
-    ) {
+    } else if mime.starts_with("image/")
+        || matches!(
+            ext.as_str(),
+            "jpg"
+                | "jpeg"
+                | "png"
+                | "gif"
+                | "heic"
+                | "heif"
+                | "webp"
+                | "bmp"
+                | "tif"
+                | "tiff"
+                | "dng"
+                | "raw"
+                | "cr2"
+                | "cr3"
+                | "nef"
+                | "arw"
+                | "raf"
+        )
+    {
         StorageKind::Photo
     } else if matches!(ext.as_str(), "mp4" | "mov" | "m4v" | "avi" | "mkv" | "webm" | "3gp") {
         StorageKind::Video
@@ -53,8 +68,30 @@ pub fn storage_kind(filename: &str, mime_type: Option<&str>) -> StorageKind {
         )
         || matches!(
             ext.as_str(),
-            "pdf" | "doc" | "docx" | "odt" | "rtf" | "txt" | "md" | "xls" | "xlsx" | "ods" | "csv" | "ppt" | "pptx"
-                | "odp" | "key" | "pages" | "numbers" | "epub" | "html" | "htm" | "json" | "xml" | "yml" | "yaml"
+            "pdf"
+                | "doc"
+                | "docx"
+                | "odt"
+                | "rtf"
+                | "txt"
+                | "md"
+                | "xls"
+                | "xlsx"
+                | "ods"
+                | "csv"
+                | "ppt"
+                | "pptx"
+                | "odp"
+                | "key"
+                | "pages"
+                | "numbers"
+                | "epub"
+                | "html"
+                | "htm"
+                | "json"
+                | "xml"
+                | "yml"
+                | "yaml"
                 | "tex"
         )
     {
