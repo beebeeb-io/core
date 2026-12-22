@@ -205,6 +205,7 @@ fn step(next: Result<Next, String>) -> Result<KeyEntryStep, KeyEntryFfiError> {
                 body_json: body,
                 needs_session: true,
                 confirm_token: None,
+                pilot_key: None,
             });
         }
         Next::Done(Done::Status(status)) => step.status = Some(status.into()),

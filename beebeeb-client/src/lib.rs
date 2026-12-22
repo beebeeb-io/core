@@ -5,6 +5,8 @@ mod backup_guard;
 mod chunk_transport;
 mod client;
 mod events;
+#[cfg(any(feature = "files", feature = "store"))]
+mod row_keys;
 mod runtime;
 mod secrets;
 mod session;

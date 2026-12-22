@@ -20,7 +20,10 @@ use beebeeb_types::limits::MemoryBudget;
 use tokio::sync::broadcast;
 use zeroize::Zeroizing;
 
-use crate::{Client, ClientError, EngineEvent, EngineEvents, SessionKey};
+use crate::{
+    Client, ClientError, EngineEvent, EngineEvents, SessionKey,
+    row_keys::{self, RowKeyError, RowKeyMaterial},
+};
 
 pub use beebeeb_transfer::{DownloadOutcome, download};
 
@@ -83,8 +86,27 @@ pub enum DownloadServiceError {
     HandOff { frame_size: u64, context_limit: u64 },
     #[error("publishing the downloaded file failed")]
     Publish,
+    /// The file came through a file request or a shared folder and the key it was sealed with
+    /// cannot be read. No other key is tried.
+    #[error("the key of this file is not available")]
+    KeyUnavailable,
     #[error(transparent)]
     Client(#[from] ClientError),
+}
+
+impl From<RowKeyError> for DownloadServiceError {
+    fn from(error: RowKeyError) -> Self {
+        match error {
+            RowKeyError::Unavailable => Self::KeyUnavailable,
+            RowKeyError::Client(error) => Self::Client(error),
+        }
+    }
+}
+
+/// The authenticated metadata of a file, with the key its content is under.
+struct FileKeys {
+    metadata: NameMetadata,
+    content_key: FileKey,
 }
 
 pub struct DownloadService {
@@ -170,7 +192,8 @@ impl DownloadService {
         now_ms: i64,
     ) -> Result<DownloadResult, DownloadServiceError> {
         let session_key = self.client.held_key()?;
-        let metadata = self.metadata(file, &session_key)?;
+        self.make_row_ready(file, &session_key).await?;
+        let FileKeys { metadata, content_key } = self.file_keys(file, &session_key)?;
         self.check_counter_before_authentication(file, &metadata)?;
         let (cache_key, version_id) = cache_identity(file, &metadata);
         let cached = {
@@ -200,7 +223,10 @@ impl DownloadService {
         let outcome = self
             .save_internal(
                 file,
-                &metadata,
+                FileKeys {
+                    metadata: metadata.clone(),
+                    content_key,
+                },
                 &session_key,
                 &directory,
                 &name,
@@ -246,9 +272,80 @@ impl DownloadService {
     ) -> Result<DownloadResult, DownloadServiceError> {
         self.client.person_call(crate::LockedAction::ViewFiles)?;
         let session_key = self.client.held_key()?;
-        let metadata = self.metadata(file, &session_key)?;
-        self.save_internal(file, &metadata, &session_key, directory, output_name, None)
+        self.make_row_ready(file, &session_key).await?;
+        let keys = self.file_keys(file, &session_key)?;
+        self.save_internal(file, keys, &session_key, directory, output_name, None)
             .await
+    }
+
+    /// Reads from the server how `file` is sealed, when neither this process nor the store knows
+    /// its row: a caller that kept a [`DownloadFile`] over a restart asks this before it opens
+    /// it. A file whose content is on this device already needs nothing.
+    pub async fn prepare_row(&self, file: &DownloadFile) -> Result<(), DownloadServiceError> {
+        self.client.person_call(crate::LockedAction::ViewFiles)?;
+        let session_key = self.client.held_key()?;
+        if !self.client.row_is_known(&file.file_id) && self.row_material(&file.file_id)?.is_none() {
+            let cached = decrypt_file_metadata(session_key.master_key(), &file.file_id, &file.name_encrypted)
+                .is_ok_and(|metadata| self.is_cached(&cache_identity(file, &metadata).0));
+            if cached {
+                return Ok(());
+            }
+            self.client.get_file_inner(&file.file_id).await?;
+        }
+        self.make_row_ready(file, &session_key).await
+    }
+
+    fn is_cached(&self, cache_key: &str) -> bool {
+        self.store
+            .lock()
+            .ok()
+            .and_then(|store| store.cache_entry(AssetClass::Cache, cache_key).ok().flatten())
+            .is_some_and(|entry| std::path::Path::new(&entry.path).is_file())
+    }
+
+    /// The sealed key of a row that is not under the account key, as this device holds it.
+    fn row_material(&self, file_id: &str) -> Result<Option<RowKeyMaterial>, DownloadServiceError> {
+        if let Some(held) = self.client.held_row_material(file_id) {
+            return Ok(Some(held));
+        }
+        let stored = self
+            .store
+            .lock()
+            .map_err(|_| DownloadServiceError::State)?
+            .sync_position(&row_key_scope(file_id))
+            .map_err(|_| DownloadServiceError::State)?;
+        Ok(stored.and_then(|stored| serde_json::from_slice(&stored).ok()))
+    }
+
+    /// Has the key of a row that is not under the account key ready, and keeps it (sealed) in the
+    /// store, so a file kept on this device opens without a network after a restart.
+    pub(crate) async fn make_row_ready(
+        &self,
+        file: &DownloadFile,
+        session_key: &SessionKey,
+    ) -> Result<(), DownloadServiceError> {
+        let id = &file.file_id;
+        let held = self.row_material(id)?;
+        if held.is_none() && !self.client.row_is_special(id) {
+            return Ok(());
+        }
+        let master = session_key.master_key();
+        let material = match held {
+            Some(held) if row_keys::open(master, id, &file.name_encrypted, &held).is_ok() => held,
+            _ => self.client.row_material(master, id, &file.name_encrypted).await?,
+        };
+        if !session_key.is_current(&self.client) {
+            return Err(ClientError::StaleAccount.into());
+        }
+        let bytes = serde_json::to_vec(&material).map_err(|_| DownloadServiceError::State)?;
+        let scope = row_key_scope(id);
+        let mut store = self.store.lock().map_err(|_| DownloadServiceError::State)?;
+        if store.sync_position(&scope).ok().flatten().as_ref() != Some(&bytes) {
+            store
+                .set_sync_position(&scope, &bytes)
+                .map_err(|_| DownloadServiceError::State)?;
+        }
+        Ok(())
     }
 
     /// Plaintext bytes `range` of a v2 file for a video player, up to the
@@ -269,6 +366,7 @@ impl DownloadService {
         if file.chunk_size_bytes == 0 || file.chunk_count == 0 {
             return Err(DownloadServiceError::InvalidDescription);
         }
+        self.make_row_ready(file, &self.client.held_key()?).await?;
         let mut reader = self.range_reader_inner(file)?;
         if reader.metadata.chunk_format != ExpectedChunkFormat::V2 || reader.metadata.version.is_none() {
             return Err(DownloadServiceError::InvalidDescription);
@@ -286,12 +384,14 @@ impl DownloadService {
     /// v1 frames carry no position or version binding (I9): the same gap the whole-file read has.
     pub async fn read_range(&self, file: &DownloadFile, range: Range<u64>) -> Result<Vec<u8>, DownloadServiceError> {
         self.client.person_call(crate::LockedAction::ViewFiles)?;
+        self.make_row_ready(file, &self.client.held_key()?).await?;
         let mut reader = self.range_reader_inner(file)?;
         self.read_with_inner(&mut reader, range).await
     }
 
     /// A reader of one recorded version of `file`: its pin and commitment come from the file's
-    /// authenticated metadata, never a server field.
+    /// authenticated metadata, never a server field. The key of a file from a file request or a
+    /// shared folder has to be on this device: [`Self::prepare_row`] reads it.
     pub fn range_reader(&self, file: &DownloadFile) -> Result<RangeReader, DownloadServiceError> {
         self.client.person_call(crate::LockedAction::ViewFiles)?;
         self.range_reader_inner(file)
@@ -309,7 +409,7 @@ impl DownloadService {
             });
         }
         let session_key = self.client.held_key()?;
-        let metadata = self.metadata(file, &session_key)?;
+        let FileKeys { metadata, content_key } = self.file_keys(file, &session_key)?;
         self.check_counter_before_authentication(file, &metadata)?;
         let overhead = u64::from(file.chunk_count)
             .checked_mul(28)
@@ -328,10 +428,11 @@ impl DownloadService {
             metadata,
             geometry,
             generation: session_key.generation(),
+            content_key,
             opener: None,
         };
         // A geometry no real version has is refused before anything is fetched (I2).
-        reader.opener = Some(reader.new_opener(&session_key)?);
+        reader.opener = Some(reader.new_opener()?);
         Ok(reader)
     }
 
@@ -384,7 +485,7 @@ impl DownloadService {
             .as_ref()
             .is_none_or(|opener| (first..=last).any(|index| opener.is_opened(index)));
         if reopened {
-            reader.opener = Some(reader.new_opener(&session_key)?);
+            reader.opener = Some(reader.new_opener()?);
         }
         let mut opener = reader.opener.take().ok_or(DownloadServiceError::State)?;
         let result = self
@@ -607,7 +708,7 @@ impl DownloadService {
     async fn save_internal(
         &self,
         file: &DownloadFile,
-        metadata: &NameMetadata,
+        keys: FileKeys,
         session_key: &SessionKey,
         directory: &TrustedDirectory,
         output_name: &str,
@@ -616,7 +717,8 @@ impl DownloadService {
         if let Some(outcome) = self.check_budget(file)? {
             return Ok(outcome);
         }
-        self.check_counter_before_authentication(file, metadata)?;
+        let FileKeys { metadata, content_key } = keys;
+        self.check_counter_before_authentication(file, &metadata)?;
         self.cancelled
             .lock()
             .map_err(|_| DownloadServiceError::State)?
@@ -627,7 +729,12 @@ impl DownloadService {
         self.emit(DownloadEvent::Started {
             file_id: file.file_id.clone(),
         });
-        let mut decryptor = ChunkDecryptor::for_current_version(session_key.master_key(), &file.file_id, metadata);
+        let mut decryptor = ChunkDecryptor::for_version_with_file_key(
+            content_key,
+            &file.file_id,
+            metadata.chunk_format,
+            metadata.version,
+        );
         let mut written = 0u64;
         for index in 0..file.chunk_count {
             if self
@@ -670,7 +777,7 @@ impl DownloadService {
         if !session_key.is_current(&self.client) {
             return Err(ClientError::StaleAccount.into());
         }
-        self.observe_authenticated_counter(file, metadata)?;
+        self.observe_authenticated_counter(file, &metadata)?;
         output.sync_all().map_err(|_| DownloadServiceError::Publish)?;
         drop(output);
         pending.commit().map_err(|_| DownloadServiceError::Publish)?;
@@ -716,10 +823,26 @@ impl DownloadService {
         }
     }
 
-    fn metadata(&self, file: &DownloadFile, session_key: &SessionKey) -> Result<NameMetadata, DownloadServiceError> {
-        let metadata = decrypt_file_metadata(session_key.master_key(), &file.file_id, &file.name_encrypted)
+    /// A row's own key where it has one, else the account's. A row that is known to have its own
+    /// is never opened with the account's.
+    fn file_keys(&self, file: &DownloadFile, session_key: &SessionKey) -> Result<FileKeys, DownloadServiceError> {
+        let id = &file.file_id;
+        if let Some(material) = self.row_material(id)? {
+            let row = row_keys::open(session_key.master_key(), id, &file.name_encrypted, &material)?;
+            return Ok(FileKeys {
+                metadata: row.metadata,
+                content_key: row.content_key,
+            });
+        }
+        if self.client.row_is_special(id) {
+            return Err(DownloadServiceError::KeyUnavailable);
+        }
+        let metadata = decrypt_file_metadata(session_key.master_key(), id, &file.name_encrypted)
             .map_err(|_| DownloadServiceError::InvalidDescription)?;
-        Ok(metadata)
+        Ok(FileKeys {
+            metadata,
+            content_key: derive_file_key(session_key.master_key(), id.as_bytes()),
+        })
     }
 
     fn check_counter_before_authentication(
@@ -826,6 +949,7 @@ pub struct RangeReader {
     metadata: NameMetadata,
     geometry: Geometry,
     generation: u64,
+    content_key: FileKey,
     opener: Option<RangeOpener>,
 }
 
@@ -843,9 +967,9 @@ impl RangeReader {
         &self.file
     }
 
-    fn new_opener(&self, session_key: &SessionKey) -> Result<RangeOpener, DownloadServiceError> {
+    fn new_opener(&self) -> Result<RangeOpener, DownloadServiceError> {
         RangeOpener::new(
-            derive_file_key(session_key.master_key(), self.file.file_id.as_bytes()),
+            FileKey::from_bytes(*self.content_key.as_bytes()),
             &self.file.file_id,
             self.metadata.chunk_format,
             self.metadata.version,
@@ -860,6 +984,11 @@ impl RangeReader {
 /// (core's archive limit) across two partial chunks.
 pub fn range_read_cap(file: &DownloadFile) -> u64 {
     beebeeb_core::archives::limits::MAX_CENTRAL_DIRECTORY_BYTES.saturating_add(file.chunk_size_bytes.saturating_mul(2))
+}
+
+/// Where the store keeps the sealed key of a row that is not under the account key.
+fn row_key_scope(file_id: &str) -> String {
+    format!("row-key-v1:{file_id}")
 }
 
 fn cache_identity(file: &DownloadFile, metadata: &NameMetadata) -> (String, Vec<u8>) {

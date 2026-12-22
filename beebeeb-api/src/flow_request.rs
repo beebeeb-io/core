@@ -33,6 +33,9 @@ impl FlowRequest {
         if request.auth == RequestAuth::None {
             endpoint = endpoint.public();
         }
+        if let Some(pilot_key) = request.pilot_key_header() {
+            endpoint.add_header("X-Beebeeb-Pilot-Key", pilot_key);
+        }
         Self {
             endpoint,
             body: body.unwrap_or(Value::Null),

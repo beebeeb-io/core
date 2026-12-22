@@ -151,6 +151,9 @@ pub struct Client {
     /// restored around requests, and two overlapping tries would share one count.
     #[cfg(feature = "auth")]
     pub(crate) password_check: tokio::sync::Mutex<()>,
+    /// The sealed keys of rows that are not under the account key, for one account generation.
+    #[cfg(any(feature = "files", feature = "store"))]
+    pub(crate) row_keys: Mutex<crate::row_keys::RowKeyMemory>,
 }
 
 /// What a native client declares. The request builder attaches it only to the
@@ -228,6 +231,8 @@ impl Client {
             }),
             #[cfg(feature = "auth")]
             password_check: tokio::sync::Mutex::new(()),
+            #[cfg(any(feature = "files", feature = "store"))]
+            row_keys: Mutex::default(),
         })
     }
 
@@ -1017,6 +1022,8 @@ impl Client {
         request: beebeeb_core::auth_flow::HttpRequest,
         generation: u64,
     ) -> Result<beebeeb_core::auth_flow::HttpResponse, ClientError> {
+        #[cfg(any(feature = "files", feature = "store"))]
+        let changes = request.method != beebeeb_core::auth_flow::Method::Get;
         let flow = beebeeb_api::FlowRequest::new(request);
         let (builder, session_credentials_present) = {
             let authentication = self.authentication.lock().map_err(|_| ClientError::State)?;
@@ -1049,6 +1056,11 @@ impl Client {
                 self.session_expired(generation);
                 return Err(ClientError::Api(ApiError::Server(error)));
             }
+        }
+        // A folder may just have got or lost a key of its own.
+        #[cfg(any(feature = "files", feature = "store"))]
+        if changes {
+            self.forget_folders(generation);
         }
         flow.answer(answer).map_err(ClientError::Api)
     }

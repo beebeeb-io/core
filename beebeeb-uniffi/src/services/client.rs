@@ -412,5 +412,6 @@ fn flow_request(request: AuthHttpRequest) -> Result<(HttpRequest, Option<Zeroizi
     if !request.needs_session {
         flow.auth = RequestAuth::None;
     }
+    let flow = flow.with_pilot_key(request.pilot_key.map(Zeroizing::new));
     Ok((flow, request.confirm_token.map(Zeroizing::new)))
 }

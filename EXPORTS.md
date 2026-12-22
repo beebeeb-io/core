@@ -111,7 +111,10 @@ token)` reads `GET /api/v1/auth/me` (the user id) or logs that token out. `key_o
 `key_owner_proof`, `key_owner_request` and `key_owner_verdict` say whose a stored key is, and
 `LockFlowHandle` is the two-level lock. Paged reads, bulk Trash, versions, sharing, file requests,
 `ReceivedLinkHandle`, the name, preview and thumbnail rules, `plan_answer`, `account_step` and the
-`linking_*` calls serve the app's screens. The host never states a rule of its own for any of these.
+`linking_*` calls serve the app's screens. `UploadServiceHandle.run_next` sends what is due,
+`publish_pending` is for the app's start and a returning network, and `SignupFlowHandle.set_pilot_key`
+is for a server whose onboarding document requires a pilot key. `ServiceError::KeyUnavailable` and
+`ServiceError::StaleBaseVersion` have cases of their own. The host never states a rule of its own for any of these.
 
 ## Local seals (desktop only, no binding export)
 

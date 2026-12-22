@@ -64,6 +64,8 @@ pub struct SignupPolicy {
     pub terms_version: Option<String>,
     pub terms_url: Option<String>,
     pub privacy_url: Option<String>,
+    /// Sign-up needs a pilot key ([`SignupFlow::set_pilot_key`]).
+    pub pilot_key_required: bool,
 }
 
 impl Default for SignupPolicy {
@@ -79,6 +81,7 @@ impl Default for SignupPolicy {
             terms_version: None,
             terms_url: None,
             privacy_url: None,
+            pilot_key_required: false,
         }
     }
 }
@@ -152,6 +155,11 @@ impl SignupPolicy {
                 .map(str::to_owned),
             terms_url: own_https_url(terms.and_then(|t| t.get("url"))),
             privacy_url: own_https_url(terms.and_then(|t| t.get("privacy_url"))),
+            pilot_key_required: p
+                .get("pilot_key")
+                .and_then(|v| v.get("required"))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
         })
     }
 
@@ -479,6 +487,7 @@ pub struct SignupFlow {
     registering: Registering,
     /// Of the account that was made, for the key entry.
     user_id: String,
+    pilot_key: Option<Zeroizing<String>>,
 }
 
 impl fmt::Debug for SignupFlow {
@@ -501,7 +510,18 @@ impl SignupFlow {
             breach: BreachSlot::default(),
             registering: Registering::No,
             user_id: String::new(),
+            pilot_key: None,
         }
+    }
+
+    /// The pilot key the person typed, for the three requests that need it. Empty takes it back.
+    pub fn set_pilot_key(&mut self, key: &str) {
+        let key = key.trim();
+        self.pilot_key = (!key.is_empty()).then(|| Zeroizing::new(key.to_owned()));
+    }
+
+    fn with_pilot_key(&self, request: HttpRequest) -> HttpRequest {
+        request.with_pilot_key(self.pilot_key.clone().filter(|_| self.policy.pilot_key_required))
     }
 
     pub fn policy(&self) -> &SignupPolicy {
@@ -527,7 +547,7 @@ impl SignupFlow {
         }
         let req = HttpRequest::post(EMAIL_START_PATH, json!({ "email": email }), RequestAuth::None);
         self.email = Some(email);
-        Ok(req)
+        Ok(self.with_pilot_key(req))
     }
 
     /// The same answer for any address (anti-enumeration): only a rate limit or a failure differs.
@@ -535,6 +555,7 @@ impl SignupFlow {
         match resp.status {
             s if (200..300).contains(&s) => Ok(()),
             400 | 422 => Err(SignupError::InvalidEmail),
+            403 if resp.error_code() == Some("pilot_key_required") => Err(SignupError::PilotKeyRequired),
             _ => Err(SignupError::from_status(resp)),
         }
     }
@@ -638,7 +659,7 @@ impl SignupFlow {
         let ticket = self.ticket.as_ref().ok_or(SignupError::TicketExpired)?;
         let start = self.ceremony.start_registration()?;
         self.registering = Registering::Started;
-        Ok(HttpRequest::post(
+        let request = HttpRequest::post(
             REGISTER_START_PATH,
             json!({
                 "email": email,
@@ -646,7 +667,8 @@ impl SignupFlow {
                 "signup_ticket": ticket.as_str(),
             }),
             RequestAuth::None,
-        ))
+        );
+        Ok(self.with_pilot_key(request))
     }
 
     fn registration_refused(&mut self, resp: &HttpResponse) -> SignupError {
@@ -707,7 +729,7 @@ impl SignupFlow {
         if let (Some(version), Some(map)) = (self.policy.terms_version.as_ref(), body.as_object_mut()) {
             map.insert("terms_version".to_string(), json!(version));
         }
-        Ok(HttpRequest::post(REGISTER_FINISH_PATH, body, RequestAuth::None))
+        Ok(self.with_pilot_key(HttpRequest::post(REGISTER_FINISH_PATH, body, RequestAuth::None)))
     }
 
     /// The account exists: the session and the master key for the caller to store.
@@ -731,6 +753,7 @@ impl SignupFlow {
             .to_owned();
         let master_key = self.ceremony.account_created()?;
         self.ticket = None;
+        self.pilot_key = None;
         self.registering = Registering::No;
         self.user_id = user_id.clone();
         Ok(Created {
@@ -770,6 +793,7 @@ impl SignupFlow {
         self.breach = BreachSlot::default();
         self.registering = Registering::No;
         self.user_id.clear();
+        self.pilot_key = None;
     }
 }
 

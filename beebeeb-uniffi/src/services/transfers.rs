@@ -91,6 +91,7 @@ pub struct UploadData {
     pub name: String,
     pub state: String,
     pub attempts: u32,
+    /// "stale_base_version": a newer version of the file was saved than the one this replaces.
     pub last_error: Option<String>,
     /// 0 to 1: the share of its chunks the server has.
     pub progress: f64,
@@ -278,45 +279,73 @@ impl UploadServiceHandle {
             .collect())
     }
 
+    /// Sends up to `limit` chunks of the oldest upload whose turn it is, and says how many the
+    /// server took. One run at a time: a second call while one goes on answers 0. An upload that
+    /// met no network or a busy server waits a while by itself, without a counted try.
     pub fn run_next(
         &self,
         limit: u32,
         network: NetworkSignal,
         transport: Box<dyn ChunkTransport>,
     ) -> Result<u32, ServiceError> {
-        let now_ms = transfer_now_ms().map_err(map_client_error)?;
-        let Some((id, requests)) = self
-            .root
-            .runtime
-            .block_on(self.service.next_transfers(limit as usize, network.into(), now_ms))
-            .map_err(map_client_error)?
-        else {
+        let Some(run) = self.service.begin_run().map_err(map_client_error)? else {
             return Ok(0);
+        };
+        let next = transfer_now_ms().and_then(|now_ms| {
+            self.root
+                .runtime
+                .block_on(run.next(limit as usize, network.into(), now_ms))
+        });
+        let (id, requests, mut outcome) = match next {
+            Ok(Some((id, requests))) => (Some(id), requests, Ok(())),
+            Ok(None) => (None, Vec::new(), Ok(())),
+            Err(error) => (None, Vec::new(), Err(map_client_error(error))),
         };
         let mut completed = 0u32;
         for request in requests {
+            let Some(id) = id.filter(|id| run.goes_on(*id)) else {
+                break;
+            };
             let headers = request
                 .headers
                 .iter()
                 .map(|(name, value)| format!("{name}: {value}"))
                 .collect();
             let status = transport.upload_file(request.url, headers, request.body_path.to_string_lossy().into_owned());
-            self.root
-                .runtime
-                .block_on(self.service.transfer_finished(
-                    id,
-                    &request.ticket,
-                    status,
-                    None,
-                    None,
-                    &[],
-                    transfer_now_ms().map_err(map_client_error)?,
-                ))
-                .map_err(map_client_error)?;
-            report_progress(&self.service, id);
-            completed = completed.saturating_add(1);
+            let reported = transfer_now_ms().and_then(|now_ms| {
+                self.root
+                    .runtime
+                    .block_on(run.finished(id, &request.ticket, status, now_ms))
+            });
+            match reported {
+                Ok(true) => {
+                    report_progress(&self.service, id);
+                    completed = completed.saturating_add(1);
+                }
+                Ok(false) => {}
+                Err(error) => {
+                    outcome = Err(map_client_error(error));
+                    break;
+                }
+            }
         }
+        let ended = transfer_now_ms().and_then(|now_ms| self.root.runtime.block_on(run.end(id, now_ms)));
+        outcome?;
+        ended.map_err(map_client_error)?;
         Ok(completed)
+    }
+
+    /// Sends the keys of files added to a shared folder that still wait to reach its members.
+    /// [`Self::run_next`] ends with it; call it when the app starts and when the network returns,
+    /// so what a restart or a lost connection left behind goes out without a new upload.
+    pub fn publish_pending(&self) -> Result<(), ServiceError> {
+        self.root
+            .runtime
+            .block_on(
+                self.service
+                    .publish_pending(transfer_now_ms().map_err(map_client_error)?),
+            )
+            .map_err(map_client_error)
     }
 }
 
@@ -447,15 +476,26 @@ pub struct DownloadServiceHandle {
     pub(crate) service: Arc<DownloadService>,
 }
 
+impl DownloadServiceHandle {
+    /// `file` with its key ready: one kept over a restart may have come through a file request
+    /// or a shared folder.
+    fn prepared(&self, file: DownloadData) -> Result<DownloadFile, ServiceError> {
+        let file = file.into();
+        self.root
+            .runtime
+            .block_on(self.service.prepare_row(&file))
+            .map_err(map_client_error)?;
+        Ok(file)
+    }
+}
+
 #[uniffi::export]
 impl DownloadServiceHandle {
     pub fn open(&self, file: DownloadData) -> Result<DownloadOutcomeData, ServiceError> {
+        let file = self.prepared(file)?;
         self.root
             .runtime
-            .block_on(
-                self.service
-                    .open(&file.into(), transfer_now_ms().map_err(map_client_error)?),
-            )
+            .block_on(self.service.open(&file, transfer_now_ms().map_err(map_client_error)?))
             .map(download_outcome)
             .map_err(map_client_error)
     }
@@ -469,9 +509,10 @@ impl DownloadServiceHandle {
     ) -> Result<DownloadOutcomeData, ServiceError> {
         let directory = TrustedDirectory::open(std::path::Path::new(&directory))
             .map_err(|_| ServiceError::new(ServiceErrorKind::Storage))?;
+        let file = self.prepared(file)?;
         self.root
             .runtime
-            .block_on(self.service.save_to(&file.into(), &directory, &name))
+            .block_on(self.service.save_to(&file, &directory, &name))
             .map(download_outcome)
             .map_err(map_client_error)
     }
@@ -479,7 +520,8 @@ impl DownloadServiceHandle {
     /// A reader of one file for a player: it keeps what it has opened, so frame 0 is not fetched
     /// again for every span.
     pub fn range_reader(&self, file: DownloadData) -> Result<Arc<RangeReaderHandle>, ServiceError> {
-        let reader = self.service.range_reader(&file.into()).map_err(map_client_error)?;
+        let file = self.prepared(file)?;
+        let reader = self.service.range_reader(&file).map_err(map_client_error)?;
         Ok(Arc::new(RangeReaderHandle {
             root: self.root.clone(),
             service: self.service.clone(),
@@ -489,9 +531,10 @@ impl DownloadServiceHandle {
 
     /// The plaintext bytes from `start` up to `end`, for one read ([`Self::range_reader`] for more).
     pub fn read_range(&self, file: DownloadData, start: u64, end: u64) -> Result<Vec<u8>, ServiceError> {
+        let file = self.prepared(file)?;
         self.root
             .runtime
-            .block_on(self.service.read_range(&file.into(), start..end))
+            .block_on(self.service.read_range(&file, start..end))
             .map_err(map_client_error)
     }
 

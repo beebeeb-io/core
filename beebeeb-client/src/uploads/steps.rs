@@ -23,6 +23,11 @@ impl UploadService {
             match record.replacement.as_mut() {
                 Some(replacement) => {
                     let row = self.client.get_file_inner(&replacement.file_id).await?;
+                    // The content of a file from a file request stays under its sender's key: a
+                    // new version under the account key would not open. An edit is a new file.
+                    if self.client.row_is_special(&replacement.file_id) {
+                        return Err(UploadServiceError::Encryption);
+                    }
                     self.client
                         .check_backup_row(
                             crate::backup_guard::Rule::App,
@@ -99,6 +104,14 @@ impl UploadService {
             {
                 self.emit(UploadEvent::QuotaFull { id });
                 return Err(UploadServiceError::QuotaFull);
+            }
+            // The refusal has no code of its own; the words are the server's, for this only.
+            Err(ClientError::Api(beebeeb_api::ApiError::Server(error)))
+                if record.replacement.is_some()
+                    && error.status == 409
+                    && error.message.contains("stale base version") =>
+            {
+                return Err(UploadServiceError::StaleBaseVersion);
             }
             Err(error) => return Err(error.into()),
         };
@@ -328,6 +341,7 @@ impl UploadService {
                 self.persist(id, record, now_ms)?;
             }
         }
+        self.queue_key_publication(record, now_ms)?;
         self.mark_succeeded(id, now_ms)
     }
 
@@ -343,6 +357,7 @@ impl UploadService {
         match error {
             UploadServiceError::SourceChangedRestarted => Ok(()),
             error if upload_upgrade_required(error) => self.mark_upgrade_required(id, now_ms),
+            UploadServiceError::Client(error) => self.attempt_failed(id, "upload completion failed", error, now_ms),
             _ => self.record_attempt_failure(id, "upload completion failed", now_ms),
         }
     }
@@ -372,16 +387,22 @@ impl UploadService {
         now_ms: i64,
     ) -> Result<(), UploadServiceError> {
         let intent = record.restart_intent.clone().ok_or(UploadServiceError::State)?;
-        if let Err(error) = self
+        let abandoned: Result<beebeeb_api::routes::uploads::AbandonResponse, ClientError> = self
             .client
             .execute(&beebeeb_api::routes::uploads::abandon(&intent.file_id), &())
-            .await
-            .map(|_: beebeeb_api::routes::uploads::AbandonResponse| ())
+            .await;
+        // The server that no longer knows the upload has nothing left to abandon.
+        let gone = matches!(
+            &abandoned,
+            Err(ClientError::Api(beebeeb_api::ApiError::Server(error))) if error.status == 404
+        );
+        if let Err(error) = abandoned
+            && !gone
         {
             if client_upgrade_required(&error) {
                 self.mark_upgrade_required(id, now_ms)?;
             } else {
-                self.record_attempt_failure(id, "upload restart abandon failed", now_ms)?;
+                self.attempt_failed(id, "upload restart abandon failed", &error, now_ms)?;
             }
             return Err(error.into());
         }

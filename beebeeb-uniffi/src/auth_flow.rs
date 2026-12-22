@@ -16,6 +16,10 @@ pub struct AuthHttpRequest {
     pub needs_session: bool,
     /// Single-use step-up token for the `X-Confirm-Token` header; only on a claim request.
     pub confirm_token: Option<String>,
+    /// For the `X-Beebeeb-Pilot-Key` header; only on the sign-up requests of a server that asks
+    /// for a pilot key.
+    #[uniffi(default = None)]
+    pub pilot_key: Option<String>,
 }
 
 #[derive(uniffi::Record)]
@@ -59,6 +63,7 @@ pub(crate) fn out(req: HttpRequest) -> AuthHttpRequest {
         body_json: req.body.as_ref().map(|b| b.to_string()),
         needs_session: req.auth == RequestAuth::Session,
         confirm_token: req.confirm_token_header().map(str::to_owned),
+        pilot_key: req.pilot_key_header().map(str::to_owned),
     }
 }
 

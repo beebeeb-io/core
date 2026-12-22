@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Plan, account step and device linking: `plan_answer`, `plan_refusal`, `account_step`, `LinkingSession`, `linking_payload`, `parse_linking_payload`.
 - Local tree: pages carry creation date, system role, preview facts, share count and managing service (store schema 6; `FileServiceHandle.remember` keeps the two a server listing alone gives), a photo grid by creation date (`photos_page`, `photo_days`) and storage by kind (`storage_by_kind`), all from the local store.
 - Uploads: `cancel` also removes the staged chunks and abandons the session, `retry` queues a failed upload again. The request door sends the onboarding headers itself and hands the breach range answer back as its text.
+- Files from a file request and items other people added to a shared folder open, save, stream, rename and list under the key they were sealed with; one whose key cannot be read is its own error (`KeyUnavailable`, uniffi `ServiceError.KeyUnavailable`), never opened with another key. `DownloadService::prepare_row` readies one kept over a restart.
+- Upload runs (`UploadService::begin_run`, `UploadRun`; uniffi `UploadServiceHandle.run_next` uses one): chunks an earlier run handed out and never reported are sent again, a lost network, a 5xx or a 429 puts the upload off without a counted try, and `run_next` answers how many chunks the server took. A replacement whose base is no longer the newest version has its own code, `stale_base_version`. An abandon answered with 404 counts as done.
+- The key of a file added to a shared folder is published for the folder's members after the upload, kept in the store until it is sent (`publish_pending`).
+- `SignupFlow::set_pilot_key` and `SignupPolicy::pilot_key_required` (uniffi `SignupFlowHandle.set_pilot_key`, `pilot_key_required`): `X-Beebeeb-Pilot-Key` on the sign-up requests of a server that asks for it, carried by `AuthHttpRequest.pilot_key`.
 - Swift, header and modulemap bindings regenerated (with `legacy-bindings`); Kotlin bindings are not.
 
 ### Added (key entry)

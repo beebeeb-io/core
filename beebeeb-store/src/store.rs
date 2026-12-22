@@ -186,7 +186,10 @@ impl Store {
                     node.created_at,
                     node.updated_at,
                     node.payload,
-                    storage_kind(node.decrypted_name.as_deref().unwrap_or_default(), node.mime_type.as_deref()) as u8,
+                    storage_kind(
+                        node.decrypted_name.as_deref().unwrap_or_default(),
+                        node.mime_type.as_deref()
+                    ) as u8,
                     sql_u64(node.share_count, "share count exceeds SQLite integer range")?,
                     node.managed_by,
                 ])?;
@@ -342,7 +345,8 @@ impl Store {
                 node.preview_format = facts.preview_format.clone();
                 node.preview_px = facts.preview_px;
             }
-            let payload = serde_json::to_vec(&node).map_err(|_| StoreError::InvalidValue("node could not be encoded"))?;
+            let payload =
+                serde_json::to_vec(&node).map_err(|_| StoreError::InvalidValue("node could not be encoded"))?;
             tx.execute(
                 "UPDATE nodes SET payload=?2, created_ms=?3 WHERE id=?1",
                 params![facts.id, payload, node.created_at.map(|date| date.timestamp_millis())],
@@ -376,9 +380,7 @@ impl Store {
         );
         let mut statement = self.conn().prepare_cached(&sql)?;
         // One row more says whether another page follows.
-        let take = i64::try_from(limit)
-            .unwrap_or(i64::MAX)
-            .saturating_add(1);
+        let take = i64::try_from(limit).unwrap_or(i64::MAX).saturating_add(1);
         let mut rows = statement.query(params![
             folder_list(folders),
             from_ms.unwrap_or(i64::MIN),
@@ -561,7 +563,8 @@ impl Store {
         Ok(self.conn().last_insert_rowid())
     }
 
-    /// Atomically leases the oldest queued or expired transfer.
+    /// Atomically leases the oldest queued or expired transfer. One put off with
+    /// [`Self::postpone_transfer`] is passed over until its time.
     pub fn claim_transfer(&mut self, now: i64, lease_until: i64) -> Result<Option<Transfer>> {
         self.claim_transfer_where(now, lease_until, None)
     }
@@ -593,9 +596,9 @@ impl Store {
             .conn_mut()
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let id: Option<i64> = match kinds {
-            None => tx.query_row("SELECT id FROM transfers WHERE state='queued' OR (state='running' AND lease_until <= ?1) ORDER BY id LIMIT 1", [now], |row| row.get(0)).optional()?,
-            Some((first, None)) => tx.query_row("SELECT id FROM transfers WHERE kind=?2 AND (state='queued' OR (state='running' AND lease_until <= ?1)) ORDER BY id LIMIT 1", params![now, first], |row| row.get(0)).optional()?,
-            Some((first, Some(second))) => tx.query_row("SELECT id FROM transfers WHERE kind IN (?2,?3) AND (state='queued' OR (state='running' AND lease_until <= ?1)) ORDER BY id LIMIT 1", params![now, first, second], |row| row.get(0)).optional()?,
+            None => tx.query_row("SELECT id FROM transfers WHERE (state='queued' AND (lease_until IS NULL OR lease_until <= ?1)) OR (state='running' AND lease_until <= ?1) ORDER BY id LIMIT 1", [now], |row| row.get(0)).optional()?,
+            Some((first, None)) => tx.query_row("SELECT id FROM transfers WHERE kind=?2 AND ((state='queued' AND (lease_until IS NULL OR lease_until <= ?1)) OR (state='running' AND lease_until <= ?1)) ORDER BY id LIMIT 1", params![now, first], |row| row.get(0)).optional()?,
+            Some((first, Some(second))) => tx.query_row("SELECT id FROM transfers WHERE kind IN (?2,?3) AND ((state='queued' AND (lease_until IS NULL OR lease_until <= ?1)) OR (state='running' AND lease_until <= ?1)) ORDER BY id LIMIT 1", params![now, first, second], |row| row.get(0)).optional()?,
         };
         let Some(id) = id else {
             tx.commit()?;
@@ -656,6 +659,23 @@ impl Store {
         Ok(self.conn_mut().execute(
             "UPDATE transfers SET state='queued',lease_until=NULL,updated_at=?1 WHERE id=?2 AND state='running'",
             params![now, id],
+        )? != 0)
+    }
+
+    /// Puts a leased transfer back in the queue without counting a try, not to be leased again
+    /// before `until`.
+    pub fn postpone_transfer(&mut self, id: i64, until: i64, now: i64) -> Result<bool> {
+        Ok(self.conn_mut().execute(
+            "UPDATE transfers SET state='queued',lease_until=?1,updated_at=?2 WHERE id=?3 AND state='running'",
+            params![until, now, id],
+        )? != 0)
+    }
+
+    /// Extends the lease of a transfer whose work goes on; `false` when it no longer runs.
+    pub fn renew_transfer_lease(&mut self, id: i64, lease_until: i64, now: i64) -> Result<bool> {
+        Ok(self.conn_mut().execute(
+            "UPDATE transfers SET lease_until=?1,updated_at=?2 WHERE id=?3 AND state='running'",
+            params![lease_until, now, id],
         )? != 0)
     }
 
@@ -1110,7 +1130,10 @@ impl SyncStore for Store {
     }
 
     fn snapshot_due(&self) -> std::result::Result<bool, SyncStoreError> {
-        Ok(self.sync_position(SNAPSHOT_DUE_SCOPE).map_err(|_| SyncStoreError::new("local sync store operation failed"))?.is_some())
+        Ok(self
+            .sync_position(SNAPSHOT_DUE_SCOPE)
+            .map_err(|_| SyncStoreError::new("local sync store operation failed"))?
+            .is_some())
     }
 
     fn snapshot_done(&mut self) -> std::result::Result<(), SyncStoreError> {

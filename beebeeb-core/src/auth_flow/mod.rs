@@ -89,6 +89,9 @@ pub struct HttpRequest {
     /// Not readable as a field outside core: only the platform transport reads it, through
     /// [`HttpRequest::confirm_token_header`], to fill the header.
     pub(crate) confirm_token: Option<Zeroizing<String>>,
+    /// The `X-Beebeeb-Pilot-Key` header, wiped when the request is dropped. Set only on the
+    /// sign-up requests of a server that asks for it ([`HttpRequest::pilot_key_header`]).
+    pub(crate) pilot_key: Option<Zeroizing<String>>,
 }
 
 impl HttpRequest {
@@ -101,6 +104,7 @@ impl HttpRequest {
             body: Some(body),
             auth: RequestAuth::Session,
             confirm_token: None,
+            pilot_key: None,
         }
     }
 
@@ -110,6 +114,17 @@ impl HttpRequest {
         self.confirm_token.as_ref().map(|t| t.as_str())
     }
 
+    /// The `X-Beebeeb-Pilot-Key` header value, for the platform transport that sends this request.
+    pub fn pilot_key_header(&self) -> Option<&str> {
+        self.pilot_key.as_ref().map(|key| key.as_str())
+    }
+
+    /// The same request with that header (bindings rebuild a request from their record with it).
+    pub fn with_pilot_key(mut self, key: Option<Zeroizing<String>>) -> Self {
+        self.pilot_key = key;
+        self
+    }
+
     pub(crate) fn post(path: &str, body: serde_json::Value, auth: RequestAuth) -> Self {
         Self {
             method: Method::Post,
@@ -117,6 +132,7 @@ impl HttpRequest {
             body: Some(body),
             auth,
             confirm_token: None,
+            pilot_key: None,
         }
     }
 
@@ -127,6 +143,7 @@ impl HttpRequest {
             body: None,
             auth,
             confirm_token: None,
+            pilot_key: None,
         }
     }
 
@@ -137,6 +154,7 @@ impl HttpRequest {
             body: Some(body),
             auth,
             confirm_token: None,
+            pilot_key: None,
         }
     }
 
@@ -147,6 +165,7 @@ impl HttpRequest {
             body: Some(body),
             auth,
             confirm_token: None,
+            pilot_key: None,
         }
     }
 
@@ -157,6 +176,7 @@ impl HttpRequest {
             body: None,
             auth,
             confirm_token: None,
+            pilot_key: None,
         }
     }
 }
@@ -169,6 +189,7 @@ impl fmt::Debug for HttpRequest {
             .field("path", &self.path)
             .field("auth", &self.auth)
             .field("confirm_token", &self.confirm_token.as_ref().map(|_| "<set>"))
+            .field("pilot_key", &self.pilot_key.as_ref().map(|_| "<set>"))
             .finish_non_exhaustive()
     }
 }

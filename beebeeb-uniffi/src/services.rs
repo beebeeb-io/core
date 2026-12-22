@@ -76,6 +76,8 @@ pub enum ServiceErrorKind {
     ShareRefused,
     ScreenLocked,
     VaultClosed,
+    KeyUnavailable,
+    StaleBaseVersion,
 }
 
 impl ServiceErrorKind {
@@ -106,6 +108,8 @@ impl ServiceErrorKind {
             Self::ShareRefused => "share_refused",
             Self::ScreenLocked => "screen_locked",
             Self::VaultClosed => "vault_closed",
+            Self::KeyUnavailable => "key_unavailable",
+            Self::StaleBaseVersion => "stale_base_version",
         }
     }
 }
@@ -193,6 +197,14 @@ pub enum ServiceError {
     /// on this answer.
     #[error("the vault is closed until the account password is proven")]
     VaultClosed,
+    /// The file came through a file request or a shared folder, and the key it was sealed with
+    /// cannot be read on this account. The other items are unaffected.
+    #[error("the key of this item is not available")]
+    KeyUnavailable,
+    /// A newer version of the file was saved than the one this upload replaces. The upload is
+    /// failed, with "stale_base_version" as its `last_error`.
+    #[error("a newer version of the file was saved")]
+    StaleBaseVersion,
 }
 
 impl ServiceError {
@@ -226,6 +238,8 @@ impl ServiceError {
             ServiceErrorKind::ShareRefused => Self::ShareRefused { code: String::new() },
             ServiceErrorKind::ScreenLocked => Self::ScreenLocked,
             ServiceErrorKind::VaultClosed => Self::VaultClosed,
+            ServiceErrorKind::KeyUnavailable => Self::KeyUnavailable,
+            ServiceErrorKind::StaleBaseVersion => Self::StaleBaseVersion,
         }
     }
 
@@ -234,9 +248,26 @@ impl ServiceError {
     }
 }
 
+/// Whether `error` says a row's own key cannot be read, by itself or inside the service error
+/// that hands it on (whose source skips it).
+fn key_unavailable(error: &(dyn std::error::Error + 'static)) -> bool {
+    use beebeeb_client::{archives::ArchiveServiceError, downloads::DownloadServiceError, files::FileServiceError};
+    matches!(
+        error.downcast_ref(),
+        Some(FileServiceError::KeyUnavailable | FileServiceError::Download(DownloadServiceError::KeyUnavailable))
+    ) || matches!(error.downcast_ref(), Some(DownloadServiceError::KeyUnavailable))
+        || matches!(
+            error.downcast_ref(),
+            Some(ArchiveServiceError::Download(DownloadServiceError::KeyUnavailable))
+        )
+}
+
 pub(crate) fn map_client_error(error: impl std::error::Error + 'static) -> ServiceError {
     let mut current: &(dyn std::error::Error + 'static) = &error;
     loop {
+        if key_unavailable(current) {
+            return ServiceError::KeyUnavailable;
+        }
         if let Some(file) = current.downcast_ref::<beebeeb_client::files::FileServiceError>() {
             match file {
                 beebeeb_client::files::FileServiceError::ManagedByService { .. } => {
@@ -285,6 +316,9 @@ pub(crate) fn map_client_error(error: impl std::error::Error + 'static) -> Servi
             return ServiceError::Protected {
                 detail: protected.message.to_string(),
             };
+        }
+        if let Some(beebeeb_client::uploads::UploadServiceError::StaleBaseVersion) = current.downcast_ref() {
+            return ServiceError::StaleBaseVersion;
         }
         if let Some(sync) = current.downcast_ref::<beebeeb_core::sync::SyncEngineError>()
             && matches!(sync, beebeeb_core::sync::SyncEngineError::AnchorExpired { .. })

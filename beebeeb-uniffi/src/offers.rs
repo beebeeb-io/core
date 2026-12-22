@@ -34,6 +34,7 @@ pub fn catalog_request() -> AuthHttpRequest {
         body_json: None,
         needs_session: false,
         confirm_token: None,
+        pilot_key: None,
     }
 }
 

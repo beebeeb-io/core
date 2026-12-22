@@ -16,6 +16,7 @@ impl UploadService {
             events,
             completion_handler: Mutex::new(None),
             backup_lease: Mutex::new(std::sync::Weak::new()),
+            running: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -131,7 +132,7 @@ impl UploadService {
             !matches!(
                 beebeeb_core::item_id::item_class(&replacement.file_id),
                 Ok(beebeeb_core::item_id::ItemClass::Owner)
-            )
+            ) || self.client.row_is_special(&replacement.file_id)
         }) {
             return Err(UploadServiceError::Encryption);
         }
@@ -161,6 +162,7 @@ impl UploadService {
             remote_completed: false,
             complete_name_encrypted: None,
             backup_outcome_applied: false,
+            waits: 0,
         };
         let payload = encode_record(&record)?;
         let id = self
@@ -188,7 +190,8 @@ impl UploadService {
         if limit == 0 {
             return Ok(None);
         }
-        let lease_until = now_ms.checked_add(LEASE_MS).ok_or(UploadServiceError::State)?;
+        let lease = if self.in_run() { run::RUN_LEASE_MS } else { LEASE_MS };
+        let lease_until = now_ms.checked_add(lease).ok_or(UploadServiceError::State)?;
         let transfer = self
             .store
             .lock()
@@ -313,6 +316,18 @@ impl UploadService {
                 Err(error) => {
                     if upload_upgrade_required(&error) {
                         self.mark_upgrade_required(transfer.id, now_ms)?;
+                    } else if matches!(error, UploadServiceError::StaleBaseVersion) {
+                        self.store
+                            .lock()
+                            .map_err(|_| UploadServiceError::State)?
+                            .mark_transfer_failed(transfer.id, STALE_BASE_VERSION, now_ms)
+                            .map_err(|_| UploadServiceError::State)?;
+                        self.emit(UploadEvent::Changed {
+                            id: transfer.id,
+                            state: TransferState::Failed,
+                        });
+                    } else if let UploadServiceError::Client(error) = &error {
+                        self.attempt_failed(transfer.id, "upload initialization failed", error, now_ms)?;
                     } else if matches!(
                         error,
                         UploadServiceError::QuotaFull
@@ -332,6 +347,9 @@ impl UploadService {
             },
         };
 
+        if self.in_run() {
+            planner.take_back_unreported();
+        }
         let stage_result = self.stage_more(&record, &mut planner, &session_key);
         if stage_result.is_ok() && !planner.staged_plaintext_hash_complete() {
             let source = File::open(&record.source_path).map_err(|_| UploadServiceError::Source)?;
@@ -377,7 +395,7 @@ impl UploadService {
                 if client_upgrade_required(&error) {
                     self.mark_upgrade_required(transfer.id, now_ms)?;
                 } else {
-                    self.record_attempt_failure(transfer.id, "upload token mint failed", now_ms)?;
+                    self.attempt_failed(transfer.id, "upload token mint failed", &error, now_ms)?;
                 }
                 return Err(error.into());
             }
@@ -432,6 +450,21 @@ impl UploadService {
                 return Err(UploadServiceError::SourceChangedRestarted);
             }
         };
+        // In a run, a chunk that met no network, a busy server or a spent token is sent again
+        // later, however often that happens.
+        if self.in_run()
+            && (run::status_passes(status) || status == 401)
+            && let Some(index) = planner.take_back(ticket)
+        {
+            record.planner = Some(planner.to_bytes().map_err(map_background)?);
+            self.persist(id, &record, now_ms)?;
+            if status == 401 {
+                self.emit(UploadEvent::TokenExpired { id });
+            }
+            let seconds = retry_after.and_then(beebeeb_core::retry::parse_retry_after);
+            let after_ms = self.wait_to_retry(id, seconds, now_ms)?;
+            return Ok(TransferFinished::RetryScheduled { index, after_ms });
+        }
         let result = planner.transfer_finished(
             ticket,
             status,
@@ -442,6 +475,9 @@ impl UploadService {
         );
         if matches!(result, TransferFinished::UploadTokenExpired { .. }) {
             self.emit(UploadEvent::TokenExpired { id });
+        }
+        if matches!(result, TransferFinished::Committed { .. }) {
+            record.waits = 0;
         }
         if matches!(result, TransferFinished::Failed { .. }) {
             self.store
@@ -469,7 +505,11 @@ impl UploadService {
         } else {
             record.planner = Some(planner.to_bytes().map_err(map_background)?);
             self.persist(id, &record, now_ms)?;
-            self.release(id, now_ms)?;
+            if self.in_run() {
+                self.renew_lease(id, now_ms)?;
+            } else {
+                self.release(id, now_ms)?;
+            }
         }
         Ok(result)
     }

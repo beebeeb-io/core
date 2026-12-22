@@ -94,6 +94,21 @@ impl SignupFlowHandle {
         }))
     }
 
+    /// Whether sign-up on this server needs a pilot key: ask for it before the email.
+    pub fn pilot_key_required(&self) -> Result<bool, SignupFlowFfiError> {
+        self.with(|f| Ok(f.policy().pilot_key_required))
+    }
+
+    /// The pilot key the person typed; empty takes it back. A wrong or missing one is refused with
+    /// the code `pilot_key_required` at `on_code_sent`.
+    pub fn set_pilot_key(&self, key: String) -> Result<(), SignupFlowFfiError> {
+        let key = Zeroizing::new(key);
+        self.with(|f| {
+            f.set_pilot_key(&key);
+            Ok(())
+        })
+    }
+
     pub fn send_code(&self, email: String) -> Result<AuthHttpRequest, SignupFlowFfiError> {
         self.with(|f| f.send_code(&email)).map(out)
     }

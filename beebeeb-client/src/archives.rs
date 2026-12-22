@@ -317,6 +317,10 @@ impl ArchiveService {
         parent_id: Option<String>,
     ) -> Result<ArchiveId, ArchiveServiceError> {
         self.inner.client.person_call(crate::LockedAction::ViewFiles)?;
+        self.inner
+            .downloads
+            .make_row_ready(file, &self.inner.client.held_key()?)
+            .await?;
         let reader = self.inner.downloads.range_reader_inner(file)?;
         let id = ArchiveId(self.inner.next_id.fetch_add(1, Ordering::Relaxed));
         // The source holds what the reader still needs: the central directory
@@ -389,6 +393,10 @@ impl ArchiveService {
             device_free_bytes: options.device_free_bytes,
             platform: self.inner.platform,
         };
+        self.inner
+            .downloads
+            .make_row_ready(&file, &self.inner.client.held_key()?)
+            .await?;
         let reader = self.inner.downloads.range_reader_inner(&file)?;
         let run = ExtractionId(self.inner.next_id.fetch_add(1, Ordering::Relaxed));
         let identity = ArchiveIdentity {

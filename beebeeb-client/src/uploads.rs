@@ -20,7 +20,9 @@ use tokio::sync::broadcast;
 
 use crate::{Client, ClientError};
 
+mod publish;
 mod queue;
+mod run;
 mod steps;
 
 pub use beebeeb_transfer::background::{
@@ -28,11 +30,15 @@ pub use beebeeb_transfer::background::{
     StageProgress, TransferFinished, TransferRequest, UploadSourceIdentity,
 };
 pub use beebeeb_transfer::upload::{UploadOutcome, UploadSession, upload};
+pub use run::UploadRun;
 
 const UPLOAD_KIND: &str = "upload-v1";
 const DEFAULT_MAX_ATTEMPTS: u32 = 5;
 const DEFAULT_DISK_LIMIT: u64 = 512 * 1024 * 1024;
 const LEASE_MS: i64 = 10 * 60 * 1000;
+/// `last_error` of an upload the server refused because the file has a newer version than the
+/// one it was made from ([`UploadServiceError::StaleBaseVersion`]).
+pub const STALE_BASE_VERSION: &str = "stale_base_version";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NetworkKind {
@@ -215,6 +221,9 @@ pub enum UploadServiceError {
     Encryption,
     #[error("the upload is not in an active state")]
     NotActive,
+    /// The file has a newer version than the one this upload replaces. Nothing was sent.
+    #[error("a newer version of the file was saved")]
+    StaleBaseVersion,
     /// Core's Backups rule refused the upload; the words are core's (backup
     /// spec Amendment 8). Nothing was sent.
     #[error("{0}")]
@@ -267,6 +276,9 @@ struct UploadRecord {
     complete_name_encrypted: Option<String>,
     #[serde(default)]
     backup_outcome_applied: bool,
+    /// How often in a row the upload was put off ([`run`]).
+    #[serde(default)]
+    waits: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -301,6 +313,8 @@ pub struct UploadService {
     completion_handler: Mutex<Option<Arc<dyn UploadCompletionHandler>>>,
     /// The live backup service's lease ([`Self::lease_backup`]).
     backup_lease: Mutex<std::sync::Weak<()>>,
+    /// Whether a host's run goes on ([`UploadRun`]).
+    running: std::sync::atomic::AtomicBool,
 }
 
 fn source_identity(path: &Path) -> Result<UploadSourceIdentity, UploadServiceError> {
