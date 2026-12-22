@@ -19,6 +19,7 @@ bash scripts/check-core-pins-documented.sh
 ## Crates
 
 - `beebeeb-core`: cryptography, file formats, key types, and pure rules.
+  `key_entry` is Pass's "Beebeeb Pass" item (the 12 words): Pass's bytes, never changed here alone.
 - `beebeeb-types`: shared types.
 - `beebeeb-api`: I/O-free typed API and account flows.
 - `beebeeb-client`: native transport, per-app sessions, and product services.

@@ -26,6 +26,7 @@ pub mod hash;
 mod invisible;
 pub mod item_id;
 pub mod kdf;
+pub mod key_entry;
 pub mod key_proof;
 #[cfg(test)]
 mod label_table_tests;
