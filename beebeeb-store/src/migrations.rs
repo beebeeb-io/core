@@ -1,7 +1,7 @@
 use crate::{Result, StoreError};
 use rusqlite::{Connection, TransactionBehavior};
 
-pub(crate) const LATEST_SCHEMA: u32 = 5;
+pub(crate) const LATEST_SCHEMA: u32 = 6;
 
 pub(crate) fn migrate(conn: &mut Connection) -> Result<()> {
     loop {
@@ -26,6 +26,7 @@ pub(crate) fn migrate(conn: &mut Connection) -> Result<()> {
             3 => tx.execute_batch(SCHEMA_V3)?,
             4 => tx.execute_batch(SCHEMA_V4)?,
             5 => tx.execute_batch(SCHEMA_V5)?,
+            6 => tx.execute_batch(SCHEMA_V6)?,
             _ => {
                 return Err(StoreError::UnsupportedSchema {
                     found: version,
@@ -116,6 +117,18 @@ CREATE INDEX cache_file_version ON cache_index(class,file_id,version_id);
 const SCHEMA_V5: &str = r#"
 CREATE INDEX nodes_by_folder_name ON nodes(parent_id, is_folder, COALESCE(decrypted_name,'') COLLATE NOCASE, id);
 CREATE INDEX nodes_by_name ON nodes(is_folder, COALESCE(decrypted_name,'') COLLATE NOCASE, id);
+"#;
+
+/// Creation date, group (`StorageKind`), share count and managing service of a node. Rows
+/// already there are filled by one snapshot walk (`SyncStore::snapshot_due`).
+const SCHEMA_V6: &str = r#"
+ALTER TABLE nodes ADD COLUMN kind INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE nodes ADD COLUMN created_ms INTEGER;
+ALTER TABLE nodes ADD COLUMN share_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE nodes ADD COLUMN managed_by TEXT;
+CREATE INDEX nodes_media ON nodes(COALESCE(created_ms,0) DESC, id DESC) WHERE kind IN (1,2);
+INSERT OR IGNORE INTO sync_positions(scope,value)
+ SELECT 'node-snapshot-due', X'' WHERE EXISTS (SELECT 1 FROM nodes);
 "#;
 
 #[cfg(test)]

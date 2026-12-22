@@ -102,6 +102,16 @@ pub trait SyncStore: Send {
         Ok(self.load()?.tree.remove(&id))
     }
 
+    /// [`SyncEngine::snapshot_due`](super::SyncEngine::snapshot_due).
+    fn snapshot_due(&self) -> Result<bool, SyncStoreError> {
+        Ok(false)
+    }
+
+    /// A paged snapshot walk reached its last page.
+    fn snapshot_done(&mut self) -> Result<(), SyncStoreError> {
+        Ok(())
+    }
+
     /// Every stored row's id.
     fn node_ids(&self) -> Result<Vec<Uuid>, SyncStoreError> {
         Ok(self.load()?.tree.into_keys().collect())
@@ -220,6 +230,11 @@ mod incremental_tests {
             storage_pool_id: None,
             is_trashed: false,
             is_starred: false,
+            created_at: None,
+            system_role: None,
+            has_preview: false,
+            preview_format: None,
+            preview_px: None,
             updated_at: Utc::now(),
         }
     }

@@ -15,6 +15,50 @@ pub struct Node {
     pub updated_at: Option<String>,
     /// Sync-owned opaque metadata.
     pub payload: Vec<u8>,
+    /// Live links to the item and the service that manages it: the sync answers give neither,
+    /// so both are what a listing last said ([`crate::Store::remember_listed`]).
+    pub share_count: u64,
+    pub managed_by: Option<String>,
+}
+
+/// What a server listing said about a node. `managed_by` and `system_role` are taken as said; for
+/// the others `None` leaves what the store holds.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ListedFacts {
+    pub id: String,
+    pub share_count: Option<u64>,
+    pub managed_by: Option<String>,
+    /// RFC 3339.
+    pub created_at: Option<String>,
+    pub system_role: Option<String>,
+    pub has_preview: Option<bool>,
+    pub preview_format: Option<String>,
+    pub preview_px: Option<i32>,
+}
+
+/// Files and their bytes in one group of the storage page.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Tally {
+    pub count: u64,
+    pub bytes: u64,
+}
+
+/// What the files of the live tree take up. Everything under the Backups folder is `backups`,
+/// whatever its type.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct KindTotals {
+    pub photos: Tally,
+    pub videos: Tally,
+    pub documents: Tally,
+    pub backups: Tally,
+    pub other: Tally,
+}
+
+/// The newest creation time of one local day's photos and videos, and how many it has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MediaDay {
+    pub newest_ms: i64,
+    pub count: u64,
 }
 
 /// Which rows of the tree [`crate::Store::node_page`] pages through.

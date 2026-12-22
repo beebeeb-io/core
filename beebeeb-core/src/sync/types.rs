@@ -44,6 +44,19 @@ pub struct TreeNode {
     pub is_trashed: bool,
     pub is_starred: bool,
     pub updated_at: DateTime<Utc>,
+    /// The server's creation date (a camera roll upload sends the photo's own).
+    #[serde(default)]
+    pub created_at: Option<DateTime<Utc>>,
+    /// `backups_root` on the account's Backups folder.
+    #[serde(default)]
+    pub system_role: Option<String>,
+    /// The large photo preview kept for this file, if any.
+    #[serde(default)]
+    pub has_preview: bool,
+    #[serde(default)]
+    pub preview_format: Option<String>,
+    #[serde(default)]
+    pub preview_px: Option<i32>,
 }
 
 /// A server-assigned op streamed via SSE or fetched via `GET /sync/ops`.

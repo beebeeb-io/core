@@ -559,6 +559,11 @@ fn node(id: Uuid, parent_id: Option<Uuid>, name: String) -> TreeNode {
         is_trashed: false,
         is_starred: false,
         updated_at: Utc::now(),
+        created_at: None,
+        system_role: None,
+        has_preview: false,
+        preview_format: None,
+        preview_px: None,
     }
 }
 

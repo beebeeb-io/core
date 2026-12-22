@@ -1,7 +1,7 @@
 use std::collections::{HashSet, VecDeque};
 use std::fmt;
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -165,6 +165,12 @@ impl SyncEngine {
         &self.device_id
     }
 
+    /// Whether the store holds rows from before it kept a fact the server's snapshot has, and no
+    /// walk has reached its end since.
+    pub fn snapshot_due(&self) -> Result<bool, SyncEngineError> {
+        self.store.snapshot_due().map_err(Into::into)
+    }
+
     /// Merge a non-authoritative listing without removing absent nodes or
     /// advancing the cursor.
     pub fn observe_incomplete_snapshot(&mut self, snapshot: IncompleteSnapshot) -> Result<(), SyncEngineError> {
@@ -232,6 +238,7 @@ impl SyncEngine {
             replace_non_tree_state: true,
             metadata: Some(super::store::StoredSyncMetadata::from(&self.state)),
         })?;
+        self.store.snapshot_done()?;
         self.persisted_state.position = position;
         self.persisted_state.applied_ops.clear();
         self.persisted_state.change_anchor_floor = self.state.change_anchor_floor;
@@ -591,6 +598,7 @@ impl SyncEngine {
             "file_trash" => self.apply_trash(payload),
             "file_restore" => self.apply_restore(payload),
             "file_delete" => self.apply_delete(payload),
+            "folder_system_role" => self.apply_system_role(payload),
             // share_create / share_revoke are notification-only — handled at a
             // higher layer (it triggers a refetch of `/shares/mine`).
             _ => None,
@@ -626,6 +634,11 @@ impl SyncEngine {
             is_trashed: false,
             is_starred: false,
             updated_at: Utc::now(),
+            created_at: date_field(payload, "created_at"),
+            system_role: string_field(payload, "system_role"),
+            has_preview: payload.get("has_preview").and_then(Value::as_bool).unwrap_or(false),
+            preview_format: string_field(payload, "preview_format"),
+            preview_px: preview_px_field(payload),
         };
 
         self.state.tree.insert(id, node.clone());
@@ -648,7 +661,20 @@ impl SyncEngine {
         if let Some(hash) = string_field(payload, "content_hash") {
             node.content_hash = Some(hash);
         }
+        // Sent only when it changed; a cleared preview sends the other two as `null`.
+        if let Some(has_preview) = payload.get("has_preview").and_then(Value::as_bool) {
+            node.has_preview = has_preview;
+            node.preview_format = string_field(payload, "preview_format");
+            node.preview_px = preview_px_field(payload);
+        }
         node.updated_at = Utc::now();
+        Some(SyncEvent::FileUpdated { node: node.clone() })
+    }
+
+    fn apply_system_role(&mut self, payload: &Value) -> Option<SyncEvent> {
+        let id = uuid_field(payload, "id")?;
+        let node = self.state.tree.get_mut(&id)?;
+        node.system_role = string_field(payload, "system_role");
         Some(SyncEvent::FileUpdated { node: node.clone() })
     }
 
@@ -741,6 +767,19 @@ fn uuid_field(payload: &Value, key: &str) -> Option<Uuid> {
 
 fn string_field(payload: &Value, key: &str) -> Option<String> {
     payload.get(key).and_then(|v| v.as_str()).map(|s| s.to_string())
+}
+
+fn date_field(payload: &Value, key: &str) -> Option<DateTime<Utc>> {
+    string_field(payload, key)
+        .and_then(|text| DateTime::parse_from_rfc3339(&text).ok())
+        .map(|date| date.with_timezone(&Utc))
+}
+
+fn preview_px_field(payload: &Value) -> Option<i32> {
+    payload
+        .get("preview_px")
+        .and_then(Value::as_i64)
+        .and_then(|px| i32::try_from(px).ok())
 }
 
 #[cfg(test)]

@@ -90,6 +90,9 @@ impl<Req, Res> Endpoint<Req, Res> {
         self.headers.push(Header::new(name, value));
         self
     }
+    pub(crate) fn add_header(&mut self, name: &'static str, value: &str) {
+        self.headers.push(Header::new(name, value));
+    }
     pub(crate) fn limits(mut self, request: usize, response: usize) -> Self {
         self.max_request_bytes = request;
         self.max_response_bytes = response;

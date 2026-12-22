@@ -524,6 +524,72 @@ impl UploadService {
         self.cancel_inner(id, now_ms)
     }
 
+    /// A person's cancel, with what it leaves behind: the staged chunks here and the unfinished
+    /// upload at the server. The server is told on a best effort, after the entry is cancelled
+    /// here (it sweeps what it was not told about).
+    pub async fn cancel_and_abandon(&self, id: i64, now_ms: i64) -> Result<(), UploadServiceError> {
+        self.client.person_call(crate::LockedAction::MutateFiles)?;
+        let record = decode_record(&self.transfer(id)?.payload)?;
+        // A failed upload's staged chunks are gone, so its planner no longer reads.
+        if self.cancel_inner(id, now_ms).is_err() {
+            self.store
+                .lock()
+                .map_err(|_| UploadServiceError::State)?
+                .cancel_transfer(id, now_ms)
+                .map_err(|_| UploadServiceError::State)?;
+            self.emit(UploadEvent::Changed {
+                id,
+                state: TransferState::Cancelled,
+            });
+        }
+        let _ = std::fs::remove_dir_all(self.upload_directory(id));
+        if record.session_id.is_some() && !record.remote_completed {
+            let _: Result<beebeeb_api::routes::uploads::AbandonResponse, _> = self
+                .client
+                .execute(&beebeeb_api::routes::uploads::abandon(&record.file_id), &())
+                .await;
+        }
+        Ok(())
+    }
+
+    /// Queues a failed upload again, as the same entry; `false` when it has not failed. One
+    /// whose completion was already sent finishes from its record. Any other drops its staged
+    /// chunks, and the next run abandons the old session and starts a fresh one.
+    pub fn retry(&self, id: i64, now_ms: i64) -> Result<bool, UploadServiceError> {
+        self.client.person_call(crate::LockedAction::MutateFiles)?;
+        let transfer = self.transfer(id)?;
+        if transfer.state != TransferState::Failed {
+            return Ok(false);
+        }
+        let mut record = decode_record(&transfer.payload)?;
+        record.backup_outcome_applied = false;
+        if !record.remote_completed && record.complete_name_encrypted.is_none() && record.restart_intent.is_none() {
+            record.planner = None;
+            for path in staged_files(&self.upload_directory(id)) {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+        let payload = encode_record(&record)?;
+        {
+            // One hold, so no run claims the entry with its old record.
+            let mut store = self.store.lock().map_err(|_| UploadServiceError::State)?;
+            if !store
+                .retry_transfer(id, now_ms)
+                .map_err(|_| UploadServiceError::State)?
+            {
+                return Ok(false);
+            }
+            store
+                .update_transfer_payload(id, &payload, now_ms)
+                .map_err(|_| UploadServiceError::State)?;
+        }
+        self.emit(UploadEvent::Changed {
+            id,
+            state: TransferState::Queued,
+        });
+        Ok(true)
+    }
+
     pub(crate) fn cancel_inner(&self, id: i64, now_ms: i64) -> Result<SignOutPlan, UploadServiceError> {
         let transfer = self.transfer(id)?;
         let record = decode_record(&transfer.payload)?;

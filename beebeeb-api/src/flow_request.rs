@@ -48,6 +48,17 @@ impl FlowRequest {
         self
     }
 
+    /// Says which onboarding document this client reads, and on which system when `client_os`
+    /// is given (a builder with an identity OS already says it).
+    pub fn onboarding(mut self, schema: u32, client_os: Option<&str>) -> Self {
+        self.endpoint
+            .add_header("X-Beebeeb-Onboarding-Schema", &schema.to_string());
+        if let Some(client_os) = client_os {
+            self.endpoint.add_header("X-Beebeeb-Client-OS", client_os);
+        }
+        self
+    }
+
     /// The transport-neutral request, on `builder`'s session when the flow asks for it. A confirm
     /// token goes through `builder` (`X-Confirm-Token`), the one path every confirmed request takes.
     pub fn build(&self, builder: RequestBuilder) -> Result<Request, ApiError> {

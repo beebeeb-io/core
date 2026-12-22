@@ -381,10 +381,11 @@ impl NativeClientHandle {
         })?;
         Ok(AuthHttpResponse {
             status: response.status,
-            body_json: if response.body.is_null() {
-                String::new()
-            } else {
-                response.body.to_string()
+            body_json: match response.body {
+                serde_json::Value::Null => String::new(),
+                // Only the breach range answer: its text, as the flow reads it.
+                serde_json::Value::String(text) => text,
+                body => body.to_string(),
             },
             retry_after_secs: response.retry_after_secs,
         })

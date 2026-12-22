@@ -241,10 +241,19 @@ impl UploadServiceHandle {
             .map_err(map_client_error)
     }
 
+    /// Cancels the upload, deletes its staged chunks and tells the server to abandon it.
     pub fn cancel(&self, id: i64) -> Result<(), ServiceError> {
+        let now_ms = transfer_now_ms().map_err(map_client_error)?;
+        self.root
+            .runtime
+            .block_on(self.service.cancel_and_abandon(id, now_ms))
+            .map_err(map_client_error)
+    }
+
+    /// Queues a failed upload again without a new entry; `false` when it has not failed.
+    pub fn retry(&self, id: i64) -> Result<bool, ServiceError> {
         self.service
-            .cancel(id, transfer_now_ms().map_err(map_client_error)?)
-            .map(|_| ())
+            .retry(id, transfer_now_ms().map_err(map_client_error)?)
             .map_err(map_client_error)
     }
 

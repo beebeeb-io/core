@@ -1,9 +1,12 @@
 use crate::{
-    AssetClass, BackupAsset, BoundedInsert, CacheEntry, CacheInsertOutcome, ContactKey, Device, Node, NodeScope,
-    NodeSort, OpLogEntry, Result, SignOutDirectories, StoreError, Transfer, TransferState, VersionObservation,
-    error::io_error, migrations,
+    AssetClass, BackupAsset, BoundedInsert, CacheEntry, CacheInsertOutcome, ContactKey, Device, KindTotals,
+    ListedFacts, MediaDay, Node, NodeScope, NodeSort, OpLogEntry, Result, SignOutDirectories, StoreError, Tally,
+    Transfer, TransferState, VersionObservation, error::io_error, migrations,
 };
-use beebeeb_core::sync::{StoredSyncMetadata, StoredSyncState, SyncStore, SyncStoreChanges, SyncStoreError, TreeNode};
+use beebeeb_core::{
+    media::storage_kind,
+    sync::{StoredSyncMetadata, StoredSyncState, SyncStore, SyncStoreChanges, SyncStoreError, TreeNode},
+};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params, types::Value};
 use std::{
     path::{Path, PathBuf},
@@ -164,11 +167,12 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         {
             let mut stmt = tx.prepare_cached(
-                "INSERT INTO nodes (id,parent_id,encrypted_name,decrypted_name,mime_type,size_bytes,is_folder,created_at,updated_at,payload)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)
+                "INSERT INTO nodes (id,parent_id,encrypted_name,decrypted_name,mime_type,size_bytes,is_folder,created_at,updated_at,payload,kind,share_count,managed_by)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)
                  ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id, encrypted_name=excluded.encrypted_name,
                  decrypted_name=excluded.decrypted_name, mime_type=excluded.mime_type, size_bytes=excluded.size_bytes,
-                 is_folder=excluded.is_folder, created_at=excluded.created_at, updated_at=excluded.updated_at, payload=excluded.payload",
+                 is_folder=excluded.is_folder, created_at=excluded.created_at, updated_at=excluded.updated_at, payload=excluded.payload,
+                 kind=excluded.kind, share_count=excluded.share_count, managed_by=excluded.managed_by",
             )?;
             for node in nodes {
                 stmt.execute(params![
@@ -182,6 +186,9 @@ impl Store {
                     node.created_at,
                     node.updated_at,
                     node.payload,
+                    storage_kind(node.decrypted_name.as_deref().unwrap_or_default(), node.mime_type.as_deref()) as u8,
+                    sql_u64(node.share_count, "share count exceeds SQLite integer range")?,
+                    node.managed_by,
                 ])?;
             }
         }
@@ -282,7 +289,7 @@ impl Store {
                 let node = row_to_node(row)?;
                 last = vec![folder.into()];
                 for index in 0..keys.len() {
-                    last.push(match row.get(10 + index)? {
+                    last.push(match row.get(NODE_COLUMN_COUNT + index)? {
                         Value::Integer(number) => number.into(),
                         Value::Text(text) => text.into(),
                         _ => return Err(StoreError::InvalidValue("unexpected sort key")),
@@ -295,6 +302,165 @@ impl Store {
             }
         }
         Ok((page, None))
+    }
+
+    /// Keeps what a server listing said about rows the store holds. Rows it does not hold are
+    /// left to the sync.
+    pub fn remember_listed(&mut self, listed: &[ListedFacts]) -> Result<()> {
+        let tx = self
+            .conn_mut()
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for facts in listed {
+            let payload: Option<Vec<u8>> = tx
+                .query_row("SELECT payload FROM nodes WHERE id=?1", [&facts.id], |row| row.get(0))
+                .optional()?;
+            let Some(payload) = payload else {
+                continue;
+            };
+            let share_count = facts
+                .share_count
+                .map(|count| sql_u64(count, "share count exceeds SQLite integer range"))
+                .transpose()?;
+            tx.execute(
+                "UPDATE nodes SET share_count=COALESCE(?2,share_count), managed_by=?3 WHERE id=?1",
+                params![facts.id, share_count, facts.managed_by],
+            )?;
+            // The payload is the sync engine's row; one it did not write stays as it is.
+            let Ok(mut node) = serde_json::from_slice::<TreeNode>(&payload) else {
+                continue;
+            };
+            if let Some(created) = facts
+                .created_at
+                .as_deref()
+                .and_then(|text| serde_json::from_value(serde_json::Value::from(text)).ok())
+            {
+                node.created_at = Some(created);
+            }
+            node.system_role = facts.system_role.clone();
+            if let Some(has_preview) = facts.has_preview {
+                node.has_preview = has_preview;
+                node.preview_format = facts.preview_format.clone();
+                node.preview_px = facts.preview_px;
+            }
+            let payload = serde_json::to_vec(&node).map_err(|_| StoreError::InvalidValue("node could not be encoded"))?;
+            tx.execute(
+                "UPDATE nodes SET payload=?2, created_ms=?3 WHERE id=?1",
+                params![facts.id, payload, node.created_at.map(|date| date.timestamp_millis())],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// One page of photos and videos, newest first, under `folders` (empty: the whole live tree)
+    /// and inside `from_ms..until_ms`. Only the rows of the page are loaded. `after` is the last
+    /// page's cursor.
+    pub fn media_page(
+        &self,
+        folders: &[String],
+        from_ms: Option<i64>,
+        until_ms: Option<i64>,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<(Vec<Node>, Option<String>)> {
+        let after = after
+            .map(|cursor| serde_json::from_str::<(i64, String)>(cursor))
+            .transpose()
+            .map_err(|_| StoreError::InvalidValue("invalid page cursor"))?;
+        let (after_ms, after_id) = after.unwrap_or((i64::MAX, String::new()));
+        let sql = format!(
+            "{MEDIA_SCOPE} SELECT {NODE_COLUMNS},COALESCE(created_ms,0) FROM nodes \
+             WHERE {MEDIA_FILTER} AND COALESCE(created_ms,0) >= ?2 AND COALESCE(created_ms,0) < ?3 \
+             AND COALESCE(created_ms,0) <= ?4 AND (COALESCE(created_ms,0) < ?4 OR id < ?5) \
+             ORDER BY COALESCE(created_ms,0) DESC, id DESC LIMIT ?6"
+        );
+        let mut statement = self.conn().prepare_cached(&sql)?;
+        // One row more says whether another page follows.
+        let take = i64::try_from(limit)
+            .unwrap_or(i64::MAX)
+            .saturating_add(1);
+        let mut rows = statement.query(params![
+            folder_list(folders),
+            from_ms.unwrap_or(i64::MIN),
+            until_ms.unwrap_or(i64::MAX),
+            after_ms,
+            after_id,
+            take
+        ])?;
+        let mut page = Vec::new();
+        let mut last = None;
+        while let Some(row) = rows.next()? {
+            if page.len() >= limit {
+                let cursor = serde_json::to_string(&last).map_err(|_| StoreError::InvalidValue("page cursor"))?;
+                return Ok((page, Some(cursor)));
+            }
+            let node = row_to_node(row)?;
+            last = Some((row.get::<_, i64>(NODE_COLUMN_COUNT)?, node.id.clone()));
+            page.push(node);
+        }
+        Ok((page, None))
+    }
+
+    /// The days [`Self::media_page`] has something in, newest first, in the device's time zone.
+    pub fn media_days(&self, folders: &[String]) -> Result<Vec<MediaDay>> {
+        let sql = format!(
+            "{MEDIA_SCOPE} SELECT MAX(COALESCE(created_ms,0)), COUNT(*) FROM nodes \
+             WHERE {MEDIA_FILTER} \
+             GROUP BY date(COALESCE(created_ms,0)/1000,'unixepoch','localtime') ORDER BY 1 DESC"
+        );
+        let mut statement = self.conn().prepare_cached(&sql)?;
+        let days = statement.query_map([folder_list(folders)], |row| {
+            Ok(MediaDay {
+                newest_ms: row.get(0)?,
+                count: row_u64(row, 1)?,
+            })
+        })?;
+        days.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+    }
+
+    /// Counts the files of the live tree by group. The Backups folder is the one the server
+    /// marks; without a mark, the top folder named "Backups".
+    pub fn kind_totals(&self) -> Result<KindTotals> {
+        let backups: Option<String> = self
+            .conn()
+            .query_row(
+                &format!(
+                    "SELECT id FROM nodes WHERE is_folder=1 AND NOT {TRASHED} \
+                     AND ({ROLE}='backups_root' OR (parent_id IS NULL AND lower(trim(decrypted_name))='backups')) \
+                     ORDER BY {ROLE}='backups_root' DESC, id LIMIT 1"
+                ),
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        // Group 4 is Backups; the others are `StorageKind`'s numbers.
+        let sql = format!(
+            "WITH RECURSIVE live(id,backup) AS (\
+             SELECT id, id IS ?1 FROM nodes WHERE parent_id IS NULL AND is_folder=1 AND NOT {TRASHED} \
+             UNION SELECT nodes.id, live.backup OR nodes.id IS ?1 FROM live CROSS JOIN nodes ON nodes.parent_id=live.id \
+             WHERE +nodes.is_folder=1 AND NOT {TRASHED}) \
+             SELECT CASE WHEN live.backup THEN 4 ELSE nodes.kind END, COUNT(*), COALESCE(SUM(size_bytes),0) \
+             FROM nodes LEFT JOIN live ON live.id=nodes.parent_id \
+             WHERE nodes.is_folder=0 AND NOT {TRASHED} AND (nodes.parent_id IS NULL OR live.id IS NOT NULL) \
+             GROUP BY 1"
+        );
+        let mut statement = self.conn().prepare(&sql)?;
+        let mut rows = statement.query([backups])?;
+        let mut totals = KindTotals::default();
+        while let Some(row) = rows.next()? {
+            let tally = Tally {
+                count: row_u64(row, 1)?,
+                bytes: row_u64(row, 2)?,
+            };
+            match row.get::<_, i64>(0)? {
+                1 => totals.photos = tally,
+                2 => totals.videos = tally,
+                3 => totals.documents = tally,
+                4 => totals.backups = tally,
+                _ => totals.other = tally,
+            }
+        }
+        Ok(totals)
     }
 
     /// Whether every folder above `node` is there and none is in the Trash.
@@ -509,7 +675,15 @@ impl Store {
 
     pub fn cancel_transfer(&mut self, id: i64, now: i64) -> Result<bool> {
         Ok(self.conn_mut().execute(
-            "UPDATE transfers SET state='cancelled',lease_until=NULL,updated_at=?1 WHERE id=?2 AND state IN ('queued','running','paused')",
+            "UPDATE transfers SET state='cancelled',lease_until=NULL,updated_at=?1 WHERE id=?2 AND state IN ('queued','running','paused','failed')",
+            params![now, id],
+        )? != 0)
+    }
+
+    /// Queues a failed transfer again, with all its tries.
+    pub fn retry_transfer(&mut self, id: i64, now: i64) -> Result<bool> {
+        Ok(self.conn_mut().execute(
+            "UPDATE transfers SET state='queued',attempts=0,lease_until=NULL,last_error=NULL,updated_at=?1 WHERE id=?2 AND state='failed'",
             params![now, id],
         )? != 0)
     }
@@ -860,6 +1034,26 @@ impl Store {
 const TRASHED: &str = "COALESCE(json_extract(CAST(nodes.payload AS TEXT), '$.is_trashed'), 0)";
 
 const CORE_SYNC_METADATA_SCOPE: &str = "core-sync-metadata-v1";
+/// Written by schema 6 into a store that had rows.
+const SNAPSHOT_DUE_SCOPE: &str = "node-snapshot-due";
+
+const ROLE: &str = "json_extract(CAST(nodes.payload AS TEXT), '$.system_role')";
+
+/// The live folders at and under the ids in `?1` (a JSON list; empty: under the root).
+const MEDIA_SCOPE: &str = "WITH RECURSIVE scope(id) AS (\
+ SELECT id FROM nodes WHERE is_folder=1 AND NOT COALESCE(json_extract(CAST(nodes.payload AS TEXT), '$.is_trashed'), 0) \
+ AND CASE WHEN ?1='[]' THEN parent_id IS NULL ELSE id IN (SELECT value FROM json_each(?1)) END \
+ UNION SELECT nodes.id FROM scope CROSS JOIN nodes ON nodes.parent_id=scope.id \
+ WHERE +nodes.is_folder=1 AND NOT COALESCE(json_extract(CAST(nodes.payload AS TEXT), '$.is_trashed'), 0))";
+
+/// `kind IN (1,2)` as `nodes_media` has it: photos and videos.
+const MEDIA_FILTER: &str = "kind IN (1,2) AND +is_folder=0 \
+ AND NOT COALESCE(json_extract(CAST(nodes.payload AS TEXT), '$.is_trashed'), 0) \
+ AND (+parent_id IN (SELECT id FROM scope) OR (parent_id IS NULL AND ?1='[]'))";
+
+fn folder_list(folders: &[String]) -> String {
+    serde_json::Value::from(folders.to_vec()).to_string()
+}
 
 impl SyncStore for Store {
     fn load(&self) -> std::result::Result<StoredSyncState, SyncStoreError> {
@@ -913,6 +1107,17 @@ impl SyncStore for Store {
             || Ok(StoredSyncMetadata::default()),
             |bytes| serde_json::from_slice(&bytes).map_err(|_| SyncStoreError::new("invalid stored sync metadata")),
         )
+    }
+
+    fn snapshot_due(&self) -> std::result::Result<bool, SyncStoreError> {
+        Ok(self.sync_position(SNAPSHOT_DUE_SCOPE).map_err(|_| SyncStoreError::new("local sync store operation failed"))?.is_some())
+    }
+
+    fn snapshot_done(&mut self) -> std::result::Result<(), SyncStoreError> {
+        self.conn_mut()
+            .execute("DELETE FROM sync_positions WHERE scope=?1", [SNAPSHOT_DUE_SCOPE])
+            .map_err(sync_store_error)?;
+        Ok(())
     }
 
     fn node_ids(&self) -> std::result::Result<Vec<uuid::Uuid>, SyncStoreError> {
@@ -1010,11 +1215,12 @@ impl SyncStore for Store {
             let payload =
                 serde_json::to_vec(node).map_err(|_| SyncStoreError::new("sync node could not be encoded"))?;
             tx.execute(
-                "INSERT INTO nodes (id,parent_id,encrypted_name,decrypted_name,mime_type,size_bytes,is_folder,created_at,updated_at,payload)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,NULL,?8,?9)
+                "INSERT INTO nodes (id,parent_id,encrypted_name,decrypted_name,mime_type,size_bytes,is_folder,created_at,updated_at,payload,kind,created_ms)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,NULL,?8,?9,?10,?11)
                  ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id,encrypted_name=excluded.encrypted_name,
                  decrypted_name=excluded.decrypted_name,mime_type=excluded.mime_type,size_bytes=excluded.size_bytes,
-                 is_folder=excluded.is_folder,updated_at=excluded.updated_at,payload=excluded.payload",
+                 is_folder=excluded.is_folder,updated_at=excluded.updated_at,payload=excluded.payload,
+                 kind=excluded.kind,created_ms=excluded.created_ms",
                 params![
                     node.id.to_string(),
                     node.parent_id.map(|id| id.to_string()),
@@ -1025,6 +1231,8 @@ impl SyncStore for Store {
                     node.is_folder,
                     node.updated_at.to_rfc3339(),
                     payload,
+                    storage_kind(&node.name, node.mime_type.as_deref()) as u8,
+                    node.created_at.map(|date| date.timestamp_millis()),
                 ],
             )
             .map_err(sync_store_error)?;
@@ -1047,10 +1255,10 @@ fn sync_store_error(_error: rusqlite::Error) -> SyncStoreError {
     SyncStoreError::new("local sync store operation failed")
 }
 
-const NODE_COLUMNS: &str =
-    "id,parent_id,encrypted_name,decrypted_name,mime_type,size_bytes,is_folder,created_at,updated_at,payload";
-const NODE_SELECT: &str = "SELECT id,parent_id,encrypted_name,decrypted_name,mime_type,size_bytes,is_folder,created_at,updated_at,payload FROM nodes";
-const NODE_SELECT_BY_ID: &str = "SELECT id,parent_id,encrypted_name,decrypted_name,mime_type,size_bytes,is_folder,created_at,updated_at,payload FROM nodes WHERE id=?1";
+const NODE_COLUMNS: &str = "id,parent_id,encrypted_name,decrypted_name,mime_type,size_bytes,is_folder,created_at,updated_at,payload,share_count,managed_by";
+const NODE_COLUMN_COUNT: usize = 12;
+const NODE_SELECT: &str = "SELECT id,parent_id,encrypted_name,decrypted_name,mime_type,size_bytes,is_folder,created_at,updated_at,payload,share_count,managed_by FROM nodes";
+const NODE_SELECT_BY_ID: &str = "SELECT id,parent_id,encrypted_name,decrypted_name,mime_type,size_bytes,is_folder,created_at,updated_at,payload,share_count,managed_by FROM nodes WHERE id=?1";
 
 /// A [`Store::node_page`] cursor: whether the row was a folder, and its `keys` sort keys and id.
 fn decode_cursor(cursor: &str, keys: usize) -> Result<(i64, Vec<Value>)> {
@@ -1082,6 +1290,8 @@ fn row_to_node(row: &rusqlite::Row<'_>) -> rusqlite::Result<Node> {
         created_at: row.get(7)?,
         updated_at: row.get(8)?,
         payload: row.get(9)?,
+        share_count: row_u64(row, 10)?,
+        managed_by: row.get(11)?,
     })
 }
 

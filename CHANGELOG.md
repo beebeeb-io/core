@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Files and transfers: paged folder and search reads (keyset cursor, store schema 5), name checks against one folder (`check_name_in`, `keep_both_name_in`), `RangeReaderHandle` for a player, the snapshot walked in pages, delete forever and empty Trash, duplicate, versions, storage usage, conflict state, upload replacement and events, download `save_to`, `read_range` and events, and the name, preview and thumbnail rules (`keep_both_name`, `may_touch_folder`, `check_new_name`, `preview_kind`, `preview_limits`, `thumbnail_policy`). `FileServiceHandle.rename` and `move_entry` now take the file id.
 - Sharing: links, invites, folder shares and activity, file requests and `ReceivedLinkHandle` on `ShareServiceHandle`, with `LinkState`.
 - Plan, account step and device linking: `plan_answer`, `plan_refusal`, `account_step`, `LinkingSession`, `linking_payload`, `parse_linking_payload`.
+- Local tree: pages carry creation date, system role, preview facts, share count and managing service (store schema 6; `FileServiceHandle.remember` keeps the two a server listing alone gives), a photo grid by creation date (`photos_page`, `photo_days`) and storage by kind (`storage_by_kind`), all from the local store.
+- Uploads: `cancel` also removes the staged chunks and abandons the session, `retry` queues a failed upload again. The request door sends the onboarding headers itself and hands the breach range answer back as its text.
 - Swift, header and modulemap bindings regenerated (with `legacy-bindings`); Kotlin bindings are not.
 
 ### Added (key entry)

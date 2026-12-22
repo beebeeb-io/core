@@ -181,6 +181,18 @@ pub enum ClientError {
     Api(#[from] ApiError),
 }
 
+/// The onboarding document version core reads.
+const ONBOARDING_SCHEMA: u32 = 1;
+const BREACH_RANGE_PATH: &str = "/api/v1/auth/pwned-range/";
+
+/// The sign-up calls whose answer depends on the onboarding headers.
+fn is_onboarding_path(path: &str) -> bool {
+    path == "/api/v1/onboarding"
+        || path.starts_with("/api/v1/auth/signup/email-")
+        || path.starts_with("/api/v1/opaque/register-")
+        || path.starts_with(BREACH_RANGE_PATH)
+}
+
 impl Client {
     /// The client labels every request carries.
     pub(crate) fn identity(&self) -> &beebeeb_api::ClientIdentity {
@@ -488,7 +500,9 @@ impl Client {
         // then a refusal of the old one says nothing ([`Self::session_expired`]). The next account
         // generation (`adopt_session`, a sign-out, a lock) ends the wait.
         let changes_password = request.path == "/api/v1/auth/change-password-finish";
-        let flow = FlowRequest::new(request);
+        let onboarding = is_onboarding_path(&request.path);
+        let breach_range = request.path.starts_with(BREACH_RANGE_PATH);
+        let flow = self.with_onboarding_headers(FlowRequest::new(request), onboarding);
         let request = flow.build(builder)?;
         if changes_password {
             self.password_change_in_flight.store(true, Ordering::Release);
@@ -513,7 +527,22 @@ impl Client {
                 self.session_expired(generation);
             }
         }
-        flow.answer(answer).map_err(ClientError::Api)
+        // The one answer that is text, not JSON.
+        let range = (breach_range && (200..=299).contains(&answer.status))
+            .then(|| String::from_utf8_lossy(&answer.body).into_owned());
+        let mut response = flow.answer(answer).map_err(ClientError::Api)?;
+        if let Some(range) = range {
+            response.body = serde_json::Value::String(range);
+        }
+        Ok(response)
+    }
+
+    fn with_onboarding_headers(&self, flow: FlowRequest, onboarding: bool) -> FlowRequest {
+        if !onboarding {
+            return flow;
+        }
+        let os = self.config.identity.os().is_none().then(|| self.reported_platform());
+        flow.onboarding(ONBOARDING_SCHEMA, os)
     }
 
     /// [`Client::send_flow`] with a token the host holds and no session does: who it belongs to,
@@ -525,7 +554,8 @@ impl Client {
         let builder = self.request_builder().with_bearer(token);
         // A request the flow built as public stays without the token.
         let on_session = request.auth == RequestAuth::Session;
-        let flow = FlowRequest::new(request);
+        let onboarding = is_onboarding_path(&request.path);
+        let flow = self.with_onboarding_headers(FlowRequest::new(request), onboarding);
         let flow = if on_session { flow.bearer_only() } else { flow };
         let answer = self
             .transport

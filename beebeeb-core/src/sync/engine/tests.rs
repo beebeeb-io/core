@@ -93,6 +93,11 @@ fn node(id: Uuid, name: &str, parent: Option<Uuid>, is_folder: bool) -> TreeNode
         is_trashed: false,
         is_starred: false,
         updated_at: Utc::now(),
+        created_at: None,
+        system_role: None,
+        has_preview: false,
+        preview_format: None,
+        preview_px: None,
     }
 }
 

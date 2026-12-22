@@ -5,6 +5,7 @@ use std::{
 
 use beebeeb_api::routes::sync::{self as api, Snapshot};
 use beebeeb_core::{
+    media::{StorageKind, storage_kind},
     name_clash::{ItemKind, TakenNames, drive_conflict_name},
     path_safety::{Rules, check_component},
     sync::{CompleteSnapshot, SyncEngineError, SyncOp, SyncPosition, TreeNode},
@@ -20,6 +21,8 @@ pub use beebeeb_core::sync::{IncompleteSnapshot, RemoteOp, SyncEngine};
 const MAX_CATCH_UP_PAGES: usize = 1024;
 const DEFAULT_EVENT_BYTES: usize = 1024 * 1024;
 const SNAPSHOT_PAGE: u16 = 1000;
+/// New photos and videos one catch-up reads one by one for their own date (the old app's limit).
+const MEDIA_DATE_LOOKUPS: usize = 25;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncWake {
@@ -103,8 +106,13 @@ impl Client {
         if limit == 0 {
             return Err(SyncLoopError::InvalidAnswer);
         }
+        // A store from before it kept every fact is filled by one walk.
+        if engine.snapshot_due()? {
+            self.refresh_sync_snapshot(session, engine).await?;
+        }
         let mut since = engine.position().seq_id;
         let mut writers = WriterNames::default();
+        let mut lookups = MEDIA_DATE_LOOKUPS;
         for _ in 0..MAX_CATCH_UP_PAGES {
             let answer: api::Ops = self.execute(&api::ops(since, limit), &()).await?;
             let next_since = answer.next_since;
@@ -115,6 +123,10 @@ impl Client {
                 .collect::<Result<Vec<_>, _>>()?;
             operations.sort_by_key(|operation| (operation.user_seq.unwrap_or(i64::MAX), operation.seq_id));
             for mut operation in operations {
+                if lookups > 0 && is_new_media(&operation) && operation.seq_id > engine.position().seq_id {
+                    lookups -= 1;
+                    self.read_media_date(&mut operation).await;
+                }
                 self.resolve_operation_collision(session, engine, &mut operation, &mut writers)
                     .await?;
                 engine.apply_remote_op(RemoteOp::from_authenticated_session(operation))?;
@@ -251,6 +263,14 @@ fn open_operation(session: &Session, operation: api::Op) -> Result<SyncOp, SyncL
         .unwrap_or_else(Utc::now);
     let mut payload = operation.payload;
     open_payload_name(session, &operation.op_type, &mut payload);
+    // A create carries no date of its own: the op's is when the server made the row.
+    if matches!(operation.op_type.as_str(), "file_create" | "folder_create")
+        && let Some(object) = payload.as_object_mut()
+    {
+        object
+            .entry("created_at")
+            .or_insert_with(|| Value::String(created_at.to_rfc3339()));
+    }
     Ok(SyncOp {
         seq_id,
         user_seq: operation.user_seq,
@@ -362,6 +382,13 @@ fn item_kind(is_folder: bool) -> ItemKind {
     if is_folder { ItemKind::Folder } else { ItemKind::File }
 }
 
+fn is_new_media(operation: &SyncOp) -> bool {
+    operation.op_type == "file_create"
+        && operation.payload.get("name").and_then(Value::as_str).is_some_and(|name| {
+            matches!(storage_kind(name, None), StorageKind::Photo | StorageKind::Video)
+        })
+}
+
 /// An optional id field: absent or `null` is the drive root.
 fn parent_field(payload: &Value, key: &str) -> Result<Option<Uuid>, SyncLoopError> {
     match payload.get(key) {
@@ -375,6 +402,24 @@ fn parent_field(payload: &Value, key: &str) -> Result<Option<Uuid>, SyncLoopErro
 }
 
 impl Client {
+    /// The date a new photo was taken, when the upload sent one, and its preview: a camera roll
+    /// upload's row is older than its op. A row that cannot be read keeps the op's date.
+    async fn read_media_date(&self, operation: &mut SyncOp) {
+        let Some(id) = operation.payload.get("id").and_then(Value::as_str).map(str::to_owned) else {
+            return;
+        };
+        let Ok(row) = self.get_file_inner(&id).await else {
+            return;
+        };
+        if let Some(object) = operation.payload.as_object_mut() {
+            for key in ["created_at", "has_preview", "preview_format", "preview_px"] {
+                if let Some(value) = row.extra.get(key) {
+                    object.insert(key.into(), value.clone());
+                }
+            }
+        }
+    }
+
     /// A remote create, rename, move or restore can give an item a name its
     /// folder already holds: names are sealed, so the server keeps both. The drive
     /// keeps both too and asks nothing (1022 G5): the item that arrives second,
@@ -624,14 +669,25 @@ fn open_snapshot_node(session: &Session, wire: &api::Node) -> Result<TreeNode, S
             .transpose()?,
         is_trashed: wire.fields.get("is_trashed").and_then(Value::as_bool).unwrap_or(false),
         is_starred: wire.fields.get("is_starred").and_then(Value::as_bool).unwrap_or(false),
-        updated_at: field_string(&wire.fields, "updated_at")
-            .as_deref()
-            .and_then(|value| DateTime::parse_from_rfc3339(value).ok())
-            .map(|value| value.with_timezone(&Utc))
-            .unwrap_or_else(Utc::now),
+        updated_at: field_date(&wire.fields, "updated_at").unwrap_or_else(Utc::now),
+        created_at: field_date(&wire.fields, "created_at"),
+        system_role: field_string(&wire.fields, "system_role"),
+        has_preview: wire.fields.get("has_preview").and_then(Value::as_bool).unwrap_or(false),
+        preview_format: field_string(&wire.fields, "preview_format"),
+        preview_px: wire
+            .fields
+            .get("preview_px")
+            .and_then(Value::as_i64)
+            .and_then(|px| i32::try_from(px).ok()),
     })
 }
 
 fn field_string(fields: &beebeeb_api::routes::ExtraFields, key: &str) -> Option<String> {
     fields.get(key).and_then(Value::as_str).map(str::to_owned)
+}
+
+fn field_date(fields: &beebeeb_api::routes::ExtraFields, key: &str) -> Option<DateTime<Utc>> {
+    field_string(fields, key)
+        .and_then(|value| DateTime::parse_from_rfc3339(&value).ok())
+        .map(|value| value.with_timezone(&Utc))
 }

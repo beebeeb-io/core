@@ -1,5 +1,6 @@
 use beebeeb_client::files::{
-    FILE_LIST_PAGE_CAP, delete_forever_confirmed, empty_trash, local_child_names, local_file_page, timestamp_ms,
+    FILE_LIST_PAGE_CAP, delete_forever_confirmed, empty_trash, local_child_names, local_file_page, local_kind_totals,
+    local_media_days, local_media_page, local_remember_listed, timestamp_ms,
 };
 use beebeeb_client::sync::conflict_state;
 use beebeeb_core::sync::conflict::{AuthenticatedVersionId, VersionInfo};
@@ -33,6 +34,41 @@ pub struct FileData {
     pub share_count: u64,
     pub is_starred: bool,
     pub has_thumbnail: bool,
+    /// The large photo preview: whether there is one, its image type and its longest edge.
+    pub has_preview: bool,
+    pub preview_format: Option<String>,
+    pub preview_px: Option<u32>,
+}
+
+/// One day of the photo grid: its newest creation time and how many items it has.
+#[derive(Debug, Clone, Copy, uniffi::Record)]
+pub struct PhotoDayData {
+    pub newest_ms: i64,
+    pub count: u64,
+}
+
+#[derive(Debug, Clone, Copy, uniffi::Record)]
+pub struct StorageKindData {
+    pub bytes: u64,
+    pub count: u64,
+}
+
+impl From<beebeeb_store::Tally> for StorageKindData {
+    fn from(value: beebeeb_store::Tally) -> Self {
+        Self {
+            bytes: value.bytes,
+            count: value.count,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, uniffi::Record)]
+pub struct StorageByKindData {
+    pub photos: StorageKindData,
+    pub videos: StorageKindData,
+    pub documents: StorageKindData,
+    pub backups: StorageKindData,
+    pub other: StorageKindData,
 }
 
 impl FileData {
@@ -75,6 +111,12 @@ impl From<&FileRecord> for FileData {
                 .and_then(|count| u32::try_from(count).ok()),
             share_count: extra.get("share_count").and_then(Value::as_u64).unwrap_or(0),
             is_starred: flag("is_starred"),
+            has_preview: flag("has_preview"),
+            preview_format: text("preview_format").map(str::to_owned),
+            preview_px: extra
+                .get("preview_px")
+                .and_then(Value::as_u64)
+                .and_then(|px| u32::try_from(px).ok()),
             // A server file answer states the thumbnails' sizes instead of `has_thumbnail`.
             has_thumbnail: flag("has_thumbnail")
                 || flag("has_large_thumbnail")
@@ -352,6 +394,65 @@ impl FileServiceHandle {
     ) -> Result<Arc<FilePageHandle>, ServiceError> {
         let scope = NodeScope::Children(parent_id.as_deref());
         self.local_page(&store, scope, sort.into(), after, limit, |_| true)
+    }
+
+    /// One page of photos and videos, newest creation date first, under `folder_ids` (empty: the
+    /// whole Drive), created inside `from_ms..until_ms`. Works offline.
+    pub fn photos_page(
+        &self,
+        store: Arc<StoreHandle>,
+        folder_ids: Vec<String>,
+        from_ms: Option<i64>,
+        until_ms: Option<i64>,
+        after: Option<String>,
+        limit: u16,
+    ) -> Result<Arc<FilePageHandle>, ServiceError> {
+        let page = local_media_page(
+            &self.root.client,
+            &store.store,
+            &folder_ids,
+            from_ms,
+            until_ms,
+            after.as_deref(),
+            limit.min(FILE_LIST_PAGE_CAP),
+        )
+        .map_err(map_client_error)?;
+        Ok(Arc::new(FilePageHandle { page }))
+    }
+
+    /// The days [`Self::photos_page`] has something in, newest first, in the phone's time zone.
+    pub fn photo_days(
+        &self,
+        store: Arc<StoreHandle>,
+        folder_ids: Vec<String>,
+    ) -> Result<Vec<PhotoDayData>, ServiceError> {
+        let days = local_media_days(&self.root.client, &store.store, &folder_ids).map_err(map_client_error)?;
+        Ok(days
+            .into_iter()
+            .map(|day| PhotoDayData {
+                newest_ms: day.newest_ms,
+                count: day.count,
+            })
+            .collect())
+    }
+
+    /// What the files of the local store take up, by kind. The Trash and uploads that are not
+    /// finished are not in it: the rest of [`Self::storage_usage`] is theirs.
+    pub fn storage_by_kind(&self, store: Arc<StoreHandle>) -> Result<StorageByKindData, ServiceError> {
+        let totals = local_kind_totals(&self.root.client, &store.store).map_err(map_client_error)?;
+        Ok(StorageByKindData {
+            photos: totals.photos.into(),
+            videos: totals.videos.into(),
+            documents: totals.documents.into(),
+            backups: totals.backups.into(),
+            other: totals.other.into(),
+        })
+    }
+
+    /// Keeps the share counts and managing services of a server page (`list_page`) in the local
+    /// store, so its own pages carry them: the sync answers give neither.
+    pub fn remember(&self, store: Arc<StoreHandle>, page: Arc<FilePageHandle>) -> Result<(), ServiceError> {
+        local_remember_listed(&self.root.client, &store.store, &page.page.files).map_err(map_client_error)
     }
 
     /// [`check_new_name`] against the names a folder of the local store holds, without `except`

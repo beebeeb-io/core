@@ -69,9 +69,10 @@ pub fn local_child_names(
 }
 
 /// One page of the local store's tree ([`beebeeb_store::Store::node_page`]),
-/// in the shape a server listing has. The store holds no share, service or
-/// chunk facts: ask [`Client::get_file_record`] for those. `cursor` is the last
-/// page's `next_cursor`.
+/// in the shape a server listing has. The store holds no chunk facts: ask
+/// [`Client::get_file_record`] for those. Share count and managing service are
+/// what [`local_remember_listed`] was last told. `cursor` is the last page's
+/// `next_cursor`.
 #[cfg(feature = "store")]
 pub fn local_file_page(
     client: &Client,
@@ -91,17 +92,109 @@ pub fn local_file_page(
         .map_err(|_| FileServiceError::InvalidRecord)?
         .node_page(scope, sort, cursor, usize::from(limit), LOCAL_PAGE_READS, keep)
         .map_err(|_| FileServiceError::InvalidRecord)?;
-    let files = nodes
-        .into_iter()
-        .map(|node| stored_record(&node.payload))
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(FileRecordPage { files, next_cursor })
+    stored_page(nodes, next_cursor)
 }
 
 #[cfg(feature = "store")]
-fn stored_record(payload: &[u8]) -> Result<FileRecord, FileServiceError> {
+fn stored_page(
+    nodes: Vec<beebeeb_store::Node>,
+    next_cursor: Option<String>,
+) -> Result<FileRecordPage, FileServiceError> {
+    let files = nodes.iter().map(stored_record).collect::<Result<Vec<_>, _>>()?;
+    Ok(FileRecordPage { files, next_cursor })
+}
+
+/// The local store for a person's view.
+#[cfg(feature = "store")]
+fn viewing<'a>(
+    client: &Client,
+    store: &'a Mutex<beebeeb_store::Store>,
+) -> Result<std::sync::MutexGuard<'a, beebeeb_store::Store>, FileServiceError> {
+    client.person_call(crate::LockedAction::ViewFiles)?;
+    store.lock().map_err(|_| FileServiceError::InvalidRecord)
+}
+
+/// One page of photos and videos by creation date ([`beebeeb_store::Store::media_page`]).
+#[cfg(feature = "store")]
+pub fn local_media_page(
+    client: &Client,
+    store: &Mutex<beebeeb_store::Store>,
+    folders: &[String],
+    from_ms: Option<i64>,
+    until_ms: Option<i64>,
+    cursor: Option<&str>,
+    limit: u16,
+) -> Result<FileRecordPage, FileServiceError> {
+    let store = viewing(client, store)?;
+    if limit == 0 || limit > FILE_LIST_PAGE_CAP {
+        return Err(FileServiceError::ListingTooLarge);
+    }
+    let (nodes, next_cursor) = store
+        .media_page(folders, from_ms, until_ms, cursor, usize::from(limit))
+        .map_err(|_| FileServiceError::InvalidRecord)?;
+    stored_page(nodes, next_cursor)
+}
+
+/// The days that have photos or videos ([`beebeeb_store::Store::media_days`]).
+#[cfg(feature = "store")]
+pub fn local_media_days(
+    client: &Client,
+    store: &Mutex<beebeeb_store::Store>,
+    folders: &[String],
+) -> Result<Vec<beebeeb_store::MediaDay>, FileServiceError> {
+    viewing(client, store)?
+        .media_days(folders)
+        .map_err(|_| FileServiceError::InvalidRecord)
+}
+
+/// Storage by kind ([`beebeeb_store::Store::kind_totals`]).
+#[cfg(feature = "store")]
+pub fn local_kind_totals(
+    client: &Client,
+    store: &Mutex<beebeeb_store::Store>,
+) -> Result<beebeeb_store::KindTotals, FileServiceError> {
+    viewing(client, store)?
+        .kind_totals()
+        .map_err(|_| FileServiceError::InvalidRecord)
+}
+
+/// Keeps what a server listing says and the sync answers do not (share count, managing service),
+/// for the rows the store holds.
+#[cfg(feature = "store")]
+pub fn local_remember_listed(
+    client: &Client,
+    store: &Mutex<beebeeb_store::Store>,
+    records: &[FileRecord],
+) -> Result<(), FileServiceError> {
+    let listed: Vec<_> = records
+        .iter()
+        .map(|record| {
+            let extra = &record.wire.extra;
+            let text = |key: &str| extra.get(key).and_then(Value::as_str).map(str::to_owned);
+            beebeeb_store::ListedFacts {
+                id: record.id.clone(),
+                share_count: extra.get("share_count").and_then(Value::as_u64),
+                managed_by: record.managed_by.clone(),
+                created_at: text("created_at"),
+                system_role: text("system_role"),
+                has_preview: extra.get("has_preview").and_then(Value::as_bool),
+                preview_format: text("preview_format"),
+                preview_px: extra
+                    .get("preview_px")
+                    .and_then(Value::as_i64)
+                    .and_then(|px| i32::try_from(px).ok()),
+            }
+        })
+        .collect();
+    viewing(client, store)?
+        .remember_listed(&listed)
+        .map_err(|_| FileServiceError::InvalidRecord)
+}
+
+#[cfg(feature = "store")]
+fn stored_record(row: &beebeeb_store::Node) -> Result<FileRecord, FileServiceError> {
     let node: beebeeb_core::sync::TreeNode =
-        serde_json::from_slice(payload).map_err(|_| FileServiceError::InvalidRecord)?;
+        serde_json::from_slice(&row.payload).map_err(|_| FileServiceError::InvalidRecord)?;
     let id = node.id.to_string();
     let parent_id = node.parent_id.map(|parent| parent.to_string());
     let size_bytes = u64::try_from(node.size_bytes).unwrap_or(0);
@@ -110,6 +203,12 @@ fn stored_record(payload: &[u8]) -> Result<FileRecord, FileServiceError> {
         ("version_number", Value::from(node.version_number)),
         ("has_thumbnail", Value::from(node.has_thumbnail)),
         ("is_starred", Value::from(node.is_starred)),
+        ("created_at", Value::from(node.created_at.map(|date| date.to_rfc3339()))),
+        ("system_role", Value::from(node.system_role)),
+        ("share_count", Value::from(row.share_count)),
+        ("has_preview", Value::from(node.has_preview)),
+        ("preview_format", Value::from(node.preview_format)),
+        ("preview_px", Value::from(node.preview_px)),
     ];
     Ok(FileRecord {
         wire: FileEntry {
@@ -128,7 +227,7 @@ fn stored_record(payload: &[u8]) -> Result<FileRecord, FileServiceError> {
         is_folder: node.is_folder,
         is_trashed: node.is_trashed,
         size_bytes,
-        managed_by: None,
+        managed_by: row.managed_by.clone(),
         storage_country: None,
     })
 }
