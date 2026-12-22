@@ -68,6 +68,12 @@ pub fn derive_sas(shared_secret: &[u8; 32], session_id: &[u8; 16]) -> [u8; 4] {
     okm
 }
 
+/// The 16 salt bytes of both derivations: the raw bytes of the server's `session_id` UUID,
+/// not the text. A different salt gives different words and keys on the two devices.
+pub fn session_salt(session_id: &str) -> Option<[u8; 16]> {
+    uuid::Uuid::try_parse(session_id).ok().map(uuid::Uuid::into_bytes)
+}
+
 /// Map the 4 SAS bytes to 4 words from the 256-word wordlist (1 byte per word).
 pub fn sas_to_words(sas_bytes: &[u8; 4]) -> [String; 4] {
     [
