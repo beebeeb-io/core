@@ -252,11 +252,15 @@ impl ServiceError {
 /// Whether `error` says a row's own key cannot be read, by itself or inside the service error
 /// that hands it on (whose source skips it).
 fn key_unavailable(error: &(dyn std::error::Error + 'static)) -> bool {
-    use beebeeb_client::{archives::ArchiveServiceError, downloads::DownloadServiceError, files::FileServiceError};
+    use beebeeb_client::{
+        archives::ArchiveServiceError, downloads::DownloadServiceError, files::FileServiceError,
+        uploads::UploadServiceError,
+    };
     matches!(
         error.downcast_ref(),
         Some(FileServiceError::KeyUnavailable | FileServiceError::Download(DownloadServiceError::KeyUnavailable))
     ) || matches!(error.downcast_ref(), Some(DownloadServiceError::KeyUnavailable))
+        || matches!(error.downcast_ref(), Some(UploadServiceError::SharedWithMe))
         || matches!(
             error.downcast_ref(),
             Some(ArchiveServiceError::Download(DownloadServiceError::KeyUnavailable))

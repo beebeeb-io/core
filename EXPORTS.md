@@ -117,7 +117,8 @@ token)` reads `GET /api/v1/auth/me` (the user id) or logs that token out. `key_o
 opens an offline copy or an earlier version the app fetched itself (pass `expected_size` when it is known).
 Adding, moving, copying or extracting into a shared folder takes `shared_folder_id`, the shared folder the
 person was shown; without it the members get no key. What others share with this account opens only through
-`FileServiceHandle.get_shared` and `DownloadData.shared_with_me`, and `SignupFlowHandle.set_pilot_key`
+`FileServiceHandle.get_shared`, `DownloadData.shared_with_me` and `FileData.shared_root_id`, `ShareServiceHandle.shared_names`,
+`ContactServiceHandle.accept_sender`, `SharedFolderPageData.key` (`SharedFolderKey`), and `SignupFlowHandle.set_pilot_key`
 is for a server whose onboarding document requires a pilot key. `ServiceError::KeyUnavailable` and
 `ServiceError::StaleBaseVersion` have cases of their own. The host never states a rule of its own for any of these.
 

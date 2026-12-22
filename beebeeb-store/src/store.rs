@@ -555,6 +555,22 @@ impl Store {
             .map_err(Into::into)
     }
 
+    /// The positions whose scope starts with `prefix`.
+    pub fn sync_positions(&self, prefix: &str) -> Result<Vec<(String, Vec<u8>)>> {
+        let mut statement = self
+            .conn()
+            .prepare("SELECT scope,value FROM sync_positions WHERE substr(scope,1,length(?1))=?1 ORDER BY scope")?;
+        let rows = statement.query_map([prefix], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+    }
+
+    pub fn remove_sync_position(&mut self, scope: &str) -> Result<bool> {
+        Ok(self
+            .conn_mut()
+            .execute("DELETE FROM sync_positions WHERE scope=?1", [scope])?
+            != 0)
+    }
+
     pub fn enqueue_transfer(&mut self, kind: &str, payload: &[u8], max_attempts: u32, now: i64) -> Result<i64> {
         if max_attempts == 0 {
             return Err(StoreError::InvalidValue("transfer retry limit must be positive"));
@@ -882,19 +898,28 @@ impl Store {
             .query_row(
                 "SELECT key,file_id,version_id,path,size_bytes,last_accessed FROM cache_index WHERE class=?1 AND key=?2",
                 params![class.as_str(), key],
-                |row| {
-                    Ok(CacheEntry {
-                        key: row.get(0)?,
-                        file_id: row.get(1)?,
-                        version_id: row.get(2)?,
-                        path: row.get(3)?,
-                        size_bytes: row_u64(row, 4)?,
-                        last_accessed: row.get(5)?,
-                    })
-                },
+                row_to_cache_entry,
             )
             .optional()
             .map_err(Into::into)
+    }
+
+    /// The entries whose key starts with `prefix`.
+    pub fn cache_entries(&self, class: AssetClass, prefix: &str) -> Result<Vec<CacheEntry>> {
+        let mut statement = self.conn().prepare(
+            "SELECT key,file_id,version_id,path,size_bytes,last_accessed FROM cache_index \
+             WHERE class=?1 AND substr(key,1,length(?2))=?2 ORDER BY key",
+        )?;
+        let rows = statement.query_map(params![class.as_str(), prefix], row_to_cache_entry)?;
+        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+    }
+
+    /// Takes one entry out of the index; its file is the caller's to remove.
+    pub fn remove_cache_entry(&mut self, class: AssetClass, key: &str) -> Result<bool> {
+        Ok(self.conn_mut().execute(
+            "DELETE FROM cache_index WHERE class=?1 AND key=?2",
+            params![class.as_str(), key],
+        )? != 0)
     }
 
     pub fn clear_cache_index(&mut self, class: AssetClass) -> Result<Vec<String>> {
@@ -1320,6 +1345,17 @@ fn row_to_node(row: &rusqlite::Row<'_>) -> rusqlite::Result<Node> {
         payload: row.get(9)?,
         share_count: row_u64(row, 10)?,
         managed_by: row.get(11)?,
+    })
+}
+
+fn row_to_cache_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<CacheEntry> {
+    Ok(CacheEntry {
+        key: row.get(0)?,
+        file_id: row.get(1)?,
+        version_id: row.get(2)?,
+        path: row.get(3)?,
+        size_bytes: row_u64(row, 4)?,
+        last_accessed: row.get(5)?,
     })
 }
 

@@ -47,6 +47,10 @@ use crate::{Client, ClientError, Session, TransportError};
     allow(dead_code)
 )]
 mod member;
+#[cfg(all(feature = "files", feature = "store", feature = "shares", feature = "contacts"))]
+pub use member::SharedFolderKey;
+#[cfg(all(feature = "downloads", feature = "store"))]
+pub(crate) use member::{row_key_scope, shared_local_id};
 
 /// The most parents a search for a shared folder reads.
 const MAX_ANCESTORS: usize = 64;
@@ -193,10 +197,20 @@ pub(crate) enum RowKeyMaterial {
 }
 
 impl RowKeyMaterial {
+    /// For an item somebody else shares with this account: what they shared, that item itself or
+    /// the folder it is in.
+    #[cfg(any(feature = "downloads", feature = "files"))]
+    pub(crate) fn shared_id(&self) -> Option<&str> {
+        match self {
+            Self::Member(member) => Some(member.shared_id()),
+            _ => None,
+        }
+    }
+
     /// Whether it opens an item somebody else shares with this account.
     #[cfg(feature = "downloads")]
     pub(crate) fn is_shared(&self) -> bool {
-        matches!(self, Self::Member(_))
+        self.shared_id().is_some()
     }
 }
 
@@ -379,7 +393,7 @@ pub(crate) struct RowKeyMemory {
     requests: HashMap<String, RequestPrivate>,
     requests_read: Option<Instant>,
     folders: FolderMemory,
-    /// The device's custody memory, once the host gave it (`Client::shared_folder_page`).
+    /// The device's custody memory for what others share, once the host gave its own.
     custody: Option<CustodyMemory>,
 }
 
@@ -394,6 +408,8 @@ struct FolderMemory {
     children: HashMap<String, (Instant, HashMap<String, String>)>,
     /// What others share with this account.
     incoming: Option<Vec<member::IncomingShare>>,
+    /// The items of shared folders whose key was asked for again, and was not there.
+    missing: HashSet<String>,
     /// The senders (email and key) whose key was the one this device remembers.
     senders: HashSet<(String, String)>,
 }
@@ -847,10 +863,9 @@ impl Client {
         }
         let generation = self.generation();
         let material = self
-            .member_material(master, generation, id, name_encrypted)
+            .member_material(master, generation, contacts, id, name_encrypted)
             .await?
             .ok_or(RowKeyError::Unavailable)?;
-        self.check_sender(generation, contacts, &material).await?;
         self.row_memory(generation, |memory| {
             memory.shared.insert(id.to_owned(), material.clone());
         })?;

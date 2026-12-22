@@ -334,6 +334,7 @@ impl UploadService {
                         UploadServiceError::QuotaFull
                             | UploadServiceError::HostileChunkPlan
                             | UploadServiceError::Protected(_)
+                            | UploadServiceError::SharedWithMe
                     ) {
                         self.store
                             .lock()

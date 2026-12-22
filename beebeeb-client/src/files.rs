@@ -20,8 +20,10 @@ use crate::{
     row_keys::{RowKeyError, ends_every_read},
 };
 
+#[cfg(all(feature = "store", feature = "shares", feature = "contacts"))]
 mod shared_folder;
-pub use shared_folder::SharedFolderPage;
+#[cfg(all(feature = "store", feature = "shares", feature = "contacts"))]
+pub use shared_folder::{SharedFolderKey, SharedFolderPage};
 
 pub const FILE_LIST_PAGE_CAP: u16 = 500;
 
@@ -36,6 +38,9 @@ pub struct FileRecord {
     pub size_bytes: u64,
     pub managed_by: Option<String>,
     pub storage_country: Option<String>,
+    /// For an item somebody else shares with this account: what they shared, that item itself or
+    /// the folder it is in. Such an item is read-only here. `None` for the account's own.
+    pub shared_root_id: Option<String>,
     wire: FileEntry,
 }
 
@@ -236,6 +241,7 @@ fn stored_record(row: &beebeeb_store::Node) -> Result<FileRecord, FileServiceErr
         size_bytes,
         managed_by: row.managed_by.clone(),
         storage_country: None,
+        shared_root_id: None,
     })
 }
 
@@ -318,6 +324,7 @@ impl FileRecord {
             size_bytes: 0,
             managed_by: None,
             storage_country: None,
+            shared_root_id: None,
             wire,
         }
     }
@@ -354,7 +361,7 @@ pub enum FileServiceError {
     #[error("the folder's custody could not be recorded on this device")]
     CustodyNotRecorded,
     /// The person who shares the item has another key than the one this device remembers, so it is
-    /// not opened. The person can accept the new key ([`crate::contacts::accept_contact_key`]).
+    /// not opened. The person can accept the new key (`Client::accept_sender_key`).
     #[error("the key of the person who shares this item changed")]
     SenderKeyChanged,
     #[cfg(all(feature = "store", feature = "downloads", feature = "uploads"))]
@@ -522,7 +529,10 @@ impl Client {
         let master = session.master_key();
         let material = self.shared_material(master, contacts, id, encrypted).await?;
         let metadata = crate::row_keys::open(master, id, encrypted, &material)?.metadata;
-        Ok(file_record(row, metadata.name, metadata.mime_type))
+        Ok(FileRecord {
+            shared_root_id: material.shared_id().map(str::to_owned),
+            ..file_record(row, metadata.name, metadata.mime_type)
+        })
     }
 
     /// The record of a row, its name opened with the key the row has.
@@ -957,6 +967,7 @@ fn file_record(entry: FileEntry, name: String, mime_type: Option<String>) -> Fil
         size_bytes: entry.size_bytes,
         managed_by,
         storage_country,
+        shared_root_id: None,
         wire: entry,
     }
 }
@@ -996,6 +1007,7 @@ impl From<GuardError> for FileServiceError {
             GuardError::Refused(protected) => Self::Protected(protected),
             // A parent loop or an over-deep tree is a broken server answer.
             GuardError::Unknown => Self::InvalidRecord,
+            GuardError::SharedWithMe => Self::KeyUnavailable,
             GuardError::Client(error) => map_client_error(error),
         }
     }

@@ -1,3 +1,4 @@
+use beebeeb_client::files::SharedFolderKey;
 use beebeeb_client::files::{
     FILE_LIST_PAGE_CAP, delete_forever_confirmed, empty_trash, local_child_names, local_file_page, local_kind_totals,
     local_media_days, local_media_page, local_remember_listed, timestamp_ms,
@@ -39,6 +40,11 @@ pub struct FileData {
     pub has_preview: bool,
     pub preview_format: Option<String>,
     pub preview_px: Option<u32>,
+    /// For an item somebody else shares with this account: what they shared, that item itself or
+    /// the folder it is in. Such an item is read-only here: nothing is added to it, and it is not
+    /// renamed, moved or deleted. `None` for the account's own.
+    #[uniffi(default = None)]
+    pub shared_root_id: Option<String>,
 }
 
 /// One day of the photo grid: its newest creation time and how many items it has.
@@ -81,7 +87,7 @@ impl FileData {
             chunk_size_bytes: self.chunk_size_bytes?,
             chunk_count: self.chunk_count?,
             object_version_id: self.object_version_id.clone()?,
-            shared_with_me: false,
+            shared_with_me: self.shared_root_id.is_some(),
         })
     }
 }
@@ -131,6 +137,7 @@ impl From<&FileRecord> for FileData {
             is_trashed: value.is_trashed,
             managed_by: value.managed_by.clone(),
             storage_country: value.storage_country.clone(),
+            shared_root_id: value.shared_root_id.clone(),
         }
     }
 }
@@ -262,6 +269,18 @@ pub struct SharedFolderPageData {
     pub next_cursor: Option<String>,
     /// What the share allows now: `read`, `add`, `write` or `admin`. This service only reads.
     pub permission: String,
+    /// Not `Opened`: no row has a name, and the folder has to be shared again.
+    pub key: SharedFolderKey,
+}
+
+/// How the key of a folder that others share opened. `DoesNotOpen`: none of the keys shared with
+/// this account is the folder's. `FormatRefused`: the folder's keys are not in the format this
+/// device knows it has.
+#[uniffi::remote(Enum)]
+pub enum SharedFolderKey {
+    Opened,
+    DoesNotOpen,
+    FormatRefused,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -683,6 +702,7 @@ impl FileServiceHandle {
     #[allow(clippy::too_many_arguments)]
     pub fn shared_folder_page(
         &self,
+        store: Arc<StoreHandle>,
         shared_folder_id: String,
         folder_id: Option<String>,
         cursor: Option<String>,
@@ -695,6 +715,7 @@ impl FileServiceHandle {
             .root
             .runtime
             .block_on(self.root.client.shared_folder_page(
+                &store.store,
                 &shared_folder_id,
                 folder_id.as_deref(),
                 cursor.as_deref(),
@@ -707,6 +728,7 @@ impl FileServiceHandle {
             files: page.files.iter().map(FileData::from).collect(),
             next_cursor: page.next_cursor,
             permission: page.permission,
+            key: page.key,
         })
     }
 

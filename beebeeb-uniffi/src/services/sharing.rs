@@ -1,7 +1,9 @@
+use std::collections::HashMap;
+
 use base64::Engine;
 use beebeeb_client::shares::{InviteAnswer, LinkState, ShareServiceError, share_request, unix_time};
 use beebeeb_core::auth_flow::{HttpRequest, Method};
-use beebeeb_core::encrypt::{decrypt_name_metadata, decrypt_name_metadata_with_key};
+use beebeeb_core::encrypt::decrypt_name_metadata;
 use beebeeb_core::share_flow::{
     ShareFlowError,
     access::{MemberPermission, set_member_access_request},
@@ -9,7 +11,6 @@ use beebeeb_core::share_flow::{
     folder::{FolderLinkInput, rebuild_folder_link},
     folder_keys::CustodyMemory,
     link::{LinkOptions, rebuild_bundle_link, rebuild_link},
-    open_member_file_key,
     request::{RequestOptions, rebuild_request_link},
 };
 use serde_json::Value;
@@ -90,9 +91,8 @@ pub struct ShareInviteData {
     pub state: LinkState,
     pub created_at: Option<i64>,
     pub expires_at: Option<i64>,
-    /// An incoming file share's sealed key, for `share_open_member_file_key`.
+    /// The key an incoming share was sealed with, for `ContactServiceHandle.accept_sender`.
     pub sender_public_key: Option<Vec<u8>>,
-    pub encrypted_file_key: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -423,50 +423,51 @@ impl ShareServiceHandle {
         self.send(request).map(drop)
     }
 
-    pub fn incoming_invites(&self) -> Result<Vec<ShareInviteData>, ServiceError> {
+    /// What others share with this account, or offer to. A name is `None` until `shared_names`
+    /// gives it. `store` is the device's own: what it kept of a share that ended is removed.
+    pub fn incoming_invites(&self, store: Arc<StoreHandle>) -> Result<Vec<ShareInviteData>, ServiceError> {
         let list = self
             .root
             .runtime
-            .block_on(self.root.client.incoming_invites())
+            .block_on(self.root.client.shared_with_me(&store.store))
             .map_err(map_client_error)?;
-        let mut folder_names = self
-            .root
-            .runtime
-            .block_on(self.root.client.shared_folder_names(&list))
-            .map_err(map_client_error)?;
-        self.root
-            .client
-            .with_share_key(|master| {
-                list.invites
-                    .iter()
-                    .map(|invite| {
-                        let row = &invite.extra;
-                        let item_id = invite.file_id.clone().unwrap_or_default();
-                        let sender_public_key = bytes(row, "sender_public_key");
-                        let encrypted_file_key = bytes(row, "encrypted_file_key");
-                        let name = text(row, "file_name_encrypted").and_then(|name| {
-                            // A name from before names were encrypted.
-                            if !name.starts_with('{') {
-                                return Some(name.to_owned());
-                            }
-                            if flag(row, "is_folder_share") {
-                                return folder_names.remove(&invite.id);
-                            }
-                            let owner = <[u8; 32]>::try_from(sender_public_key.as_deref()?).ok()?;
-                            let key =
-                                open_member_file_key(master, &owner, &item_id, encrypted_file_key.as_deref()?).ok()?;
-                            Some(decrypt_name_metadata_with_key(&key, name).ok()?.name)
-                        });
-                        ShareInviteData {
-                            email: text(row, "sender_email").unwrap_or_default().to_owned(),
-                            name,
-                            sender_public_key,
-                            encrypted_file_key,
-                            ..invite_data(invite, item_id)
-                        }
-                    })
-                    .collect()
+        Ok(list
+            .invites
+            .iter()
+            .map(|invite| {
+                let row = &invite.extra;
+                ShareInviteData {
+                    email: text(row, "sender_email").unwrap_or_default().to_owned(),
+                    // Only a name from before names were encrypted.
+                    name: text(row, "file_name_encrypted")
+                        .filter(|name| !name.starts_with('{'))
+                        .map(str::to_owned),
+                    sender_public_key: bytes(row, "sender_public_key"),
+                    ..invite_data(invite, invite.file_id.clone().unwrap_or_default())
+                }
             })
+            .collect())
+    }
+
+    /// The names of approved incoming invites, by invite id; one that does not open is left out.
+    /// Every folder takes requests of its own: ask for a few invites at a time. The custody
+    /// arguments as for `FileServiceHandle.shared_folder_page`.
+    pub fn shared_names(
+        &self,
+        store: Arc<StoreHandle>,
+        invite_ids: Vec<String>,
+        custody_seen: Vec<String>,
+        custody_unreadable: bool,
+        custody: Box<dyn FolderCustodyCallback>,
+    ) -> Result<HashMap<String, String>, ServiceError> {
+        self.root
+            .runtime
+            .block_on(self.root.client.shared_item_names(
+                &store.store,
+                &invite_ids,
+                CustodyMemory::new(custody_seen, custody_unreadable),
+                |id| custody.record_custody_seen(id.to_owned()),
+            ))
             .map_err(map_client_error)
     }
 
@@ -682,7 +683,6 @@ fn invite_data(invite: &beebeeb_api::routes::invites::Invite, item_id: String) -
         created_at: time(row, "created_at"),
         expires_at: time(row, "expires_at"),
         sender_public_key: None,
-        encrypted_file_key: None,
     }
 }
 
@@ -767,6 +767,20 @@ impl ContactServiceHandle {
         self.root
             .client
             .accept_shown_contact_key(&mut store, &contact_id, &public_key, observed_at)
+            .map_err(map_client_error)
+    }
+
+    /// The person accepts the new key of who shares something with them, after `ShareRefused` with
+    /// `peer_key_changed`. `email` and `public_key` are the invite's (`ShareInviteData.email`,
+    /// `sender_public_key`); a key that is not the contact's by now is refused.
+    pub fn accept_sender(&self, email: String, public_key: Vec<u8>, observed_at: i64) -> Result<(), ServiceError> {
+        self.root
+            .runtime
+            .block_on(
+                self.root
+                    .client
+                    .accept_sender_key(&self.store.store, &email, &public_key, observed_at),
+            )
             .map_err(map_client_error)
     }
 }

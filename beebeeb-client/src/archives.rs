@@ -743,7 +743,7 @@ impl Inner {
             .map_err(|error| match error {
                 GuardError::Client(error) => ArchiveServiceError::Client(error),
                 GuardError::Refused(_) => ArchiveServiceError::Plan(PlanRefusal::Backups),
-                GuardError::Unknown => ArchiveServiceError::Destination,
+                GuardError::Unknown | GuardError::SharedWithMe => ArchiveServiceError::Destination,
             })?;
         let key = self.client.held_key()?;
         let item = beebeeb_core::item_id::NewItemId::owner(key.master_key()).map_err(|_| ArchiveServiceError::State)?;

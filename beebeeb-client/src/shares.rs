@@ -277,6 +277,7 @@ impl Client {
         if let Some(contact_id) = response.body["contact"]["user_id"].as_str().filter(|_| response.ok()) {
             let now = chrono::Utc::now().timestamp();
             let _ = crate::contacts::observe_contact_key(store, contact_id, key, now);
+            let _ = crate::contacts::pin_address(store, email, key, now);
         }
     }
 

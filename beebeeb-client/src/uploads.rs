@@ -234,6 +234,9 @@ pub enum UploadServiceError {
     /// spec Amendment 8). Nothing was sent.
     #[error("{0}")]
     Protected(beebeeb_core::backup::Protected),
+    /// The folder is one that somebody else shares with this account. Nothing was sent.
+    #[error("nothing is added to a folder that somebody else shares")]
+    SharedWithMe,
     #[error(transparent)]
     Client(#[from] ClientError),
 }
@@ -244,6 +247,7 @@ impl From<crate::backup_guard::GuardError> for UploadServiceError {
             crate::backup_guard::GuardError::Refused(protected) => Self::Protected(protected),
             // Where the destination is cannot be told: nothing is sent.
             crate::backup_guard::GuardError::Unknown => Self::State,
+            crate::backup_guard::GuardError::SharedWithMe => Self::SharedWithMe,
             crate::backup_guard::GuardError::Client(error) => Self::Client(error),
         }
     }

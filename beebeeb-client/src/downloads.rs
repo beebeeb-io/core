@@ -97,7 +97,7 @@ pub enum DownloadServiceError {
     #[error("the key of this file is not available")]
     KeyUnavailable,
     /// The person who shares the file has another key than the one this device remembers, so it is
-    /// not opened. The person can accept the new key ([`crate::contacts::accept_contact_key`]).
+    /// not opened. The person can accept the new key (`Client::accept_sender_key`).
     #[error("the key of the person who shares this file changed")]
     SenderKeyChanged,
     #[error(transparent)]
@@ -1045,7 +1045,7 @@ pub fn range_read_cap(file: &DownloadFile) -> u64 {
 /// own drive.
 fn local_id(file: &DownloadFile) -> String {
     if file.shared_with_me {
-        format!("shared:{}", file.file_id)
+        row_keys::shared_local_id(&file.file_id)
     } else {
         file.file_id.clone()
     }
@@ -1053,7 +1053,7 @@ fn local_id(file: &DownloadFile) -> String {
 
 /// Where the store keeps the sealed key of a row that is not under the account key.
 fn row_key_scope(file: &DownloadFile) -> String {
-    format!("row-key-v1:{}", local_id(file))
+    row_keys::row_key_scope(&local_id(file))
 }
 
 fn cache_identity(file: &DownloadFile, metadata: &NameMetadata) -> (String, Vec<u8>) {
