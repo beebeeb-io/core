@@ -6,7 +6,7 @@ use beebeeb_api::routes::invites;
 #[cfg(feature = "files")]
 use beebeeb_core::share_flow::folder_keys::canonical_folder_id;
 use beebeeb_core::{
-    encrypt::decrypt_file_metadata_with_key,
+    encrypt::{decrypt_file_metadata_with_key, decrypt_name_metadata},
     kdf::open_legacy_child_key,
     share_flow::{folder_keys::FolderWrapFormat, open_member_file_key},
 };
@@ -22,6 +22,7 @@ pub(crate) struct IncomingShare {
     /// `read`, `add`, `write` or `admin`.
     #[cfg_attr(not(feature = "files"), allow(dead_code))]
     pub(crate) permission: String,
+    sender_email: String,
     owner_public_key: String,
     /// The sealed keys to try, in this order; a wrong one opens nothing.
     sealed_keys: Vec<String>,
@@ -43,6 +44,7 @@ impl IncomingShare {
             item_id: invite.file_id.clone()?,
             of_folder,
             permission: text("permission").unwrap_or_else(|| "read".to_owned()),
+            sender_email: text("sender_email")?,
             owner_public_key: text("sender_public_key")?,
             sealed_keys: folder_key.into_iter().chain(text("encrypted_file_key")).collect(),
         })
@@ -165,6 +167,68 @@ impl Client {
         } else {
             Ok(None)
         }
+    }
+
+    /// Whether the row is one that somebody else shares with this account, itself or in a folder. The
+    /// server is asked only about a row that this account's own keys do not open.
+    #[cfg(feature = "files")]
+    pub(crate) async fn is_shared_with_me(&self, row: &FileEntry) -> Result<bool, RowKeyError> {
+        let (Ok(key), Some(name)) = (self.held_key(), row.name_encrypted.as_deref()) else {
+            return Ok(false);
+        };
+        let master = key.master_key();
+        if !is_foreign(&row.id) && decrypt_name_metadata(master, &row.id, name).is_ok() {
+            return Ok(false);
+        }
+        if self.row_is_special(&row.id) {
+            match self.row_material(master, &row.id, name).await {
+                Err(RowKeyError::Unavailable) => {}
+                read => return read.map(|_| false),
+            }
+        }
+        let shares = self.incoming_shares(key.generation()).await?;
+        let mut at = Some(row.id.clone()).filter(|_| !shares.is_empty());
+        for _ in 0..MAX_ANCESTORS {
+            let Some(id) = at else {
+                return Ok(false);
+            };
+            if shares.iter().any(|share| share.item_id.eq_ignore_ascii_case(&id)) {
+                return Ok(true);
+            }
+            at = self.folder_parent(key.generation(), &id).await?;
+        }
+        Err(RowKeyError::Unavailable)
+    }
+
+    /// Refuses the material of a share whose sender has another key than this device remembers for
+    /// that contact.
+    #[cfg(all(feature = "store", feature = "shares", feature = "contacts"))]
+    pub(super) async fn check_sender(
+        &self,
+        generation: u64,
+        contacts: &std::sync::Mutex<beebeeb_store::Store>,
+        material: &RowKeyMaterial,
+    ) -> Result<(), RowKeyError> {
+        let RowKeyMaterial::Member(member) = material else {
+            return Err(RowKeyError::Unavailable);
+        };
+        let key = decode(&member.owner_public_key).map_err(|_| RowKeyError::Unavailable)?;
+        let shares = self.incoming_shares(generation).await?;
+        let mut known = false;
+        for share in shares
+            .iter()
+            .filter(|share| share.item_id == member.shared_id && share.owner_public_key == member.owner_public_key)
+        {
+            let sender = (share.sender_email.clone(), share.owner_public_key.clone());
+            if !self.folder_memory(generation, |folders| folders.senders.contains(&sender))? {
+                if !self.is_contact_key(contacts, &sender.0, &key).await? {
+                    return Err(RowKeyError::SenderKeyChanged);
+                }
+                self.folder_memory(generation, |folders| folders.senders.insert(sender))?;
+            }
+            known = true;
+        }
+        if known { Ok(()) } else { Err(RowKeyError::Unavailable) }
     }
 
     async fn incoming_shares(&self, generation: u64) -> Result<Vec<IncomingShare>, RowKeyError> {

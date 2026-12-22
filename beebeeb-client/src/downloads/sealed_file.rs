@@ -8,30 +8,81 @@ use super::*;
 /// The bytes sealing adds to one chunk.
 const FRAME_OVERHEAD: u64 = 28;
 
+/// A sealed file the host keeps, as [`DownloadService::open_sealed`] opens it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SealedFile<'a> {
+    pub file_id: &'a str,
+    /// The sealed name of the version that was kept (for an earlier version its own, not the file's
+    /// now): it says which version the content must be. Without one only a file of the first format
+    /// under the account's own key opens.
+    pub name_encrypted: Option<&'a str>,
+    /// The chunk size the file was sealed with; for a file of one chunk any size of at least the
+    /// file's will do.
+    pub chunk_size_bytes: u64,
+    /// The size of the opened file, where the host knows it: a copy that was cut off is refused. A
+    /// file of the first format does not say itself where it ends.
+    pub expected_size: Option<u64>,
+    /// [`DownloadFile::shared_with_me`].
+    pub shared_with_me: bool,
+}
+
+impl SealedFile<'_> {
+    fn is_whole(&self, sealed: &Path) -> Result<bool, DownloadServiceError> {
+        let Some(size) = self.expected_size else {
+            return Ok(true);
+        };
+        if self.chunk_size_bytes == 0 {
+            return Err(DownloadServiceError::InvalidDescription);
+        }
+        let chunks = size.div_ceil(self.chunk_size_bytes).max(1);
+        let expected = chunks
+            .checked_mul(FRAME_OVERHEAD)
+            .and_then(|overhead| overhead.checked_add(size))
+            .ok_or(DownloadServiceError::InvalidDescription)?;
+        let found = std::fs::metadata(sealed)
+            .map_err(|_| DownloadServiceError::State)?
+            .len();
+        Ok(found == expected)
+    }
+}
+
 impl DownloadService {
-    /// Opens the sealed file at `sealed` and publishes it as `output`, or only checks that all of
+    /// Opens the sealed file `file` at `sealed` and publishes it as `output`, or only checks that all of
     /// it opens when there is no `output`. Nothing is published before the last chunk
     /// authenticated.
-    ///
-    /// `name_encrypted` is the sealed name of the version that was kept (for an earlier version
-    /// its own, not the file's now): it says which version the content must be. Without one only a
-    /// file of the first format under the account's own key opens. `chunk_size_bytes` is the size
-    /// the file was sealed with; for a file of one chunk any size of at least the file's will do.
     ///
     /// The server is asked only when what this device has does not open the file, so a kept copy
     /// opens without a network. An earlier version is no rollback here: the host asked for it.
     pub async fn open_sealed(
         &self,
-        file_id: &str,
-        name_encrypted: Option<&str>,
-        chunk_size_bytes: u64,
+        file: &SealedFile<'_>,
         sealed: &Path,
         output: Option<(&TrustedDirectory, &str)>,
     ) -> Result<(), DownloadServiceError> {
         self.client.person_call(crate::LockedAction::ViewFiles)?;
         let session_key = self.client.held_key()?;
-        let Some(name_encrypted) = name_encrypted else {
-            if self.client.row_is_special(file_id) || self.row_material(file_id)?.is_some() {
+        if !file.is_whole(sealed)? {
+            return Err(DownloadServiceError::Truncated);
+        }
+        let SealedFile {
+            file_id,
+            name_encrypted,
+            chunk_size_bytes,
+            shared_with_me,
+            ..
+        } = *file;
+        let file = DownloadFile {
+            file_id: file_id.to_owned(),
+            name_encrypted: name_encrypted.unwrap_or_default().to_owned(),
+            size_bytes: 0,
+            chunk_size_bytes,
+            chunk_count: 0,
+            object_version_id: String::new(),
+            shared_with_me,
+        };
+        let held = self.row_material(&file)?.is_some();
+        if name_encrypted.is_none() {
+            if shared_with_me || held || self.client.row_is_special(file_id) {
                 return Err(DownloadServiceError::KeyUnavailable);
             }
             let keys = FileKeys {
@@ -44,17 +95,8 @@ impl DownloadService {
                 content_key: derive_file_key(session_key.master_key(), file_id.as_bytes()),
             };
             return self.open_frames(file_id, keys, chunk_size_bytes, sealed, output, &session_key);
-        };
-        let file = DownloadFile {
-            file_id: file_id.to_owned(),
-            name_encrypted: name_encrypted.to_owned(),
-            size_bytes: 0,
-            chunk_size_bytes,
-            chunk_count: 0,
-            object_version_id: String::new(),
-        };
-        let known = self.client.row_is_known(file_id) || self.row_material(file_id)?.is_some();
-        if !known {
+        }
+        if !shared_with_me && !held && !self.client.row_is_known(file_id) {
             // Most files are under the account key, and one that is not does not open with it.
             if let Ok(keys) = self.file_keys(&file, &session_key) {
                 match self.open_frames(file_id, keys, chunk_size_bytes, sealed, output, &session_key) {

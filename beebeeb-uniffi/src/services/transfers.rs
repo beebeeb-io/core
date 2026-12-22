@@ -103,6 +103,10 @@ pub struct UploadEnqueueData {
     pub name: String,
     pub mime_type: Option<String>,
     pub parent_id: Option<String>,
+    /// The shared folder the person was shown when they added the file: `parent_id` itself or a
+    /// folder above it. The file's key goes to its members only when this says so.
+    #[uniffi(default = None)]
+    pub shared_folder_id: Option<String>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -187,12 +191,9 @@ impl UploadServiceHandle {
     }
 
     pub(crate) fn configured_request(&self, data: UploadEnqueueData) -> Result<(UploadRequest, i64), ServiceError> {
-        self.configured(UploadRequest::new(
-            data.source_path,
-            data.name,
-            data.mime_type,
-            data.parent_id,
-        ))
+        let mut request = UploadRequest::new(data.source_path, data.name, data.mime_type, data.parent_id);
+        request.shared_folder_id = data.shared_folder_id;
+        self.configured(request)
     }
 
     fn configured(&self, mut request: UploadRequest) -> Result<(UploadRequest, i64), ServiceError> {
@@ -357,6 +358,10 @@ pub struct DownloadData {
     pub chunk_size_bytes: u64,
     pub chunk_count: u32,
     pub object_version_id: String,
+    /// True for a file the person opens from what others share with this account, read with
+    /// `files().get_shared`. Only then it opens with the key it was shared with.
+    #[uniffi(default = false)]
+    pub shared_with_me: bool,
 }
 
 impl From<DownloadData> for DownloadFile {
@@ -368,6 +373,7 @@ impl From<DownloadData> for DownloadFile {
             chunk_size_bytes: value.chunk_size_bytes,
             chunk_count: value.chunk_count,
             object_version_id: value.object_version_id,
+            shared_with_me: value.shared_with_me,
         }
     }
 }

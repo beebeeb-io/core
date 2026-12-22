@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use crate::{
     Client, ClientError, EngineEvent, Session, StreamLimits,
-    row_keys::{RowFacts, RowMaterials, is_foreign, open_name_with},
+    row_keys::{BusyFolders, RowFacts, RowMaterials, SealedRow, is_foreign, open_name_with},
 };
 
 pub use beebeeb_core::sync::{IncompleteSnapshot, RemoteOp, SyncEngine};
@@ -116,10 +116,14 @@ impl Client {
         let mut since = engine.position().seq_id;
         let mut writers = WriterNames::default();
         let mut lookups = MEDIA_DATE_LOOKUPS;
+        let mut busy = BusyFolders::new();
         for _ in 0..MAX_CATCH_UP_PAGES {
             let answer: api::Ops = self.execute(&api::ops(since, limit), &()).await?;
             let next_since = answer.next_since;
-            let rows = self.operation_rows(session, &answer.ops).await?;
+            let rows = self.operation_rows(session, &answer.ops, &mut busy).await?;
+            if rows.any_later() {
+                engine.mark_snapshot_due()?;
+            }
             let mut operations = answer
                 .ops
                 .into_iter()
@@ -131,6 +135,7 @@ impl Client {
                     lookups -= 1;
                     self.read_media_date(&mut operation).await;
                 }
+                keep_known_names(engine, &mut operation, &rows)?;
                 self.resolve_operation_collision(session, engine, &mut operation, &mut writers)
                     .await?;
                 engine.apply_remote_op(RemoteOp::from_authenticated_session(operation))?;
@@ -166,6 +171,8 @@ impl Client {
         let mut names = BTreeMap::new();
         let mut position = None;
         let mut cursor: Option<String> = None;
+        let mut busy = BusyFolders::new();
+        let mut incomplete = false;
         loop {
             let answer = self
                 .execute(&api::snapshot_page(SNAPSHOT_PAGE, cursor.as_deref()), &())
@@ -174,13 +181,24 @@ impl Client {
             if generation != self.generation() {
                 return Err(ClientError::StaleAccount.into());
             }
-            let rows = self.snapshot_rows(session, &answer, generation).await?;
+            let rows = self.snapshot_rows(session, &answer, generation, &mut busy).await?;
+            if rows.any_later() {
+                incomplete = true;
+                engine.mark_snapshot_due()?;
+            }
             let nodes = open_snapshot_nodes(session, engine, &answer, &rows, &mut names)?;
             listed.extend(nodes.iter().map(|node| node.id));
             let heads = *position.get_or_insert(SyncPosition::new(answer.seq_id, answer.user_seq));
             engine.observe_incomplete_snapshot(IncompleteSnapshot::new(nodes))?;
             match answer.next_cursor {
-                None => return engine.finish_paged_snapshot(&listed, heads).map_err(Into::into),
+                None => {
+                    engine.finish_paged_snapshot(&listed, heads)?;
+                    // The end of a walk clears the mark; this one still misses names.
+                    if incomplete {
+                        engine.mark_snapshot_due()?;
+                    }
+                    return Ok(());
+                }
                 Some(next) if cursor.as_ref() != Some(&next) => cursor = Some(next),
                 Some(_) => return Err(SyncLoopError::InvalidAnswer),
             }
@@ -236,14 +254,21 @@ impl Client {
         .await
         .map_err(|_| SyncLoopError::StreamTimeout)??;
         let mut writers = WriterNames::default();
+        let mut busy = BusyFolders::new();
         for event in batch.events {
             let value: Value = serde_json::from_slice(&event).map_err(|_| SyncLoopError::InvalidAnswer)?;
             if value.get("op_type").is_none() || value.get("payload").is_none() {
                 continue;
             }
             let wire: api::Op = serde_json::from_value(value).map_err(|_| SyncLoopError::InvalidAnswer)?;
-            let rows = self.operation_rows(session, std::slice::from_ref(&wire)).await?;
+            let rows = self
+                .operation_rows(session, std::slice::from_ref(&wire), &mut busy)
+                .await?;
+            if rows.any_later() {
+                engine.mark_snapshot_due()?;
+            }
             let mut operation = open_operation(session, wire, &rows)?;
+            keep_known_names(engine, &mut operation, &rows)?;
             self.resolve_operation_collision(session, engine, &mut operation, &mut writers)
                 .await?;
             engine.apply_remote_op(RemoteOp::from_authenticated_session(operation))?;
@@ -257,17 +282,26 @@ impl Client {
     /// The keys of the items in `operations` that somebody else added to a shared folder. An op
     /// says nothing about the key of its item: its row does. (A file received through a file
     /// request makes no op.)
-    async fn operation_rows(&self, session: &Session, operations: &[api::Op]) -> Result<RowMaterials, ClientError> {
+    async fn operation_rows(
+        &self,
+        session: &Session,
+        operations: &[api::Op],
+        busy: &mut BusyFolders,
+    ) -> Result<RowMaterials, ClientError> {
         let mut rows = Vec::new();
         for operation in operations {
             let text = |field: &str| operation.payload.get(field).and_then(Value::as_str);
             if let Some(id) = text("id").filter(|id| is_foreign(id))
                 && let Some(name) = text("new_name_encrypted").or_else(|| text("name_encrypted"))
             {
-                rows.push((id, name));
+                rows.push(SealedRow {
+                    id,
+                    name_encrypted: name,
+                    folder: text("parent_id"),
+                });
             }
         }
-        self.row_materials(session, &rows).await
+        self.row_materials(session, &rows, busy).await
     }
 
     /// The keys of the rows of one snapshot page that are not under the account key.
@@ -276,6 +310,7 @@ impl Client {
         session: &Session,
         answer: &Snapshot,
         generation: u64,
+        busy: &mut BusyFolders,
     ) -> Result<RowMaterials, ClientError> {
         let mut rows = Vec::new();
         for node in &answer.nodes {
@@ -288,10 +323,14 @@ impl Client {
             let special = facts.is_some();
             self.remember_facts(generation, &node.id, parent_id, is_folder, facts);
             if special && let Some(name) = node.fields.get("name_encrypted").and_then(Value::as_str) {
-                rows.push((node.id.as_str(), name));
+                rows.push(SealedRow {
+                    id: &node.id,
+                    name_encrypted: name,
+                    folder: parent_id,
+                });
             }
         }
-        self.row_materials(session, &rows).await
+        self.row_materials(session, &rows, busy).await
     }
 }
 
@@ -328,6 +367,36 @@ fn open_operation(session: &Session, operation: api::Op, rows: &RowMaterials) ->
     })
 }
 
+/// The sealed name fields of an op, each with its plaintext field and the marker for one that does
+/// not open.
+const NAME_FIELDS: [(&str, &str, &str); 2] = [
+    ("name_encrypted", "name", "name_undecryptable"),
+    ("new_name_encrypted", "new_name", "new_name_undecryptable"),
+];
+
+/// Where a busy server did not give the key of the op's item, the name this device has stays when
+/// it is the one of the same sealed name.
+fn keep_known_names(engine: &SyncEngine, operation: &mut SyncOp, rows: &RowMaterials) -> Result<(), SyncLoopError> {
+    let id = operation.payload.get("id").and_then(Value::as_str);
+    let Some(id) = id
+        .filter(|id| rows.is_later(id))
+        .and_then(|id| Uuid::parse_str(id).ok())
+    else {
+        return Ok(());
+    };
+    let known = engine.lookup_node(id)?.filter(|node| !node.name_undecryptable);
+    let (Some(known), Some(object)) = (known, operation.payload.as_object_mut()) else {
+        return Ok(());
+    };
+    for (encrypted, plain, marker) in NAME_FIELDS {
+        if object.get(encrypted).and_then(Value::as_str) == Some(known.name_encrypted.as_str()) {
+            object.remove(marker);
+            object.insert(plain.into(), Value::String(known.name.clone()));
+        }
+    }
+    Ok(())
+}
+
 /// The plaintext name fields of a remote op come from core's decryption and
 /// nothing else (zero-knowledge: the server never chooses a name the person
 /// sees). Whatever `name` / `new_name` or undecryptable marker the server put
@@ -344,10 +413,7 @@ fn open_payload_name(session: &Session, op_type: &str, payload: &mut Value, rows
         object.remove(field);
     }
     let id = object.get("id").and_then(Value::as_str).map(str::to_owned);
-    for (encrypted_field, plain_field, marker) in [
-        ("name_encrypted", "name", "name_undecryptable"),
-        ("new_name_encrypted", "new_name", "new_name_undecryptable"),
-    ] {
+    for (encrypted_field, plain_field, marker) in NAME_FIELDS {
         let Some(encrypted) = object.get(encrypted_field).and_then(Value::as_str).map(str::to_owned) else {
             if plain_field == "name" && matches!(op_type, "file_create" | "folder_create") {
                 object.insert(marker.into(), Value::Bool(true));
@@ -611,6 +677,19 @@ fn open_snapshot_nodes(
         .iter()
         .map(|wire| open_snapshot_node(session, wire, rows))
         .collect::<Result<Vec<_>, _>>()?;
+    // As [`keep_known_names`].
+    for node in &mut nodes {
+        if node.name_undecryptable
+            && rows.is_later(&node.id.to_string())
+            && let Some(known) = engine.lookup_node(node.id)?
+            && !known.name_undecryptable
+            && known.name_encrypted == node.name_encrypted
+        {
+            node.name = known.name;
+            node.mime_type = known.mime_type;
+            node.name_undecryptable = false;
+        }
+    }
     name_snapshot_clashes(engine, &mut nodes, names)?;
     Ok(nodes)
 }

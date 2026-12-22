@@ -118,7 +118,7 @@ async fn app_new_folder_in_a_device_folder_is_refused() {
     let session = Session::from_parts_for_test("https://api.example", "token", "owner", [9; 32], 1).unwrap();
 
     let error = client
-        .create_folder(&session, "Mine", Some(DEVICE.into()))
+        .create_folder(&session, "Mine", Some(DEVICE.into()), None)
         .await
         .unwrap_err();
 

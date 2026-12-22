@@ -165,10 +165,16 @@ impl SyncEngine {
         &self.device_id
     }
 
-    /// Whether the store holds rows from before it kept a fact the server's snapshot has, and no
-    /// walk has reached its end since.
+    /// Whether the store holds rows that miss a fact the server's snapshot has (from before the
+    /// store kept it, or [`Self::mark_snapshot_due`]), and no walk has reached its end since.
     pub fn snapshot_due(&self) -> Result<bool, SyncEngineError> {
         self.store.snapshot_due().map_err(Into::into)
+    }
+
+    /// Asks for a new walk of the server's snapshot: a row was stored without something the server
+    /// could not give at that moment.
+    pub fn mark_snapshot_due(&mut self) -> Result<(), SyncEngineError> {
+        self.store.mark_snapshot_due().map_err(Into::into)
     }
 
     /// Merge a non-authoritative listing without removing absent nodes or

@@ -362,10 +362,15 @@ impl Client {
 
     /// Yes or no to an invite. A claim that waits for this account is approved (the file key sealed
     /// for the claimer) or denied; an invite sent to this account is claimed or declined.
+    ///
+    /// `item_id` is the item the person was shown with the invite. Only that item's key is ever
+    /// sealed: a claim the server lists for another one is refused, and so is a yes to a claim
+    /// without it.
     pub async fn answer_invite(
         &self,
         store: &mut beebeeb_store::Store,
         invite_id: &str,
+        item_id: Option<&str>,
         accept: bool,
     ) -> Result<InviteAnswer, ShareServiceError> {
         self.person_call(crate::LockedAction::ShareFiles)?;
@@ -407,6 +412,10 @@ impl Client {
             return Err(ShareServiceError::FolderApproval);
         }
         let field = |name: &str| claim[name].as_str().ok_or(ShareFlowError::Protocol("claim"));
+        let item_id = item_id.ok_or(ShareFlowError::InvalidInput("item id"))?;
+        if !field("file_id")?.eq_ignore_ascii_case(item_id) {
+            return Err(ShareFlowError::Protocol("claim").into());
+        }
         let (contact_id, peer_key) = match self.pinned_peer(store, field("recipient_email")?).await? {
             PinnedPeer::Seal { contact_id, peer_key } => (contact_id, peer_key),
             PinnedPeer::KeyChanged { contact_id } => return Ok(InviteAnswer::ContactKeyChanged { contact_id }),

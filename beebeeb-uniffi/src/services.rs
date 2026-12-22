@@ -263,11 +263,24 @@ fn key_unavailable(error: &(dyn std::error::Error + 'static)) -> bool {
         )
 }
 
+/// Whether `error` says the person who shares the item has another key than this device remembers,
+/// by itself or inside the service error that hands it on.
+fn sender_key_changed(error: &(dyn std::error::Error + 'static)) -> bool {
+    use beebeeb_client::{downloads::DownloadServiceError, files::FileServiceError};
+    matches!(error.downcast_ref(), Some(FileServiceError::SenderKeyChanged))
+        || matches!(error.downcast_ref(), Some(DownloadServiceError::SenderKeyChanged))
+}
+
 pub(crate) fn map_client_error(error: impl std::error::Error + 'static) -> ServiceError {
     let mut current: &(dyn std::error::Error + 'static) = &error;
     loop {
         if key_unavailable(current) {
             return ServiceError::KeyUnavailable;
+        }
+        if sender_key_changed(current) {
+            return ServiceError::ShareRefused {
+                code: "peer_key_changed".to_owned(),
+            };
         }
         if let Some(file) = current.downcast_ref::<beebeeb_client::files::FileServiceError>() {
             match file {

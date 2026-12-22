@@ -263,7 +263,7 @@ impl FileProviderService {
     ) -> Result<FileRecord, FileProviderError> {
         client.work_call()?;
         let result = client
-            .create_folder_inner(session, name, parent_id)
+            .create_folder_inner(session, name, parent_id, None)
             .await
             .map_err(Into::into);
         match result {
@@ -346,7 +346,8 @@ impl FileProviderService {
                 result = Some(record);
             }
             if let Some(parent) = new_parent {
-                result = Some(client.move_entry_under(Rule::Drive, session, &entry, parent).await?);
+                let moved = client.move_entry_under(Rule::Drive, session, &entry, parent, None);
+                result = Some(moved.await?);
             }
             result.ok_or(FileProviderError::State)
         }

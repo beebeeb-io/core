@@ -40,7 +40,7 @@ use tokio::task::JoinHandle;
 use crate::backup_guard::GuardError;
 use crate::downloads::{DownloadFile, DownloadService, DownloadServiceError, RangeReader, range_read_cap};
 use crate::files::{FILE_LIST_PAGE_CAP, FileServiceError};
-use crate::uploads::{UploadEvent, UploadRequest, UploadService, UploadServiceError, transfer_now_ms};
+use crate::uploads::{AddedItem, UploadEvent, UploadRequest, UploadService, UploadServiceError, transfer_now_ms};
 use crate::{Client, ClientError};
 
 mod driver;
@@ -88,6 +88,9 @@ pub enum ExtractDestination {
 pub struct ExtractOptions {
     pub selection: Selection,
     pub destination: ExtractDestination,
+    /// The shared folder the person was shown: the destination itself or a folder above it. The keys
+    /// of what is extracted go to its members only when this says so.
+    pub shared_folder_id: Option<String>,
     /// Free disk on this device (the app knows it; staged files need room
     /// for the largest file).
     pub device_free_bytes: Option<u64>,
@@ -728,7 +731,12 @@ impl Inner {
 
     /// Create folder `name` in `parent`, sealed with this session's key. The
     /// Backups rule is asked first, as for every app create.
-    async fn create_folder(&self, name: &str, parent: Option<String>) -> Result<String, ArchiveServiceError> {
+    async fn create_folder(
+        &self,
+        name: &str,
+        parent: Option<String>,
+        shared_folder_id: Option<&str>,
+    ) -> Result<String, ArchiveServiceError> {
         self.client
             .check_backup_create_in(parent.as_deref())
             .await
@@ -756,8 +764,13 @@ impl Inner {
         if entry.id != item.as_str() {
             return Err(ArchiveServiceError::State);
         }
+        let folder = AddedItem {
+            id: item.as_str(),
+            is_folder: true,
+            moved: false,
+        };
         self.client
-            .queue_item_key(&entry.id, request.parent_id.as_deref(), false);
+            .queue_item_key(folder, request.parent_id.as_deref(), shared_folder_id);
         Ok(entry.id)
     }
 
