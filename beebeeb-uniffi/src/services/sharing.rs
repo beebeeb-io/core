@@ -422,6 +422,11 @@ impl ShareServiceHandle {
             .runtime
             .block_on(self.root.client.incoming_invites())
             .map_err(map_client_error)?;
+        let mut folder_names = self
+            .root
+            .runtime
+            .block_on(self.root.client.shared_folder_names(&list))
+            .map_err(map_client_error)?;
         self.root
             .client
             .with_share_key(|master| {
@@ -436,6 +441,9 @@ impl ShareServiceHandle {
                             // A name from before names were encrypted.
                             if !name.starts_with('{') {
                                 return Some(name.to_owned());
+                            }
+                            if flag(row, "is_folder_share") {
+                                return folder_names.remove(&invite.id);
                             }
                             let owner = <[u8; 32]>::try_from(sender_public_key.as_deref()?).ok()?;
                             let key =

@@ -3,6 +3,7 @@ use beebeeb_client::files::{
     local_media_days, local_media_page, local_remember_listed, timestamp_ms,
 };
 use beebeeb_client::sync::conflict_state;
+use beebeeb_core::share_flow::folder_keys::CustodyMemory;
 use beebeeb_core::sync::conflict::{AuthenticatedVersionId, VersionInfo};
 use beebeeb_store::{Node, NodeScope, NodeSort};
 use serde_json::Value;
@@ -250,6 +251,16 @@ impl FilePageHandle {
     pub fn next_cursor(&self) -> Option<String> {
         self.page.next_cursor.clone()
     }
+}
+
+/// One page of a folder somebody shares with this account. Not a [`FilePageHandle`]: these rows are
+/// not the account's own, and never go into its search or its local store.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SharedFolderPageData {
+    pub files: Vec<FileData>,
+    pub next_cursor: Option<String>,
+    /// What the share allows now: `read`, `add`, `write` or `admin`. This service only reads.
+    pub permission: String,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -654,6 +665,44 @@ impl FileServiceHandle {
             ))
             .map_err(map_client_error)?;
         Ok(Arc::new(FilePageHandle { page }))
+    }
+
+    /// One page of a folder somebody shares with this account, folders first, then newest first.
+    /// `shared_folder_id` is the `item_id` of the approved incoming invite; `folder_id` a folder
+    /// inside it at any depth, `None` for the shared folder itself. A row that does not open is
+    /// named "Encrypted file" or "Encrypted folder". `custody_seen`, `custody_unreadable` and
+    /// `custody` are the device's custody memory, as for a folder link.
+    ///
+    /// `ShareRefused` with `share_ended`: the folder is not shared with this account any more;
+    /// with `folder_gone`: `folder_id` is not in it any more.
+    #[allow(clippy::too_many_arguments)]
+    pub fn shared_folder_page(
+        &self,
+        shared_folder_id: String,
+        folder_id: Option<String>,
+        cursor: Option<String>,
+        limit: u16,
+        custody_seen: Vec<String>,
+        custody_unreadable: bool,
+        custody: Box<dyn FolderCustodyCallback>,
+    ) -> Result<SharedFolderPageData, ServiceError> {
+        let page = self
+            .root
+            .runtime
+            .block_on(self.root.client.shared_folder_page(
+                &shared_folder_id,
+                folder_id.as_deref(),
+                cursor.as_deref(),
+                limit,
+                CustodyMemory::new(custody_seen, custody_unreadable),
+                |id| custody.record_custody_seen(id.to_owned()),
+            ))
+            .map_err(map_client_error)?;
+        Ok(SharedFolderPageData {
+            files: page.files.iter().map(FileData::from).collect(),
+            next_cursor: page.next_cursor,
+            permission: page.permission,
+        })
     }
 
     pub fn get(&self, id: String) -> Result<FileData, ServiceError> {

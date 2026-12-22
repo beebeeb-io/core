@@ -18,6 +18,9 @@ use crate::{
     row_keys::{RowKeyError, ends_every_read},
 };
 
+mod shared_folder;
+pub use shared_folder::SharedFolderPage;
+
 pub const FILE_LIST_PAGE_CAP: u16 = 500;
 
 #[derive(Debug, Clone)]
@@ -340,6 +343,14 @@ pub enum FileServiceError {
     /// cannot be read. No other key is tried.
     #[error("the key of this item is not available")]
     KeyUnavailable,
+    #[error("the folder is not shared with this account any more")]
+    ShareEnded,
+    #[error("the folder is not in the shared folder any more")]
+    SharedFolderGone,
+    /// The app could not record that it saw a shared folder's custody record, so nothing opened
+    /// with the folder's key was handed out.
+    #[error("the folder's custody could not be recorded on this device")]
+    CustodyNotRecorded,
     #[cfg(all(feature = "store", feature = "downloads", feature = "uploads"))]
     #[error("the source file requires handoff to a less constrained context")]
     HandOff { frame_size: u64, context_limit: u64 },
@@ -464,10 +475,7 @@ impl Client {
                 Ok(record) => record,
                 Err(FileServiceError::Client(error)) if ends_every_read(&error) => return Err(error.into()),
                 // One item that does not open is shown as such, beside the rest.
-                Err(_) => {
-                    let kind = if entry.is_folder { "folder" } else { "file" };
-                    file_record(entry, format!("Encrypted {kind}"), None)
-                }
+                Err(_) => unopened_record(entry),
             });
         }
         Ok(FileRecordPage {
@@ -858,6 +866,11 @@ impl Client {
     pub(crate) async fn storage_usage_inner(&self) -> Result<api::StorageUsage, ClientError> {
         self.execute(&api::usage(), &()).await
     }
+}
+
+fn unopened_record(entry: FileEntry) -> FileRecord {
+    let kind = if entry.is_folder { "folder" } else { "file" };
+    file_record(entry, format!("Encrypted {kind}"), None)
 }
 
 fn file_record(entry: FileEntry, name: String, mime_type: Option<String>) -> FileRecord {

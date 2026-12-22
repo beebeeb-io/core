@@ -30,10 +30,13 @@ use beebeeb_core::{
         unwrap_child_key, unwrap_folder_custody,
     },
     rename::encrypt_name_for_rename_target,
+    share_flow::folder_keys::CustodyMemory,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+#[cfg(any(feature = "files", feature = "shares"))]
+use crate::client::SessionKey;
 use crate::{Client, ClientError, Session, TransportError};
 
 mod member;
@@ -343,6 +346,8 @@ pub(crate) struct RowKeyMemory {
     requests: HashMap<String, RequestPrivate>,
     requests_read: Option<Instant>,
     folders: FolderMemory,
+    /// The device's custody memory, once the host gave it (`Client::shared_folder_page`).
+    custody: Option<CustodyMemory>,
 }
 
 #[derive(Default)]
@@ -351,6 +356,8 @@ struct FolderMemory {
     parents: HashMap<String, Option<String>>,
     /// `None` for a folder without a key of its own: it is not shared.
     custody: HashMap<String, Option<String>>,
+    /// Whether a folder shared with this account has a custody record.
+    recorded: HashMap<String, bool>,
     children: HashMap<String, (Instant, HashMap<String, String>)>,
     /// What others share with this account.
     incoming: Option<Vec<member::IncomingShare>>,
@@ -661,13 +668,8 @@ impl Client {
         root_id: &str,
         item_id: &str,
     ) -> Result<Option<String>, RowKeyError> {
-        let (held, fresh) = self.folder_memory(generation, |folders| {
-            folders.children.get(root_id).map_or((None, false), |(read, wraps)| {
-                (wraps.get(item_id).cloned(), read.elapsed() < LIST_AGE)
-            })
-        })?;
-        if held.is_some() || fresh {
-            return Ok(held);
+        if let Some(known) = self.held_wrap(generation, root_id, item_id)? {
+            return Ok(known);
         }
         let mut wraps = HashMap::new();
         let mut cursor: Option<String> = None;
@@ -689,10 +691,24 @@ impl Client {
             }
         }
         let found = wraps.get(item_id).cloned();
+        self.keep_wraps(generation, root_id, wraps)?;
+        Ok(found)
+    }
+
+    /// What is remembered of the key of `item_id` in `root_id`; `None` when the folder's keys have
+    /// to be read (again) to say.
+    fn held_wrap(&self, generation: u64, root_id: &str, item_id: &str) -> Result<Option<Option<String>>, ClientError> {
+        self.folder_memory(generation, |folders| {
+            let (read, wraps) = folders.children.get(root_id)?;
+            let held = wraps.get(item_id).cloned();
+            (held.is_some() || read.elapsed() < LIST_AGE).then_some(held)
+        })
+    }
+
+    fn keep_wraps(&self, generation: u64, root_id: &str, wraps: HashMap<String, String>) -> Result<(), ClientError> {
         self.folder_memory(generation, |folders| {
             folders.children.insert(root_id.to_owned(), (Instant::now(), wraps));
-        })?;
-        Ok(found)
+        })
     }
 
     async fn folder_parent(&self, generation: u64, folder_id: &str) -> Result<Option<String>, RowKeyError> {

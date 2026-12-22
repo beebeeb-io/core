@@ -279,6 +279,17 @@ pub(crate) fn map_client_error(error: impl std::error::Error + 'static) -> Servi
                         detail: protected.message.to_string(),
                     };
                 }
+                beebeeb_client::files::FileServiceError::ShareEnded => {
+                    return ServiceError::ShareRefused {
+                        code: "share_ended".to_owned(),
+                    };
+                }
+                beebeeb_client::files::FileServiceError::SharedFolderGone => {
+                    return ServiceError::ShareRefused {
+                        code: "folder_gone".to_owned(),
+                    };
+                }
+                beebeeb_client::files::FileServiceError::CustodyNotRecorded => return ServiceError::Storage,
                 _ => {}
             }
         }

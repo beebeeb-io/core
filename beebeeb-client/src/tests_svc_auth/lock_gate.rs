@@ -101,6 +101,9 @@ async fn a_locked_screen_refuses_every_call_a_person_drives_and_sends_nothing() 
     refused!(count:
         "list_files" => client.list_files(None, false).await,
         "list_file_records_page" => client.list_file_records_page(&session, None, false, None, 10).await,
+        "shared_folder_page" => client
+            .shared_folder_page("0b3c7a52-5d0e-4f1a-9d2e-1c6f3a8b9e02", None, None, 10, Default::default(), |_| true)
+            .await,
         "get_file" => client.get_file("file-1").await,
         "get_file_record" => client.get_file_record(&session, "file-1").await,
         "file_versions" => client.file_versions("file-1").await,
@@ -135,6 +138,9 @@ async fn a_locked_screen_refuses_every_call_a_person_drives_and_sends_nothing() 
         "my_share_links" => client.my_share_links().await,
         "revoke_share_link" => client.revoke_share_link("share-1").await,
         "incoming_invites" => client.incoming_invites().await,
+        "shared_folder_names" => client
+            .shared_folder_names(&beebeeb_api::routes::invites::List { invites: Vec::new() })
+            .await,
         "sent_invites" => client.sent_invites().await,
         "deny_invite" => client.deny_invite("invite-1").await,
         "folder_links" => client.folder_links(None).await,
@@ -164,7 +170,7 @@ async fn a_locked_screen_refuses_every_call_a_person_drives_and_sends_nothing() 
         "list_account_sessions" => client.list_account_sessions().await,
         "revoke_account_session" => client.revoke_account_session("session-1").await,
     );
-    assert_eq!(count, 56, "every call above was refused");
+    assert_eq!(count, 58, "every call above was refused");
     assert_eq!(server.requests().len(), 0, "a refused call sends nothing");
     assert_eq!(
         client.lock_state(),
@@ -650,7 +656,7 @@ fn no_public_entry_point_reaches_the_ungated_internals_without_asking_the_lock()
     assert!(files.len() >= 40, "{} source files", files.len());
     assert!(walked >= 300, "{walked} public functions");
     assert_eq!(
-        asking, 103,
+        asking, 105,
         "public entry points that reach an ungated internal and ask the lock"
     );
 }
