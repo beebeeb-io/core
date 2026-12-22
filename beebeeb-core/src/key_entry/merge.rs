@@ -4,7 +4,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use super::item::{ACCOUNT_MARK, Field, KEY_FIELDS, KeyEntry};
-use super::{FIELD_EMAIL, FIELD_WORDS, FixedIds, KEY_ENTRY_TITLE};
+use super::{FIELD_CREATED, FIELD_EMAIL, FIELD_WORDS, FixedIds, KEY_ENTRY_TITLE};
 use crate::recovery::normalize_phrase;
 
 /// An opened item and where it is. Pass only items of vaults the person owns, never a received one.
@@ -89,6 +89,10 @@ fn keep_field(winner: &mut KeyEntry, theirs: &Field, ids: &FixedIds, report: &mu
         return;
     }
     let base = base_name(&theirs.name).to_string();
+    // The creation time is not kept twice: see `keep_oldest_creation`.
+    if base == FIELD_CREATED {
+        return;
+    }
     if winner
         .fields
         .iter()
@@ -144,8 +148,9 @@ fn keep_text(winner: &mut KeyEntry, name: &str, kind: &str, value: &str, ids: &F
 }
 
 /// Merges what the `losers` hold and `winner` lacks into `winner`, in [`pick`]'s order. No value is
-/// dropped: two different values for one field are both kept and reported. Running it again changes
-/// nothing. A loser not named in [`FoldReport::keep`] is fully held by the winner once it is written.
+/// dropped: two different values for one field are both kept and reported. The one exception is the
+/// creation time: the winner takes the oldest one and no second "Created" is added. Running it again
+/// changes nothing. A loser not named in [`FoldReport::keep`] is fully held by the winner once it is written.
 pub fn fold(winner: &mut KeyEntry, losers: &[Candidate<'_>], ids: &FixedIds, now_ms: i64) -> FoldReport {
     let mut report = FoldReport::default();
     let mut losers = losers.to_vec();
@@ -235,10 +240,24 @@ pub fn fold(winner: &mut KeyEntry, losers: &[Candidate<'_>], ids: &FixedIds, now
             report.keep.push((c.vault, c.id));
         }
     }
+    keep_oldest_creation(winner, &losers, ids, &mut report);
     if report.changed {
         winner.updated = now_ms;
     }
     report
+}
+
+fn keep_oldest_creation(winner: &mut KeyEntry, losers: &[Candidate<'_>], ids: &FixedIds, report: &mut FoldReport) {
+    let theirs = || losers.iter().map(|c| c.entry).filter(|l| l.is_key_entry());
+    let Some(oldest) = theirs().map(KeyEntry::created_ms).min() else {
+        return;
+    };
+    let oldest = oldest.min(winner.created_ms());
+    report.changed |= winner.set(FIELD_CREATED, &oldest.to_string(), ids);
+    if let Some(item) = theirs().map(|l| l.created).min().filter(|&c| c < winner.created) {
+        winner.created = item;
+        report.changed = true;
+    }
 }
 
 fn keep_section(winner: &mut KeyEntry, theirs: &super::Section, ids: &FixedIds, report: &mut FoldReport) {

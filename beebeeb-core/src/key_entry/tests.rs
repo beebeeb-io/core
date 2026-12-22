@@ -298,6 +298,7 @@ fn fold_loses_no_value_and_reports_two_different_ones() {
     values(&json_of(&winner), "", &mut kept);
     let mut theirs = Vec::new();
     values(&json_of(&loser), "", &mut theirs);
+    theirs.retain(|v| *v != loser.created_ms().to_string());
     for value in theirs {
         assert!(kept.iter().any(|k| k.contains(&value)), "lost: {value}");
     }
@@ -362,6 +363,29 @@ fn fold_is_the_same_in_any_order_and_keeps_what_cannot_move() {
         results.push(json_of(&winner));
     }
     assert_eq!(results[0], results[1]);
+}
+
+#[test]
+fn fold_keeps_the_oldest_creation_time_once() {
+    let f = fixture();
+    let oldest = vector(&f, "full");
+    let newer = vector(&f, "with_password");
+    assert!(oldest.created_ms() < newer.created_ms());
+    for (into, from) in [("with_password", &oldest), ("full", &newer)] {
+        let mut winner = vector(&f, into);
+        let candidate = [Candidate {
+            vault: f.vault,
+            id: Uuid::from_u128(2),
+            entry: from,
+        }];
+        let report = fold(&mut winner, &candidate, &f.ids, 5);
+        assert!(report.conflicts.is_empty(), "{:?}", report.conflicts);
+        assert_eq!(winner.created_ms(), oldest.created_ms());
+        assert_eq!(json_of(&winner)["created"], json!(oldest.created_ms()));
+        let created = winner.fields().iter().filter(|x| x.name.starts_with(FIELD_CREATED));
+        assert_eq!(created.count(), 1);
+        assert!(!fold(&mut winner, &candidate, &f.ids, 9).changed);
+    }
 }
 
 #[test]

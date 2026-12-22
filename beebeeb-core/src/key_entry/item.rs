@@ -240,7 +240,7 @@ impl KeyEntry {
         changed
     }
 
-    fn set(&mut self, name: &str, value: &str, ids: &FixedIds) -> bool {
+    pub(super) fn set(&mut self, name: &str, value: &str, ids: &FixedIds) -> bool {
         if value.is_empty() {
             return false;
         }

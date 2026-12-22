@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added (key entry)
 
-- `beebeeb_core::key_entry`: reads, writes and seals the key entry of Beebeeb Pass (`KeyEntry`, `KeyEntryUpdate`, `seal_item` / `open_item`, vault name and vault key), byte for byte as Pass 385fabcd writes it, with unknown keys kept; `prove_words`, `pick`, `fold`, and `FixedIds` (three new HKDF labels `beebeeb/pass/key-entry/{vault-id,item-id,field-id}/v1`, version 8 UUIDs). Vectors written by Pass's code in `test-vectors/key_entry_v1.json`. Not in the uniffi or wasm bindings yet.
+- `beebeeb_core::key_entry`: reads, writes and seals the key entry of Beebeeb Pass (`KeyEntry`, `KeyEntryUpdate`, `seal_item` / `open_item`, vault name and vault key), byte for byte as Pass 385fabcd writes it, with unknown keys kept; `prove_words`, `pick`, `fold` (keeps both of two different values, except the creation time: the oldest wins), and `FixedIds` (three new HKDF labels `beebeeb/pass/key-entry/{vault-id,item-id,field-id}/v1`, version 8 UUIDs). Vectors written by Pass's code in `test-vectors/key_entry_v1.json`. Not in the uniffi or wasm bindings yet.
 
 ### Changed
 
