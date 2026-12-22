@@ -170,6 +170,18 @@ const LABELS: &[Label] = &[
         Slot::Info,
         "master key",
     ),
+    label(
+        "product_keys::RECORDS_KEY_INFO",
+        product_keys::RECORDS_KEY_INFO,
+        Slot::InfoWithId,
+        "master key; || product slug",
+    ),
+    label(
+        "product_keys::RECORDS_AAD_DOMAIN",
+        product_keys::RECORDS_AAD_DOMAIN,
+        Slot::Aad,
+        "XChaCha20-Poly1305 AAD under the records key; || 0x00 || slug || 0x00 || record id || version",
+    ),
     // encrypt
     label(
         "encrypt::NAME_KEY_INFO",
@@ -523,6 +535,12 @@ const STR_CONTEXT_LABELS: &[&str] = &["folder_digest::DIGEST_CONTEXT", "folder_d
 /// confusion. `every_prefix_pair_is_documented` requires this list to be exact.
 const CROSS_SLOT_PREFIX_PAIRS: &[(&str, &str, &str)] = &[
     (
+        "product_keys::RECORDS_AAD_DOMAIN",
+        "product_keys::RECORDS_KEY_INFO",
+        "the domain is XChaCha20-Poly1305 associated data under the records key; the longer label is only the HKDF \
+         info that derives that key from the master key",
+    ),
+    (
         "folder_digest::DIGEST_CONTEXT",
         "folder_digest::NAME_HASH_CONTEXT",
         "both are BLAKE3 derive_key contexts, never an HKDF info; derive_key hashes the context to a key, so the \
@@ -615,7 +633,7 @@ fn find(name: &str) -> &'static Label {
 
 #[test]
 fn every_label_is_distinct_and_no_id_carrying_info_is_a_prefix_of_another_info() {
-    assert_eq!(LABELS.len(), 71, "a label was added or removed: review the slot rules");
+    assert_eq!(LABELS.len(), 73, "a label was added or removed: review the slot rules");
     for (i, a) in LABELS.iter().enumerate() {
         assert!(!a.with.is_empty());
         for b in &LABELS[i + 1..] {

@@ -9,6 +9,12 @@ use crate::kdf::MasterKey;
 
 pub(crate) const PASS_KEY_INFO: &[u8] = b"beebeeb/product/pass/v1";
 pub(crate) const CHAT_KEY_INFO: &[u8] = b"beebeeb/product/chat/v1";
+/// HKDF `info` of the key that seals a product's encrypted records: this label, then the product slug.
+pub(crate) const RECORDS_KEY_INFO: &[u8] = b"beebeeb/records/v1/";
+/// The start of the associated data of a sealed record (`beebeeb-records` adds the product, the id and the version).
+pub const RECORDS_AAD_DOMAIN: &[u8] = b"beebeeb/records/v1";
+/// Longest product slug.
+const MAX_SLUG: usize = 32;
 
 /// A product whose non-file-tree data has its own fixed-label subkey.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,6 +59,29 @@ pub fn derive_product_key(master_key: &MasterKey, product: Product) -> Result<Pr
     Ok(ProductKey { bytes: *key })
 }
 
+/// Whether `slug` can name a product: a lower-case letter, then lower-case letters, digits and dashes; 32 at most.
+pub fn is_product_slug(slug: &str) -> bool {
+    slug.len() <= MAX_SLUG
+        && slug.starts_with(|c: char| c.is_ascii_lowercase())
+        && slug
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// Derive the key that seals the encrypted records of one product.
+///
+/// The product is a slug, not a [`Product`]: a new product needs no change here.
+pub fn derive_records_key(master_key: &MasterKey, slug: &str) -> Result<ProductKey, CoreError> {
+    if !is_product_slug(slug) {
+        return Err(CoreError::InvalidInput("product slug".into()));
+    }
+    let hk = Hkdf::<Sha256>::new(None, master_key.as_bytes());
+    let mut key = Zeroizing::new([0u8; 32]);
+    hk.expand_multi_info(&[RECORDS_KEY_INFO, slug.as_bytes()], &mut *key)
+        .map_err(|_| CoreError::Kdf("records-key derivation failed".into()))?;
+    Ok(ProductKey { bytes: *key })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -86,5 +115,33 @@ mod tests {
             hex(derive_product_key(&master, Product::Chat).unwrap()),
             "982ab04e45602d584d3e9b958286d25993d84e965f123f866a9582e349ad7cad"
         );
+    }
+
+    #[test]
+    fn records_keys_are_separated_per_product_and_from_the_product_keys() {
+        let master = MasterKey::from_bytes([7u8; 32]);
+        let one = derive_records_key(&master, "twofa").unwrap();
+        let two = derive_records_key(&master, "chat").unwrap();
+        assert_ne!(one.as_bytes(), two.as_bytes());
+        assert_ne!(
+            two.as_bytes(),
+            derive_product_key(&master, Product::Chat).unwrap().as_bytes()
+        );
+        assert_eq!(
+            one.as_bytes(),
+            derive_records_key(&master, "twofa").unwrap().as_bytes()
+        );
+    }
+
+    #[test]
+    fn only_a_plain_slug_names_a_product() {
+        let master = MasterKey::from_bytes([7u8; 32]);
+        for good in ["a", "twofa", "two-fa2", &"a".repeat(32)] {
+            assert!(is_product_slug(good), "{good}");
+        }
+        for bad in ["", "Twofa", "2fa", "-a", "a/b", "a b", "a\0", "é", &"a".repeat(33)] {
+            assert!(!is_product_slug(bad), "{bad:?}");
+            assert!(derive_records_key(&master, bad).is_err(), "{bad:?}");
+        }
     }
 }
