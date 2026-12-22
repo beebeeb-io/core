@@ -337,3 +337,97 @@ fn adopt_after_confirm_is_refused() {
     let mut f = to_password(false);
     assert!(matches!(f.adopt_phrase(&phrase), Err(SignupError::WrongState)));
 }
+
+/// Finishes registration against core's own OPAQUE server half.
+fn register(f: &mut SignupFlow) -> Created {
+    let setup = opaque_protocol::create_server_setup();
+    let body = f.register_start().unwrap().body.unwrap();
+    let msg = b64().decode(body["client_message"].as_str().unwrap()).unwrap();
+    let sm = opaque_protocol::server_registration_start(&setup, &msg, b"anna@example.eu").unwrap();
+    f.on_register_start(&ok(json!({ "server_message": b64().encode(sm) })))
+        .unwrap();
+    f.on_register_finish(&ok(json!({ "user_id": "u1", "session_token": "s1" })))
+        .unwrap()
+}
+
+/// The draft opened the way a client of this account would.
+fn open_draft(draft: &KeyEntryDraft, master: &MasterKey) -> KeyEntry {
+    let root = crate::product_keys::derive_product_key(master, crate::product_keys::Product::Pass).unwrap();
+    let key = crate::key_entry::unwrap_vault_key(&root, &draft.vault_id, &draft.wrapped_key).unwrap();
+    let ids = FixedIds::derive(&root);
+    assert_eq!((draft.vault_id, draft.item_id), (ids.vault_id(), ids.item_id()));
+    let meta = crate::key_entry::open_vault_meta(&key, &draft.vault_id, &draft.encrypted_meta).unwrap();
+    assert_eq!(meta.name, "Personal");
+    crate::key_entry::open_item(&key, &draft.vault_id, &draft.item_id, &draft.ciphertext)
+        .unwrap()
+        .0
+}
+
+#[test]
+fn the_key_entry_draft_is_given_once_and_only_when_the_account_exists() {
+    let mut f = to_verified(false);
+    let words = Zeroizing::new(
+        f.phrase_words()
+            .unwrap()
+            .iter()
+            .map(|w| w.as_str())
+            .collect::<Vec<_>>()
+            .join(" "),
+    );
+    f.acknowledge_phrase_saved().unwrap();
+    assert!(f.ceremony.phrase().is_err(), "unreadable after the tick");
+    assert!(f.key_entry_draft("https://api.example", 5).unwrap().is_none());
+    set_password(&mut f, false);
+    assert!(f.key_entry_draft("https://api.example", 5).unwrap().is_none());
+    let created = register(&mut f);
+
+    let draft = f.key_entry_draft("https://api.example", 5).unwrap().unwrap();
+    assert!(f.key_entry_draft("https://api.example", 5).unwrap().is_none());
+
+    let entry = open_draft(&draft, &created.master_key);
+    assert!(
+        entry.field("Master key") == Some(words.as_str()),
+        "the words of this sign-up"
+    );
+    assert_eq!(entry.field("Email"), Some("anna@example.eu"));
+    assert_eq!(entry.field("User ID"), Some("u1"));
+    assert_eq!(entry.field("API base"), Some("https://api.example"));
+    assert_eq!(entry.field("Password"), None);
+
+    let bytes = draft.to_bytes();
+    assert!(KeyEntryDraft::from_bytes(&bytes).unwrap() == draft);
+    let dbg = format!("{draft:?} {f:?} {entry:?}");
+    assert!(!dbg.contains(words.as_str()) && !dbg.contains("anna@"));
+    assert!(!String::from_utf8(bytes).unwrap().contains(words.as_str()));
+}
+
+#[test]
+fn typed_existing_words_give_a_draft_and_a_wipe_leaves_none() {
+    let (phrase, master) = crate::recovery::generate_recovery_phrase().unwrap();
+    for wiped in [false, true] {
+        let mut f = to_verified(false);
+        f.adopt_phrase(&phrase).unwrap();
+        set_password(&mut f, false);
+        register(&mut f);
+        if wiped {
+            f.wipe();
+        }
+        let draft = f.key_entry_draft("https://api.example", 5).unwrap();
+        assert_eq!(draft.is_none(), wiped);
+        if let Some(d) = draft {
+            assert!(open_draft(&d, &master).proven_words(&master).is_some());
+        }
+    }
+}
+
+#[test]
+fn typed_back_words_give_a_draft_too() {
+    let mut f = to_password(false);
+    let created = register(&mut f);
+    let draft = f.key_entry_draft("https://api.example", 5).unwrap().unwrap();
+    assert!(
+        open_draft(&draft, &created.master_key)
+            .proven_words(&created.master_key)
+            .is_some()
+    );
+}

@@ -34,8 +34,10 @@
 //! # Memory hygiene
 //!
 //! The password and the phrase are held in [`Zeroizing`] buffers and the master
-//! key in a [`MasterKey`] (zeroized on drop). The phrase string is wiped the
-//! moment it is confirmed; the master key derived from it is kept (so a retry
+//! key in a [`MasterKey`] (zeroized on drop). The moment the phrase is confirmed
+//! no call can read it again: the words move to a private buffer that only
+//! [`SignupCeremony::key_entry_draft`] uses, once, after the account exists, to
+//! seal the key entry; it wipes them. The master key derived from them is kept (so a retry
 //! after a rejected `register-finish` does not force the user to write down a
 //! different phrase) until [`SignupCeremony::account_created`] hands it to the
 //! caller. The password is kept until then for the same retry reason, because
@@ -62,6 +64,8 @@ use super::breach::{BreachCheck, BreachVerdict};
 use super::password::{PasswordEvaluation, PasswordPolicy, evaluate_password};
 use crate::CoreError;
 use crate::kdf::MasterKey;
+use crate::product_keys::{Product, ProductKey, derive_product_key};
+use crate::signup_flow::{KeyEntryAccount, KeyEntryDraft};
 use crate::{opaque, opaque_protocol, recovery};
 
 /// Floor for the number of words the user must type back, regardless of what
@@ -238,6 +242,10 @@ pub struct SignupCeremony {
     email_verified: bool,
     password: Option<Zeroizing<String>>,
     phrase: Option<Zeroizing<String>>,
+    /// The confirmed words, unreadable to any caller: only the key entry draft seals them.
+    kept_words: Option<Zeroizing<String>>,
+    /// The Pass subkey, set when the account exists: what the draft is sealed under.
+    pass_root: Option<ProductKey>,
     master_key: Option<MasterKey>,
     /// 0-based word positions the user must type back, ascending.
     challenge: Vec<usize>,
@@ -256,6 +264,8 @@ impl SignupCeremony {
             email_verified: false,
             password: None,
             phrase: None,
+            kept_words: None,
+            pass_root: None,
             master_key: None,
             challenge: Vec::new(),
             phrase_acknowledged: false,
@@ -416,7 +426,7 @@ impl SignupCeremony {
     /// Take an existing master key (for example the one of an offline Pass vault) instead
     /// of generating one. The phrase is normalized and checked (an invalid phrase gives
     /// `Crypto(InvalidRecoveryPhrase)`); the person typed all the words, so it counts as
-    /// acknowledged and confirmed, and the phrase string is wiped. A later
+    /// acknowledged and confirmed, and the phrase can no longer be read. A later
     /// [`begin_phrase`](Self::begin_phrase) is a no-op. Refused once the phrase is confirmed
     /// or registration has started.
     pub fn adopt_phrase(&mut self, phrase: &str) -> Result<(), CeremonyError> {
@@ -431,7 +441,7 @@ impl SignupCeremony {
         self.install_phrase(normalized, master_key);
         self.phrase_acknowledged = true;
         self.phrase_confirmed = true;
-        self.phrase = None; // Zeroizing wipes on drop
+        self.kept_words = self.phrase.take();
         Ok(())
     }
 
@@ -447,7 +457,7 @@ impl SignupCeremony {
     }
 
     /// The phrase to show the user. Available from [`begin_phrase`](Self::begin_phrase)
-    /// until the phrase is confirmed, after which it is wiped.
+    /// until the phrase is confirmed, after which it can no longer be read.
     pub fn phrase(&self) -> Result<Zeroizing<String>, CeremonyError> {
         let p = self.phrase.as_ref().ok_or(CeremonyError::PhraseUnavailable)?;
         self.phrase_revealed.set(true);
@@ -464,7 +474,7 @@ impl SignupCeremony {
     }
 
     /// The "I saved it" tick, in place of typing words back: acknowledges the phrase and counts
-    /// the confirm step as done (no words are checked). The phrase string is wiped; the master
+    /// the confirm step as done (no words are checked). The phrase can no longer be read; the master
     /// key is kept for registration. `confirm_phrase` stays for older clients.
     pub fn acknowledge_phrase_saved(&mut self) -> Result<(), CeremonyError> {
         if self.phrase.is_none() && !self.phrase_confirmed {
@@ -478,7 +488,9 @@ impl SignupCeremony {
         }
         self.phrase_acknowledged = true;
         self.phrase_confirmed = true;
-        self.phrase = None; // Zeroizing wipes on drop
+        if let Some(words) = self.phrase.take() {
+            self.kept_words = Some(words);
+        }
         Ok(())
     }
 
@@ -493,7 +505,7 @@ impl SignupCeremony {
 
     /// Check the typed-back words, in the order of
     /// [`challenge_positions`](Self::challenge_positions). Case and surrounding
-    /// whitespace are ignored. On success the phrase string is wiped; the
+    /// whitespace are ignored. On success the phrase can no longer be read; the
     /// master key it produced is kept for registration. A wrong answer changes
     /// nothing and may be retried.
     pub fn confirm_phrase<S: AsRef<str>>(&mut self, answers: &[S]) -> Result<(), CeremonyError> {
@@ -526,7 +538,7 @@ impl SignupCeremony {
             return Err(CeremonyError::PhraseWordMismatch);
         }
         self.phrase_confirmed = true;
-        self.phrase = None; // Zeroizing wipes on drop
+        self.kept_words = self.phrase.take();
         Ok(())
     }
 
@@ -616,11 +628,28 @@ impl SignupCeremony {
             });
         }
         let key = self.master_key.take().ok_or(CeremonyError::PhraseUnavailable)?;
+        self.pass_root = derive_product_key(&key, Product::Pass).ok();
         self.password = None;
         self.phrase = None;
         self.registration = Registration::NotStarted;
         self.done = true;
         Ok(key)
+    }
+
+    // -- the key entry ----------------------------------------------------
+
+    /// The new account's key entry, sealed, for `beebeeb_account::key_entry::store_draft`. Given
+    /// once, only after [`account_created`](Self::account_created): `None` before that, after a
+    /// [`wipe`](Self::wipe) and on every later call. The words are wiped when it is given.
+    pub fn key_entry_draft(&mut self, account: &KeyEntryAccount<'_>) -> Result<Option<KeyEntryDraft>, CeremonyError> {
+        let (Some(root), Some(words)) = (self.pass_root.as_ref(), self.kept_words.as_ref()) else {
+            return Ok(None);
+        };
+        let draft =
+            KeyEntryDraft::seal(root, words, account).map_err(|_| CoreError::Encryption("key entry draft".into()))?;
+        self.kept_words = None;
+        self.pass_root = None;
+        Ok(Some(draft))
     }
 }
 
@@ -1175,6 +1204,7 @@ mod tests {
         c.wipe();
         assert!(c.password.is_none(), "password gone");
         assert!(c.phrase.is_none(), "phrase gone");
+        assert!(c.kept_words.is_none(), "kept words gone");
         assert!(c.master_key.is_none(), "master key gone");
         assert!(c.challenge.is_empty());
         assert!(matches!(c.registration, Registration::NotStarted));
