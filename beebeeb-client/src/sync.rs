@@ -685,9 +685,9 @@ fn open_snapshot_node(session: &Session, wire: &api::Node, rows: &RowMaterials) 
         .map(Uuid::parse_str)
         .transpose()
         .map_err(|_| SyncLoopError::InvalidAnswer)?;
-    let encrypted = field_string(&wire.fields, "name_encrypted").ok_or(SyncLoopError::InvalidAnswer)?;
-    // A name that does not open, or that the portable path rule refuses, is
-    // shown as undecryptable; it never stops the snapshot.
+    let encrypted = field_string(&wire.fields, "name_encrypted").unwrap_or_default();
+    // A name that is missing, does not open, or that the portable path rule
+    // refuses, is shown as undecryptable; it never stops the snapshot.
     let (name, mime_type, name_undecryptable) = match open_name_with(session, &wire.id, &encrypted, rows) {
         Some(metadata) if check_component(&metadata.name, Rules::Portable).is_ok() => {
             (metadata.name, metadata.mime_type, false)

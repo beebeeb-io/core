@@ -756,6 +756,8 @@ impl Inner {
         if entry.id != item.as_str() {
             return Err(ArchiveServiceError::State);
         }
+        self.client
+            .queue_item_key(&entry.id, request.parent_id.as_deref(), false);
         Ok(entry.id)
     }
 

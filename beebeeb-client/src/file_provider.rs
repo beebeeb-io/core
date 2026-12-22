@@ -15,6 +15,7 @@ use crate::{
     backup_guard::Rule,
     downloads::{DownloadFile, DownloadResult, DownloadService, DownloadServiceError},
     files::{FileRecord, FileServiceError},
+    owner_keys::Leaving,
     uploads::{UploadRequest, UploadService, UploadServiceError},
 };
 
@@ -381,17 +382,18 @@ impl FileProviderService {
         client.work_call()?;
         self.set_state(id, ItemWorkState::Running)?;
         let result = async {
-            if self
+            let node = self
                 .engine
                 .lock()
                 .map_err(|_| FileProviderError::State)?
                 .lookup_node(id)?
-                .is_none()
-            {
-                return Err(FileProviderError::NotFound);
-            }
+                .ok_or(FileProviderError::NotFound)?;
             client
                 .check_backup_mutation(Rule::Drive, &id.to_string(), Mutation::Trash)
+                .await
+                .map_err(FileServiceError::from)?;
+            client
+                .keep_keys_before_leaving(&wire_entry(&node), Leaving::Trash)
                 .await
                 .map_err(FileServiceError::from)?;
             let (pending, device_id) = {

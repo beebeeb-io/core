@@ -22,6 +22,7 @@ mod archives;
 mod auth;
 mod client;
 mod files;
+mod item_keys;
 mod settings;
 mod sharing;
 mod transfers;

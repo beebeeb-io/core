@@ -18,6 +18,7 @@ use beebeeb_store::{AssetClass, BoundedInsert, CacheEntry, Store};
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
+use crate::row_keys::RowKeyError;
 use crate::uploads::{NetworkKind, TransferRule};
 use crate::{Client, ClientError};
 
@@ -412,6 +413,10 @@ impl ThumbnailService {
         variant: ThumbnailVariant,
         now_ms: i64,
     ) -> Result<PathBuf, ThumbnailServiceError> {
+        // A preview of an item with a key of its own is its sender's to make: none is sealed here.
+        if self.client.row_is_special(&job.file_id) {
+            return Err(ThumbnailServiceError::Authentication);
+        }
         let session_key = self.client.held_key()?;
         let metadata = decrypt_file_metadata(session_key.master_key(), &job.file_id, &job.name_encrypted)
             .map_err(|_| ThumbnailServiceError::Authentication)?;
@@ -444,8 +449,17 @@ impl ThumbnailService {
         now_ms: i64,
     ) -> Result<PathBuf, ThumbnailServiceError> {
         let session_key = self.client.held_key()?;
-        let metadata = decrypt_file_metadata(session_key.master_key(), file_id, name_encrypted)
-            .map_err(|_| ThumbnailServiceError::Authentication)?;
+        let master = session_key.master_key();
+        let (metadata, file_key) = match self.client.special_row(master, file_id, name_encrypted).await {
+            Ok(Some(row)) => (row.metadata, row.content_key),
+            Ok(None) => (
+                decrypt_file_metadata(master, file_id, name_encrypted)
+                    .map_err(|_| ThumbnailServiceError::Authentication)?,
+                derive_file_key(master, file_id.as_bytes()),
+            ),
+            Err(RowKeyError::Client(error)) => return Err(error.into()),
+            Err(RowKeyError::Unavailable) => return Err(ThumbnailServiceError::Authentication),
+        };
         let sealed = self
             .client
             .execute_raw_for_generation(
@@ -457,7 +471,6 @@ impl ThumbnailService {
         if !session_key.is_current(&self.client) {
             return Err(ClientError::StaleAccount.into());
         }
-        let file_key = derive_file_key(session_key.master_key(), file_id.as_bytes());
         let plain = decrypt_thumbnail_for_metadata(&file_key, &sealed, &metadata)
             .map_err(|_| ThumbnailServiceError::Authentication)?;
         self.cache_plaintext(file_id, variant, &plain, mode, now_ms)

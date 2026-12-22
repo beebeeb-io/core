@@ -120,6 +120,7 @@ async fn a_locked_screen_refuses_every_call_a_person_drives_and_sends_nothing() 
         "downloads.video_range" => downloads.video_range(&file, 0..1).await,
         "downloads.read_range" => downloads.read_range(&file, 0..1).await,
         "downloads.range_reader" => downloads.range_reader(&file),
+        "downloads.open_sealed" => downloads.open_sealed("file-1", None, 1, root.path(), None).await,
         "uploads.list" => uploads.list(),
         "uploads.pause" => uploads.pause(1, 1),
         "uploads.resume" => uploads.resume(1, 1),
@@ -163,7 +164,7 @@ async fn a_locked_screen_refuses_every_call_a_person_drives_and_sends_nothing() 
         "list_account_sessions" => client.list_account_sessions().await,
         "revoke_account_session" => client.revoke_account_session("session-1").await,
     );
-    assert_eq!(count, 55, "every call above was refused");
+    assert_eq!(count, 56, "every call above was refused");
     assert_eq!(server.requests().len(), 0, "a refused call sends nothing");
     assert_eq!(
         client.lock_state(),
@@ -649,7 +650,7 @@ fn no_public_entry_point_reaches_the_ungated_internals_without_asking_the_lock()
     assert!(files.len() >= 40, "{} source files", files.len());
     assert!(walked >= 300, "{walked} public functions");
     assert_eq!(
-        asking, 102,
+        asking, 103,
         "public entry points that reach an ungated internal and ask the lock"
     );
 }

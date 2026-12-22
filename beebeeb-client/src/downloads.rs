@@ -27,6 +27,8 @@ use crate::{
 
 pub use beebeeb_transfer::{DownloadOutcome, download};
 
+mod sealed_file;
+
 #[derive(Debug, Clone)]
 pub struct DownloadFile {
     pub file_id: String,
@@ -326,12 +328,18 @@ impl DownloadService {
     ) -> Result<(), DownloadServiceError> {
         let id = &file.file_id;
         let held = self.row_material(id)?;
-        if held.is_none() && !self.client.row_is_special(id) {
-            return Ok(());
-        }
         let master = session_key.master_key();
         let material = match held {
             Some(held) if row_keys::open(master, id, &file.name_encrypted, &held).is_ok() => held,
+            None if !self.client.row_is_special(id) => {
+                if decrypt_file_metadata(master, id, &file.name_encrypted).is_ok() {
+                    return Ok(());
+                }
+                match self.client.shared_material(master, id, &file.name_encrypted).await? {
+                    Some(shared) => shared,
+                    None => return Ok(()),
+                }
+            }
             _ => self.client.row_material(master, id, &file.name_encrypted).await?,
         };
         if !session_key.is_current(&self.client) {

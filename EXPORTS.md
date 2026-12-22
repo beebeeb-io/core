@@ -112,7 +112,9 @@ token)` reads `GET /api/v1/auth/me` (the user id) or logs that token out. `key_o
 `LockFlowHandle` is the two-level lock. Paged reads, bulk Trash, versions, sharing, file requests,
 `ReceivedLinkHandle`, the name, preview and thumbnail rules, `plan_answer`, `account_step` and the
 `linking_*` calls serve the app's screens. `UploadServiceHandle.run_next` sends what is due,
-`publish_pending` is for the app's start and a returning network, and `SignupFlowHandle.set_pilot_key`
+`publish_pending` is for the app's start, a returning network and after a new folder or a move;
+`waiting_key_count` and `publish_all_keys` are for a sign-out. `DownloadServiceHandle.open_sealed_file`
+opens an offline copy or an earlier version the app fetched itself, and `SignupFlowHandle.set_pilot_key`
 is for a server whose onboarding document requires a pilot key. `ServiceError::KeyUnavailable` and
 `ServiceError::StaleBaseVersion` have cases of their own. The host never states a rule of its own for any of these.
 

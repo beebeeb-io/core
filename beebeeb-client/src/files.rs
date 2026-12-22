@@ -14,7 +14,8 @@ use std::sync::Mutex;
 use crate::{
     Client, ClientError, Session,
     backup_guard::{GuardError, Rule},
-    row_keys::RowKeyError,
+    owner_keys::Leaving,
+    row_keys::{RowKeyError, ends_every_read},
 };
 
 pub const FILE_LIST_PAGE_CAP: u16 = 500;
@@ -412,11 +413,22 @@ pub async fn duplicate_file(
     })
 }
 
+/// Writes the folder that was listed in its rows: the server leaves it out of a list.
+fn name_parent(rows: &mut [FileEntry], parent_id: Option<&str>, trashed: bool) {
+    let Some(parent_id) = parent_id.filter(|_| !trashed) else {
+        return;
+    };
+    for row in rows {
+        row.parent_id.get_or_insert_with(|| parent_id.to_owned());
+    }
+}
+
 impl Client {
     pub async fn list_files(&self, parent_id: Option<&str>, trashed: bool) -> Result<ListResponse, ClientError> {
         self.person_call(crate::LockedAction::ViewFiles)?;
         let generation = self.generation();
-        let answer: ListResponse = self.execute(&api::list(parent_id, trashed), &()).await?;
+        let mut answer: ListResponse = self.execute(&api::list(parent_id, trashed), &()).await?;
+        name_parent(&mut answer.files, parent_id, trashed);
         for row in &answer.files {
             self.remember_row(generation, row);
         }
@@ -436,26 +448,26 @@ impl Client {
             return Err(FileServiceError::ListingTooLarge);
         }
         let generation = self.generation();
-        let response: ListResponse = self
+        let mut response: ListResponse = self
             .execute(&api::list_page(parent_id, trashed, cursor, Some(limit)), &())
             .await?;
         if response.files.len() > usize::from(limit) {
             return Err(FileServiceError::ListingTooLarge);
         }
+        name_parent(&mut response.files, parent_id, trashed);
         for row in &response.files {
             self.remember_row(generation, row);
         }
         let mut files = Vec::with_capacity(response.files.len());
         for entry in response.files {
             files.push(match self.open_record(session, entry.clone()).await {
-                Err(FileServiceError::Client(error)) => return Err(error.into()),
-                // One item whose key is not available is shown as such, beside the rest. The
-                // Trash shows, and lets a person delete, whatever does not open.
-                Err(error) if trashed || matches!(error, FileServiceError::KeyUnavailable) => {
+                Ok(record) => record,
+                Err(FileServiceError::Client(error)) if ends_every_read(&error) => return Err(error.into()),
+                // One item that does not open is shown as such, beside the rest.
+                Err(_) => {
                     let kind = if entry.is_folder { "folder" } else { "file" };
                     file_record(entry, format!("Encrypted {kind}"), None)
                 }
-                opened => opened?,
             });
         }
         Ok(FileRecordPage {
@@ -472,7 +484,7 @@ impl Client {
     pub(crate) async fn get_file_inner(&self, id: &str) -> Result<FileEntry, ClientError> {
         let generation = self.generation();
         let row: FileEntry = self.execute(&api::get(id), &()).await?;
-        self.remember_row(generation, &row);
+        self.remember_read_row(generation, &row);
         Ok(row)
     }
 
@@ -487,7 +499,13 @@ impl Client {
         let encrypted = entry.name_encrypted.as_deref().ok_or(FileServiceError::InvalidRecord)?;
         let metadata = match self.open_special_name(session, &entry.id, encrypted).await? {
             Some(metadata) => metadata,
-            None => session.open_name(&entry.id, encrypted)?,
+            None => match session.open_name(&entry.id, encrypted) {
+                Ok(metadata) => metadata,
+                Err(error) => match self.open_shared_name(session, &entry.id, encrypted).await? {
+                    Some(metadata) => metadata,
+                    None => return Err(error.into()),
+                },
+            },
         };
         Ok(file_record(entry, metadata.name, metadata.mime_type))
     }
@@ -519,6 +537,8 @@ impl Client {
         if entry.id != item.as_str() {
             return Err(FileServiceError::ItemIdMismatch);
         }
+        #[cfg(all(feature = "store", feature = "uploads"))]
+        self.queue_item_key(&entry.id, request.parent_id.as_deref(), false);
         self.open_record(session, entry).await
     }
 
@@ -581,16 +601,20 @@ impl Client {
         refuse_managed(entry)?;
         self.check_backup_mutation(rule, &entry.id, Mutation::Move).await?;
         self.check_backup_create_in(parent_id.as_deref()).await?;
+        self.keep_keys_before_leaving(entry, Leaving::Move(parent_id.as_deref()))
+            .await?;
         let updated = self
             .execute(
                 &api::update(&entry.id),
                 &api::UpdateFile {
                     name_encrypted: None,
-                    parent_id: Some(parent_id),
+                    parent_id: Some(parent_id.clone()),
                 },
             )
             .await
             .map_err(map_client_error)?;
+        #[cfg(all(feature = "store", feature = "uploads"))]
+        self.queue_item_key(&entry.id, parent_id.as_deref(), true);
         self.open_record(session, updated).await
     }
 
@@ -607,6 +631,7 @@ impl Client {
     pub(crate) async fn trash_entry_under(&self, rule: Rule, entry: &FileEntry) -> Result<(), FileServiceError> {
         refuse_managed(entry)?;
         self.check_backup_mutation(rule, &entry.id, Mutation::Trash).await?;
+        self.keep_keys_before_leaving(entry, Leaving::Trash).await?;
         self.execute(&api::trash(&entry.id), &())
             .await
             .map(|_| ())
@@ -622,6 +647,9 @@ impl Client {
         for entry in entries {
             self.check_backup_mutation(Rule::App, &entry.id, Mutation::Trash)
                 .await?;
+        }
+        for entry in entries {
+            self.keep_keys_before_leaving(entry, Leaving::Trash).await?;
         }
         let value: Value = self
             .execute(
@@ -651,9 +679,15 @@ impl Client {
     /// "Back up again" finds a restored device folder (Amendment 12). A copy
     /// the pass recorded as trashed stays recorded so; it is never uploaded
     /// twice.
+    ///
+    /// An item somebody else added to a shared folder is refused with
+    /// [`FileServiceError::KeyUnavailable`] while that folder is in the Trash
+    /// and the owner has no copy of its key: at the top of the drive it would
+    /// not open. Restoring the folder first brings it back.
     pub async fn restore_entry(&self, entry: &FileEntry) -> Result<(), FileServiceError> {
         self.person_call(crate::LockedAction::MutateFiles)?;
         refuse_managed(entry)?;
+        self.keep_key_before_restore(entry).await?;
         self.execute(&api::restore(&entry.id), &())
             .await
             .map(|_| ())
