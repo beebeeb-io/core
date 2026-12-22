@@ -2167,6 +2167,24 @@ impl FileKeyHandle {
             .map_err(Into::into)
     }
 
+    /// Seal this file's BlurHash into the text for `preview_sealed`: always 124
+    /// base64url characters. This is the key the thumbnail is sealed with;
+    /// `file_id` is the server's id in lowercase text (Swift's `uuidString` is
+    /// uppercase and is refused). `InvalidInput` when `blurhash` is not a
+    /// BlurHash of at most 64 characters: upload the thumbnail without a preview.
+    pub fn seal_photo_preview(&self, file_id: String, blurhash: String) -> Result<String, CryptoError> {
+        let blurhash = Zeroizing::new(blurhash);
+        self.with_key(|fk| beebeeb_core::photo_preview::seal_photo_preview(fk, &file_id, &blurhash))?
+            .map_err(Into::into)
+    }
+
+    /// Open a `preview_sealed` text and return the BlurHash. An error means it
+    /// is not this file's preview: show none.
+    pub fn open_photo_preview(&self, file_id: String, preview_sealed: String) -> Result<String, CryptoError> {
+        self.with_key(|fk| beebeeb_core::photo_preview::open_photo_preview(fk, &file_id, &preview_sealed))?
+            .map_err(Into::into)
+    }
+
     /// Seal a file note for a file with no recorded pin yet (task 1908 round
     /// 5): returns the canonical `EncryptedBlob` JSON to store in
     /// `note_encrypted`. Follows the gated seal switch, like

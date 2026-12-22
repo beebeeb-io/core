@@ -6744,6 +6744,12 @@ public protocol FileKeyHandleProtocol: AnyObject, Sendable {
     func openLegacyChildKey(frame: Data) throws  -> FileKeyHandle?
     
     /**
+     * Open a `preview_sealed` text and return the BlurHash. An error means it
+     * is not this file's preview: show none.
+     */
+    func openPhotoPreview(fileId: String, previewSealed: String) throws  -> String
+    
+    /**
      * L16b: seal a guest's display name under the folder key, bound to the
      * shared root. Seals core's `kdf::sanitize_actor_name(name)`: NFC; the
      * display controls of its strip table removed (ZWNJ, ZWJ, variation
@@ -6754,6 +6760,15 @@ public protocol FileKeyHandleProtocol: AnyObject, Sendable {
      * `ciphertext`.
      */
     func sealFolderActorName(sharedFolderId: String, name: String) throws  -> String
+    
+    /**
+     * Seal this file's BlurHash into the text for `preview_sealed`: always 124
+     * base64url characters. This is the key the thumbnail is sealed with;
+     * `file_id` is the server's id in lowercase text (Swift's `uuidString` is
+     * uppercase and is refused). `InvalidInput` when `blurhash` is not a
+     * BlurHash of at most 64 characters: upload the thumbnail without a preview.
+     */
+    func sealPhotoPreview(fileId: String, blurhash: String) throws  -> String
     
     func unwrapFolderChild(sharedFolderId: String, itemId: String, kind: UInt8, nonce: Data, ciphertext: Data) throws  -> FileKeyHandle
     
@@ -7164,6 +7179,20 @@ open func openLegacyChildKey(frame: Data)throws  -> FileKeyHandle?  {
 }
     
     /**
+     * Open a `preview_sealed` text and return the BlurHash. An error means it
+     * is not this file's preview: show none.
+     */
+open func openPhotoPreview(fileId: String, previewSealed: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_filekeyhandle_open_photo_preview(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(fileId),
+        FfiConverterString.lower(previewSealed),$0
+    )
+})
+}
+    
+    /**
      * L16b: seal a guest's display name under the folder key, bound to the
      * shared root. Seals core's `kdf::sanitize_actor_name(name)`: NFC; the
      * display controls of its strip table removed (ZWNJ, ZWJ, variation
@@ -7179,6 +7208,23 @@ open func sealFolderActorName(sharedFolderId: String, name: String)throws  -> St
             self.uniffiCloneHandle(),
         FfiConverterString.lower(sharedFolderId),
         FfiConverterString.lower(name),$0
+    )
+})
+}
+    
+    /**
+     * Seal this file's BlurHash into the text for `preview_sealed`: always 124
+     * base64url characters. This is the key the thumbnail is sealed with;
+     * `file_id` is the server's id in lowercase text (Swift's `uuidString` is
+     * uppercase and is refused). `InvalidInput` when `blurhash` is not a
+     * BlurHash of at most 64 characters: upload the thumbnail without a preview.
+     */
+open func sealPhotoPreview(fileId: String, blurhash: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_filekeyhandle_seal_photo_preview(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(fileId),
+        FfiConverterString.lower(blurhash),$0
     )
 })
 }
@@ -27290,6 +27336,83 @@ public func FfiConverterTypeNetworkSignal_lower(_ value: NetworkSignal) -> RustB
 
 
 
+public enum OffersFfiError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    /**
+     * `code` is `bad_source`, `bad_products`, `bad_catalog` or `http`.
+     */
+    case Offers(code: String
+    )
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension OffersFfiError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOffersFfiError: FfiConverterRustBuffer {
+    typealias SwiftType = OffersFfiError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OffersFfiError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .Offers(
+            code: try FfiConverterString.read(from: &buf)
+            )
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: OffersFfiError, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case let .Offers(code):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(code, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOffersFfiError_lift(_ buf: RustBuffer) throws -> OffersFfiError {
+    return try FfiConverterTypeOffersFfiError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOffersFfiError_lower(_ value: OffersFfiError) -> RustBuffer {
+    return FfiConverterTypeOffersFfiError.lower(value)
+}
+
+
 /**
  * Errors from the signup ceremony. Distinct from [`CryptoError`] so the UI can
  * branch on the cause (too short, breached, wrong word) without parsing text.
@@ -34025,6 +34148,49 @@ public func normalizeEmail(raw: String) -> String  {
 })
 }
 /**
+ * The request for the public plan catalog.
+ */
+public func catalogRequest() -> AuthHttpRequest  {
+    return try!  FfiConverterTypeAuthHttpRequest_lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_catalog_request($0
+    )
+})
+}
+/**
+ * The built-in catalog, as JSON.
+ */
+public func defaultCatalog() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_default_catalog($0
+    )
+})
+}
+/**
+ * Merge a catalog with the store's products. `source` is "default", "cache" or "server";
+ * `app` is the app id (`pass-ios`, `mobile-ios`); `store_products_json` is a JSON array of
+ * `{product_id, price, currency, display_price, trial_days}`. Returns the Offers JSON.
+ */
+public func offersMerge(catalogJson: String, source: String, app: String, storeProductsJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeOffersFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_func_offers_merge(
+        FfiConverterString.lower(catalogJson),
+        FfiConverterString.lower(source),
+        FfiConverterString.lower(app),
+        FfiConverterString.lower(storeProductsJson),$0
+    )
+})
+}
+/**
+ * The catalog JSON from the answer to [`catalog_request`].
+ */
+public func parseCatalog(response: AuthHttpResponse)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeOffersFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_func_parse_catalog(
+        FfiConverterTypeAuthHttpResponse_lower(response),$0
+    )
+})
+}
+/**
  * `AssertionStart` JSON + `NativeAssertion` JSON → `login-finish` body.
  */
 public func passkeyAssertionFinishBody(startJson: String, assertionJson: String)throws  -> String  {
@@ -34550,6 +34716,18 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_func_normalize_email() != 54107) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_func_catalog_request() != 43284) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_default_catalog() != 19236) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_offers_merge() != 57494) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_parse_catalog() != 7620) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_func_passkey_assertion_finish_body() != 150) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -34805,7 +34983,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_open_legacy_child_key() != 30594) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_open_photo_preview() != 857) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_seal_folder_actor_name() != 60487) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_seal_photo_preview() != 46109) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_unwrap_folder_child() != 38035) {

@@ -44,6 +44,7 @@ pub mod passkey_seal;
 pub mod password_wrap;
 pub mod path_safety;
 pub mod pdf;
+pub mod photo_preview;
 pub mod product_keys;
 pub mod recovery;
 pub mod recovery_flow;

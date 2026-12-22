@@ -1060,6 +1060,14 @@ external fun uniffi_beebeeb_uniffi_checksum_func_backup_stop_words(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_normalize_email(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_catalog_request(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_default_catalog(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_offers_merge(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_parse_catalog(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_passkey_assertion_finish_body(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_passkey_escrow_body(
@@ -1230,7 +1238,11 @@ external fun uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_open_folder_act
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_open_legacy_child_key(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_open_photo_preview(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_seal_folder_actor_name(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_seal_photo_preview(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_unwrap_folder_child(
 ): Short
@@ -2266,7 +2278,11 @@ external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_open_folder_actor_nam
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_open_legacy_child_key(`ptr`: Long,`frame`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_open_photo_preview(`ptr`: Long,`fileId`: RustBuffer.ByValue,`previewSealed`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_seal_folder_actor_name(`ptr`: Long,`sharedFolderId`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_seal_photo_preview(`ptr`: Long,`fileId`: RustBuffer.ByValue,`blurhash`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_unwrap_folder_child(`ptr`: Long,`sharedFolderId`: RustBuffer.ByValue,`itemId`: RustBuffer.ByValue,`kind`: Byte,`nonce`: RustBuffer.ByValue,`ciphertext`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
@@ -3402,6 +3418,14 @@ external fun uniffi_beebeeb_uniffi_fn_func_backup_stop_words(`reason`: RustBuffe
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_normalize_email(`raw`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_func_catalog_request(uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_func_default_catalog(uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_func_offers_merge(`catalogJson`: RustBuffer.ByValue,`source`: RustBuffer.ByValue,`app`: RustBuffer.ByValue,`storeProductsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_func_parse_catalog(`response`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_passkey_assertion_finish_body(`startJson`: RustBuffer.ByValue,`assertionJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_passkey_escrow_body(`credentialId`: RustBuffer.ByValue,`blob`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -3801,6 +3825,18 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_func_normalize_email() != 54107.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_catalog_request() != 43284.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_default_catalog() != 19236.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_offers_merge() != 57494.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_parse_catalog() != 7620.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_passkey_assertion_finish_body() != 150.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -4056,7 +4092,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_open_legacy_child_key() != 30594.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_open_photo_preview() != 857.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_seal_folder_actor_name() != 60487.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_seal_photo_preview() != 46109.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_unwrap_folder_child() != 38035.toShort()) {
@@ -16528,6 +16570,12 @@ public interface FileKeyHandleInterface {
     fun `openLegacyChildKey`(`frame`: kotlin.ByteArray): FileKeyHandle?
     
     /**
+     * Open a `preview_sealed` text and return the BlurHash. An error means it
+     * is not this file's preview: show none.
+     */
+    fun `openPhotoPreview`(`fileId`: kotlin.String, `previewSealed`: kotlin.String): kotlin.String
+    
+    /**
      * L16b: seal a guest's display name under the folder key, bound to the
      * shared root. Seals core's `kdf::sanitize_actor_name(name)`: NFC; the
      * display controls of its strip table removed (ZWNJ, ZWJ, variation
@@ -16538,6 +16586,15 @@ public interface FileKeyHandleInterface {
      * `ciphertext`.
      */
     fun `sealFolderActorName`(`sharedFolderId`: kotlin.String, `name`: kotlin.String): kotlin.String
+    
+    /**
+     * Seal this file's BlurHash into the text for `preview_sealed`: always 124
+     * base64url characters. This is the key the thumbnail is sealed with;
+     * `file_id` is the server's id in lowercase text (Swift's `uuidString` is
+     * uppercase and is refused). `InvalidInput` when `blurhash` is not a
+     * BlurHash of at most 64 characters: upload the thumbnail without a preview.
+     */
+    fun `sealPhotoPreview`(`fileId`: kotlin.String, `blurhash`: kotlin.String): kotlin.String
     
     fun `unwrapFolderChild`(`sharedFolderId`: kotlin.String, `itemId`: kotlin.String, `kind`: kotlin.UByte, `nonce`: kotlin.ByteArray, `ciphertext`: kotlin.ByteArray): FileKeyHandle
     
@@ -17034,6 +17091,24 @@ open class FileKeyHandle: Disposable, AutoCloseable, FileKeyHandleInterface
 
     
     /**
+     * Open a `preview_sealed` text and return the BlurHash. An error means it
+     * is not this file's preview: show none.
+     */
+    @Throws(CryptoException::class)override fun `openPhotoPreview`(`fileId`: kotlin.String, `previewSealed`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_filekeyhandle_open_photo_preview(
+        it,
+        FfiConverterString.lower(`fileId`),FfiConverterString.lower(`previewSealed`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * L16b: seal a guest's display name under the folder key, bound to the
      * shared root. Seals core's `kdf::sanitize_actor_name(name)`: NFC; the
      * display controls of its strip table removed (ZWNJ, ZWJ, variation
@@ -17050,6 +17125,27 @@ open class FileKeyHandle: Disposable, AutoCloseable, FileKeyHandleInterface
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_filekeyhandle_seal_folder_actor_name(
         it,
         FfiConverterString.lower(`sharedFolderId`),FfiConverterString.lower(`name`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Seal this file's BlurHash into the text for `preview_sealed`: always 124
+     * base64url characters. This is the key the thumbnail is sealed with;
+     * `file_id` is the server's id in lowercase text (Swift's `uuidString` is
+     * uppercase and is refused). `InvalidInput` when `blurhash` is not a
+     * BlurHash of at most 64 characters: upload the thumbnail without a preview.
+     */
+    @Throws(CryptoException::class)override fun `sealPhotoPreview`(`fileId`: kotlin.String, `blurhash`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_filekeyhandle_seal_photo_preview(
+        it,
+        FfiConverterString.lower(`fileId`),FfiConverterString.lower(`blurhash`),_status)
 }
     }
     )
@@ -40811,6 +40907,71 @@ public object FfiConverterTypeNetworkSignal: FfiConverterRustBuffer<NetworkSigna
 
 
 
+sealed class OffersFfiException: kotlin.Exception() {
+    
+    /**
+     * `code` is `bad_source`, `bad_products`, `bad_catalog` or `http`.
+     */
+    class Offers(
+        
+        val `code`: kotlin.String
+        ) : OffersFfiException() {
+        override val message
+            get() = "code=${ `code` }"
+    }
+    
+
+    
+
+
+    companion object ErrorHandler : UniffiRustCallStatusErrorHandler<OffersFfiException> {
+        override fun lift(error_buf: RustBuffer.ByValue): OffersFfiException = FfiConverterTypeOffersFfiError.lift(error_buf)
+    }
+
+    
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeOffersFfiError : FfiConverterRustBuffer<OffersFfiException> {
+    override fun read(buf: ByteBuffer): OffersFfiException {
+        
+
+        return when(buf.getInt()) {
+            1 -> OffersFfiException.Offers(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: OffersFfiException): ULong {
+        return when(value) {
+            is OffersFfiException.Offers -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.`code`)
+            )
+        }
+    }
+
+    override fun write(value: OffersFfiException, buf: ByteBuffer) {
+        when(value) {
+            is OffersFfiException.Offers -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.`code`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+
+}
+
+
+
+
+
 /**
  * Errors from the signup ceremony. Distinct from [`CryptoError`] so the UI can
  * branch on the cause (too short, breached, wrong word) without parsing text.
@@ -47232,6 +47393,62 @@ public typealias FfiConverterTypeSecretString = FfiConverterString
     UniffiLib.uniffi_beebeeb_uniffi_fn_func_normalize_email(
     
         FfiConverterString.lower(`raw`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The request for the public plan catalog.
+         */ fun `catalogRequest`(): AuthHttpRequest {
+            return FfiConverterTypeAuthHttpRequest.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_catalog_request(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * The built-in catalog, as JSON.
+         */ fun `defaultCatalog`(): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_default_catalog(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * Merge a catalog with the store's products. `source` is "default", "cache" or "server";
+         * `app` is the app id (`pass-ios`, `mobile-ios`); `store_products_json` is a JSON array of
+         * `{product_id, price, currency, display_price, trial_days}`. Returns the Offers JSON.
+         */
+    @Throws(OffersFfiException::class) fun `offersMerge`(`catalogJson`: kotlin.String, `source`: kotlin.String, `app`: kotlin.String, `storeProductsJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(OffersFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_offers_merge(
+    
+        FfiConverterString.lower(`catalogJson`),FfiConverterString.lower(`source`),FfiConverterString.lower(`app`),FfiConverterString.lower(`storeProductsJson`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The catalog JSON from the answer to [`catalog_request`].
+         */
+    @Throws(OffersFfiException::class) fun `parseCatalog`(`response`: AuthHttpResponse): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(OffersFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_parse_catalog(
+    
+        FfiConverterTypeAuthHttpResponse.lower(`response`),_status)
 }
     )
     }

@@ -961,9 +961,19 @@ RustBuffer uniffi_beebeeb_uniffi_fn_method_filekeyhandle_open_folder_actor_name(
 RustBuffer uniffi_beebeeb_uniffi_fn_method_filekeyhandle_open_legacy_child_key(uint64_t ptr, RustBuffer frame, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_METHOD_FILEKEYHANDLE_OPEN_PHOTO_PREVIEW
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_METHOD_FILEKEYHANDLE_OPEN_PHOTO_PREVIEW
+RustBuffer uniffi_beebeeb_uniffi_fn_method_filekeyhandle_open_photo_preview(uint64_t ptr, RustBuffer file_id, RustBuffer preview_sealed, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_METHOD_FILEKEYHANDLE_SEAL_FOLDER_ACTOR_NAME
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_METHOD_FILEKEYHANDLE_SEAL_FOLDER_ACTOR_NAME
 RustBuffer uniffi_beebeeb_uniffi_fn_method_filekeyhandle_seal_folder_actor_name(uint64_t ptr, RustBuffer shared_folder_id, RustBuffer name, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_METHOD_FILEKEYHANDLE_SEAL_PHOTO_PREVIEW
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_METHOD_FILEKEYHANDLE_SEAL_PHOTO_PREVIEW
+RustBuffer uniffi_beebeeb_uniffi_fn_method_filekeyhandle_seal_photo_preview(uint64_t ptr, RustBuffer file_id, RustBuffer blurhash, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_METHOD_FILEKEYHANDLE_UNWRAP_FOLDER_CHILD
@@ -3813,6 +3823,28 @@ RustBuffer uniffi_beebeeb_uniffi_fn_func_backup_stop_words(RustBuffer reason, Ru
 RustBuffer uniffi_beebeeb_uniffi_fn_func_normalize_email(RustBuffer raw, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_CATALOG_REQUEST
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_CATALOG_REQUEST
+RustBuffer uniffi_beebeeb_uniffi_fn_func_catalog_request(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DEFAULT_CATALOG
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DEFAULT_CATALOG
+RustBuffer uniffi_beebeeb_uniffi_fn_func_default_catalog(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_OFFERS_MERGE
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_OFFERS_MERGE
+RustBuffer uniffi_beebeeb_uniffi_fn_func_offers_merge(RustBuffer catalog_json, RustBuffer source, RustBuffer app, RustBuffer store_products_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_PARSE_CATALOG
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_PARSE_CATALOG
+RustBuffer uniffi_beebeeb_uniffi_fn_func_parse_catalog(RustBuffer response, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_PASSKEY_ASSERTION_FINISH_BODY
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_PASSKEY_ASSERTION_FINISH_BODY
 RustBuffer uniffi_beebeeb_uniffi_fn_func_passkey_assertion_finish_body(RustBuffer start_json, RustBuffer assertion_json, RustCallStatus *_Nonnull out_status
@@ -4660,6 +4692,30 @@ uint16_t uniffi_beebeeb_uniffi_checksum_func_normalize_email(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_CATALOG_REQUEST
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_CATALOG_REQUEST
+uint16_t uniffi_beebeeb_uniffi_checksum_func_catalog_request(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DEFAULT_CATALOG
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DEFAULT_CATALOG
+uint16_t uniffi_beebeeb_uniffi_checksum_func_default_catalog(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_OFFERS_MERGE
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_OFFERS_MERGE
+uint16_t uniffi_beebeeb_uniffi_checksum_func_offers_merge(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_PARSE_CATALOG
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_PARSE_CATALOG
+uint16_t uniffi_beebeeb_uniffi_checksum_func_parse_catalog(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_PASSKEY_ASSERTION_FINISH_BODY
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_PASSKEY_ASSERTION_FINISH_BODY
 uint16_t uniffi_beebeeb_uniffi_checksum_func_passkey_assertion_finish_body(void
@@ -5170,9 +5226,21 @@ uint16_t uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_open_legacy_child_k
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_FILEKEYHANDLE_OPEN_PHOTO_PREVIEW
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_FILEKEYHANDLE_OPEN_PHOTO_PREVIEW
+uint16_t uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_open_photo_preview(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_FILEKEYHANDLE_SEAL_FOLDER_ACTOR_NAME
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_FILEKEYHANDLE_SEAL_FOLDER_ACTOR_NAME
 uint16_t uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_seal_folder_actor_name(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_FILEKEYHANDLE_SEAL_PHOTO_PREVIEW
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_FILEKEYHANDLE_SEAL_PHOTO_PREVIEW
+uint16_t uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_seal_photo_preview(void
     
 );
 #endif
