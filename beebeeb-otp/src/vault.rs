@@ -1,23 +1,593 @@
 //! The vault: one encrypted file that several processes use at once.
+//!
+//! The file is `BB2FA`, a version byte, 24 random bytes and XChaCha20-Poly1305 over JSON that is padded with spaces.
+//! It is never written in place: a new file takes its place in one step, so that a crash leaves the old or the new one.
+//! The lock is on a file beside it, because a lock on the vault itself would stay behind on the replaced file.
 
-use crate::OtpError;
-use crate::item::VaultData;
+use std::ffi::OsString;
+use std::fmt;
+use std::fs::{self, File, Metadata, OpenOptions, TryLockError};
+use std::io::{self, ErrorKind, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime};
+
+use chacha20::XChaCha20;
+use chacha20::cipher::{KeyIvInit, StreamCipher, StreamCipherSeek};
+use chacha20poly1305::aead::{AeadInPlace, KeyInit};
+use chacha20poly1305::{XChaCha20Poly1305, XNonce};
+use rand::RngCore;
+use zeroize::Zeroizing;
+
+use crate::item::{OtpCode, OtpKind, OtpSnapshot, StoredItem, VaultData, to_json};
+use crate::time::now_ms;
+use crate::{OtpError, base32, code, uri};
+
+const MAGIC: [u8; 5] = *b"BB2FA";
+const FORMAT: u8 = 1;
+/// Magic and format: the associated data.
+const HEADER: [u8; 6] = *b"BB2FA\x01";
+const NONCE_BYTES: usize = 24;
+const TAG_BYTES: usize = 16;
+/// The JSON is filled up to a multiple of this, so that the size of the file says little.
+const PAD_BYTES: usize = 4096;
+/// What the JSON of every vault starts with.
+const JSON_START: [u8; 11] = *b"{\"version\":";
+/// Far more than 5,000 records need.
+const MAX_FILE_BYTES: usize = 256 * 1024 * 1024;
+/// A lock is held for milliseconds; a process that keeps it for longer must not hang the others for ever.
+const LOCK_WAIT: Duration = Duration::from_secs(10);
+const LOCK_RETRY: Duration = Duration::from_millis(3);
+
+/// Keeps the threads of one process apart, also where the system has no file locks for us (Android, where the app is
+/// one process).
+static IN_PROCESS: Mutex<()> = Mutex::new(());
+
+/// A setup key to show, only after the person proved who they are.
+#[derive(Clone, PartialEq, Eq)]
+pub struct OtpSetupKey {
+    /// Base32 in groups of four.
+    pub key: Zeroizing<String>,
+    /// The `otpauth://` link, for the QR code.
+    pub link: Zeroizing<String>,
+}
+
+impl fmt::Debug for OtpSetupKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("OtpSetupKey(..)")
+    }
+}
+
+/// Whether losing this phone would lock the person out of their Beebeeb account.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OtpAccountRisk {
+    None,
+    /// The code of the account is in here and in no backup file.
+    NoOtherCopy {
+        id: String,
+    },
+}
 
 /// The open vault.
-pub struct OtpVault {}
+pub struct OtpVault {
+    file: VaultFile,
+    state: Mutex<State>,
+}
+
+/// What this process has read last.
+struct State {
+    data: VaultData,
+    /// New with every write, so it tells one content from another.
+    nonce: [u8; NONCE_BYTES],
+    mark: Mark,
+    /// Changed since the last `snapshot` or `refresh`.
+    unseen: bool,
+}
+
+/// A cheap look at the file: when this is the same, so is the content.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Mark {
+    size: u64,
+    modified: Option<SystemTime>,
+    inode: u64,
+}
+
+impl Mark {
+    fn of(metadata: &Metadata) -> Self {
+        #[cfg(unix)]
+        let inode = std::os::unix::fs::MetadataExt::ino(metadata);
+        #[cfg(not(unix))]
+        let inode = 0;
+        Self {
+            size: metadata.len(),
+            modified: metadata.modified().ok(),
+            inode,
+        }
+    }
+}
+
+impl fmt::Debug for OtpVault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("OtpVault(..)")
+    }
+}
 
 impl OtpVault {
+    /// Opens the vault, or makes an empty one when there is no file. `key` is 32 bytes.
+    /// A file that cannot be opened is never touched.
+    pub fn open(path: &str, key: &[u8], device_id: &str) -> Result<Self, OtpError> {
+        let file = VaultFile::new(path, key, device_id)?;
+        let state = file.open()?;
+        Ok(Self {
+            file,
+            state: Mutex::new(state),
+        })
+    }
+
+    /// An empty vault in the place of a file that cannot be opened. Only after `open` said `WrongVaultKey` or `Damaged`,
+    /// and only when the person asked for it. With `keep_old` the old file stays beside it as `<path>.unreadable`.
+    /// Refuses when the file does open with this key, and when a newer version wrote it.
+    pub fn start_over(path: &str, key: &[u8], device_id: &str, keep_old: bool) -> Result<Self, OtpError> {
+        let file = VaultFile::new(path, key, device_id)?;
+        let state = file.start_over(keep_old)?;
+        Ok(Self {
+            file,
+            state: Mutex::new(state),
+        })
+    }
+
+    /// Reads the file again when it is another one than before. True when anything changed since the last `snapshot`
+    /// or `refresh`: by another process, by a sync, or by a call on this vault.
+    pub fn refresh(&self) -> Result<bool, OtpError> {
+        let mut state = self.state();
+        match fs::metadata(&self.file.path) {
+            Ok(metadata) if Mark::of(&metadata) != state.mark => {
+                let _lock = self.file.lock(Access::Read)?;
+                self.file.catch_up(&mut state)?;
+            }
+            Ok(_) => {}
+            // Gone from under us: what this process holds may be the last copy. The next change writes it again.
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+        Ok(std::mem::take(&mut state.unseen))
+    }
+
+    pub fn snapshot(&self) -> OtpSnapshot {
+        let mut state = self.state();
+        state.unseen = false;
+        state.data.snapshot(now_ms())
+    }
+
+    /// Every time-based code outside the Trash, in the order of the list.
+    pub fn codes_at(&self, now_ms: i64) -> Vec<OtpCode> {
+        self.look(|data| {
+            data.listed()
+                .into_iter()
+                .filter(|item| matches!(item.body.options.kind, OtpKind::Totp { .. }))
+                .filter_map(|item| code_of(item, now_ms).ok())
+                .collect()
+        })
+        .unwrap_or_default()
+    }
+
+    /// One code. Of a counter code: the one that comes next, without using it; never show, copy or fill that one.
+    pub fn code_at(&self, id: &str, now_ms: i64) -> Result<OtpCode, OtpError> {
+        self.look(|data| -> Result<OtpCode, OtpError> { code_of(live(data, id)?, now_ms) })?
+    }
+
+    /// Uses the next code of a counter code. The new counter is on the disk before the code is given out, so that no
+    /// code is ever given out twice.
+    pub fn next_counter_code(&self, id: &str) -> Result<OtpCode, OtpError> {
+        self.with_data(|data| {
+            let now = now_ms();
+            let item = live_mut(data, id)?;
+            let OtpKind::Hotp { counter } = item.body.options.kind else {
+                return Err(OtpError::UnsupportedKind);
+            };
+            let next = counter.checked_add(1).ok_or(OtpError::UnsupportedOptions)?;
+            let code = code_of(item, now)?;
+            item.body.options.kind = OtpKind::Hotp { counter: next };
+            item.edited(now);
+            Ok(code)
+        })
+    }
+
+    pub fn setup_key(&self, id: &str) -> Result<OtpSetupKey, OtpError> {
+        self.look(|data| -> Result<OtpSetupKey, OtpError> {
+            let body = &live(data, id)?.body;
+            Ok(OtpSetupKey {
+                key: base32::encode_in_groups(body.secret.bytes()),
+                link: uri::write(&body.service, &body.account, &body.options, body.secret.bytes()),
+            })
+        })?
+    }
+
+    /// `account_email` is the account that is signed in here. A Beebeeb code that carries another address is of
+    /// somebody else; one without an address counts as the person's own.
+    pub fn account_risk(&self, account_email: Option<&str>) -> OtpAccountRisk {
+        let email = account_email.map(|email| email.trim().to_lowercase());
+        let is_own = |account: &str| match &email {
+            Some(email) => !account.contains('@') || account.trim().to_lowercase() == *email,
+            None => true,
+        };
+        self.look(|data| {
+            data.listed()
+                .into_iter()
+                .find(|item| {
+                    item.body.is_beebeeb_account()
+                        && is_own(&item.body.account)
+                        && !data.backup.holds.contains_key(&item.id)
+                })
+                .map(|item| item.id.clone())
+        })
+        .ok()
+        .flatten()
+        .map_or(OtpAccountRisk::None, |id| OtpAccountRisk::NoOtherCopy { id })
+    }
+
     /// Looks at what this process has read last; `refresh` brings it up to date.
-    pub(crate) fn look<T>(&self, _look: impl FnOnce(&VaultData) -> T) -> Result<T, OtpError> {
-        Err(OtpError::internal("not written yet"))
+    pub(crate) fn look<T>(&self, look: impl FnOnce(&VaultData) -> T) -> Result<T, OtpError> {
+        Ok(look(&self.state().data))
     }
 
     /// Takes the lock, reads what is in the file now, changes it and saves it in one step.
-    /// When `change` fails nothing is saved. Never call it inside `look` or itself.
+    /// When `change` fails nothing is saved, and when it changes nothing the file stays as it is.
+    /// Never call it inside `look` or itself, and do nothing slow in `change`: a phone stops an app that goes to the
+    /// background with the lock in its hands.
     pub(crate) fn with_data<T>(
         &self,
-        _change: impl FnOnce(&mut VaultData) -> Result<T, OtpError>,
+        change: impl FnOnce(&mut VaultData) -> Result<T, OtpError>,
     ) -> Result<T, OtpError> {
-        Err(OtpError::internal("not written yet"))
+        let mut state = self.state();
+        let _lock = self.file.lock(Access::Change)?;
+        let is_there = self.file.catch_up(&mut state)?;
+        let mut data = state.data.clone();
+        let answer = change(&mut data)?;
+        if is_there && data == state.data {
+            return Ok(answer);
+        }
+        data.version = state.data.version.saturating_add(1);
+        let (nonce, mark) = self.file.write(&data)?;
+        *state = State {
+            data,
+            nonce,
+            mark,
+            unseen: true,
+        };
+        Ok(answer)
     }
+
+    /// The state is only ever replaced as a whole, so it is also good after a panic elsewhere.
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// A code outside the Trash.
+pub(crate) fn live<'a>(data: &'a VaultData, id: &str) -> Result<&'a StoredItem, OtpError> {
+    let item = data.item(id)?;
+    if item.in_trash() {
+        return Err(OtpError::NotFound);
+    }
+    Ok(item)
+}
+
+pub(crate) fn live_mut<'a>(data: &'a mut VaultData, id: &str) -> Result<&'a mut StoredItem, OtpError> {
+    let item = data.item_mut(id)?;
+    if item.in_trash() {
+        return Err(OtpError::NotFound);
+    }
+    Ok(item)
+}
+
+fn code_of(item: &StoredItem, now_ms: i64) -> Result<OtpCode, OtpError> {
+    code::code_at(&item.id, item.body.secret.bytes(), &item.body.options, now_ms)
+}
+
+// ---- The file ----
+
+struct VaultFile {
+    path: PathBuf,
+    lock_path: PathBuf,
+    temp_path: PathBuf,
+    key: Zeroizing<[u8; 32]>,
+    device_id: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Access {
+    Read,
+    Change,
+}
+
+/// Held until it is dropped: closing the file gives the lock back, and so does the end of the process.
+struct FileLock {
+    _file: File,
+    _in_process: MutexGuard<'static, ()>,
+}
+
+impl VaultFile {
+    fn new(path: &str, key: &[u8], device_id: &str) -> Result<Self, OtpError> {
+        if key.len() != 32 {
+            return Err(OtpError::internal("vault key length"));
+        }
+        let mut own_key = Zeroizing::new([0u8; 32]);
+        own_key.copy_from_slice(key);
+        let path = PathBuf::from(path);
+        if path.file_name().is_none() {
+            return Err(OtpError::Storage {
+                detail: "no file name".to_owned(),
+            });
+        }
+        Ok(Self {
+            lock_path: beside(&path, ".lock"),
+            temp_path: beside(&path, ".tmp"),
+            path,
+            key: own_key,
+            device_id: device_id.to_owned(),
+        })
+    }
+
+    fn open(&self) -> Result<State, OtpError> {
+        if let Some(folder) = self.folder() {
+            fs::create_dir_all(folder)?;
+        }
+        {
+            let _lock = self.lock(Access::Read)?;
+            if let Some((bytes, mark)) = self.read()? {
+                return self.decode(&bytes, mark);
+            }
+        }
+        // Another process may have made it since.
+        let _lock = self.lock(Access::Change)?;
+        if let Some((bytes, mark)) = self.read()? {
+            return self.decode(&bytes, mark);
+        }
+        self.write_empty()
+    }
+
+    fn start_over(&self, keep_old: bool) -> Result<State, OtpError> {
+        let _lock = self.lock(Access::Change)?;
+        let file = match self.read() {
+            Ok(file) => file,
+            // Too large to be a vault: there is nothing to look at.
+            Err(OtpError::Damaged) => Some((Vec::new(), Mark::of(&fs::metadata(&self.path)?))),
+            Err(error) => return Err(error),
+        };
+        let Some((bytes, mark)) = file else {
+            return self.write_empty();
+        };
+        match self.decode(&bytes, mark) {
+            Ok(_) => return Err(OtpError::internal("the vault opens with this key")),
+            Err(OtpError::WrongVaultKey | OtpError::Damaged) => {}
+            Err(error) => return Err(error),
+        }
+        if !keep_old {
+            // The new file takes the place of the old one in one step.
+            return self.write_empty();
+        }
+        let kept = self.free_name_for_old()?;
+        fs::rename(&self.path, &kept)?;
+        self.write_empty().inspect_err(|_| {
+            let _ = fs::rename(&kept, &self.path);
+        })
+    }
+
+    /// An unreadable file of before is never written over.
+    fn free_name_for_old(&self) -> Result<PathBuf, OtpError> {
+        let mut name = beside(&self.path, ".unreadable");
+        let mut number = 1u32;
+        while name.try_exists()? {
+            number = number.saturating_add(1);
+            name = beside(&self.path, &format!(".unreadable-{number}"));
+        }
+        Ok(name)
+    }
+
+    fn write_empty(&self) -> Result<State, OtpError> {
+        let data = VaultData::new(self.device_id.clone());
+        let (nonce, mark) = self.write(&data)?;
+        Ok(State {
+            data,
+            nonce,
+            mark,
+            unseen: false,
+        })
+    }
+
+    fn folder(&self) -> Option<&Path> {
+        self.path.parent().filter(|folder| !folder.as_os_str().is_empty())
+    }
+
+    fn lock(&self, access: Access) -> Result<FileLock, OtpError> {
+        let in_process = IN_PROCESS.lock().unwrap_or_else(PoisonError::into_inner);
+        let file = private_file()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&self.lock_path)?;
+        let until = Instant::now() + LOCK_WAIT;
+        loop {
+            let tried = match access {
+                Access::Read => file.try_lock_shared(),
+                Access::Change => file.try_lock(),
+            };
+            match tried {
+                Ok(()) => break,
+                Err(TryLockError::WouldBlock) if Instant::now() < until => thread::sleep(LOCK_RETRY),
+                Err(TryLockError::WouldBlock) => {
+                    return Err(OtpError::Storage {
+                        detail: "the lock is not given back".to_owned(),
+                    });
+                }
+                Err(TryLockError::Error(error)) => match error.kind() {
+                    // `IN_PROCESS` is enough there.
+                    ErrorKind::Unsupported => break,
+                    ErrorKind::Interrupted => {}
+                    _ => return Err(error.into()),
+                },
+            }
+        }
+        Ok(FileLock {
+            _file: file,
+            _in_process: in_process,
+        })
+    }
+
+    /// Under the lock: brings `state` up to date. False when there is no file.
+    fn catch_up(&self, state: &mut State) -> Result<bool, OtpError> {
+        let Some((bytes, mark)) = self.read()? else {
+            return Ok(false);
+        };
+        let nonce = bytes.get(HEADER.len()..HEADER.len() + NONCE_BYTES);
+        if nonce == Some(state.nonce.as_slice()) {
+            state.mark = mark;
+        } else {
+            *state = self.decode(&bytes, mark)?;
+            state.unseen = true;
+        }
+        Ok(true)
+    }
+
+    /// The bytes of the file; `None` only when there is no file.
+    fn read(&self) -> Result<Option<(Vec<u8>, Mark)>, OtpError> {
+        let file = match File::open(&self.path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        let mark = Mark::of(&file.metadata()?);
+        let size = usize::try_from(mark.size).unwrap_or(usize::MAX);
+        if size > MAX_FILE_BYTES {
+            return Err(OtpError::Damaged);
+        }
+        let mut bytes = Vec::with_capacity(size);
+        file.take(mark.size).read_to_end(&mut bytes)?;
+        Ok(Some((bytes, mark)))
+    }
+
+    fn decode(&self, bytes: &[u8], mark: Mark) -> Result<State, OtpError> {
+        let (magic, rest) = bytes.split_first_chunk::<5>().ok_or(OtpError::Damaged)?;
+        let (format, rest) = rest.split_first().ok_or(OtpError::Damaged)?;
+        if *magic != MAGIC || *format == 0 {
+            return Err(OtpError::Damaged);
+        }
+        if *format > FORMAT {
+            return Err(OtpError::NewerVersion);
+        }
+        let (nonce, sealed) = rest.split_first_chunk::<NONCE_BYTES>().ok_or(OtpError::Damaged)?;
+        let padded = sealed.len().checked_sub(TAG_BYTES).ok_or(OtpError::Damaged)?;
+        if padded == 0 || !padded.is_multiple_of(PAD_BYTES) {
+            return Err(OtpError::Damaged);
+        }
+
+        let mut plain = Zeroizing::new(sealed.to_vec());
+        if self
+            .cipher()?
+            .decrypt_in_place(&XNonce::from(*nonce), &HEADER, &mut *plain)
+            .is_err()
+        {
+            return Err(if self.key_fits(nonce, sealed) {
+                OtpError::Damaged
+            } else {
+                OtpError::WrongVaultKey
+            });
+        }
+        // These bytes are whole and made with our key: what we cannot read in them was written by a newer version.
+        let mut data: VaultData = serde_json::from_slice(&plain).map_err(|_| OtpError::NewerVersion)?;
+        data.device_id.clone_from(&self.device_id);
+        Ok(State {
+            data,
+            nonce: *nonce,
+            mark,
+            unseen: false,
+        })
+    }
+
+    fn cipher(&self) -> Result<XChaCha20Poly1305, OtpError> {
+        XChaCha20Poly1305::new_from_slice(self.key.as_slice()).map_err(|_| OtpError::internal("vault key length"))
+    }
+
+    /// Only to name the fault of a file that failed its check: with the right key a damaged vault still starts as one.
+    /// Nothing that is read here is used.
+    fn key_fits(&self, nonce: &[u8; NONCE_BYTES], sealed: &[u8]) -> bool {
+        let Some(start) = sealed.first_chunk::<{ JSON_START.len() }>() else {
+            return false;
+        };
+        let Ok(mut stream) = XChaCha20::new_from_slices(self.key.as_slice(), nonce) else {
+            return false;
+        };
+        let mut start = *start;
+        // The first block of 64 bytes is the key of the check, the content starts at the second.
+        stream.seek(64u32);
+        stream.apply_keystream(&mut start);
+        start == JSON_START
+    }
+
+    /// Under the lock for changes: seals the data and puts it in the place of the old file.
+    fn write(&self, data: &VaultData) -> Result<([u8; NONCE_BYTES], Mark), OtpError> {
+        let json = to_json(data)?;
+        let padded = json
+            .len()
+            .checked_next_multiple_of(PAD_BYTES)
+            .filter(|padded| *padded <= MAX_FILE_BYTES - HEADER.len() - NONCE_BYTES - TAG_BYTES)
+            .ok_or(OtpError::TooMany)?;
+        // Room for the tag too: a buffer that grows leaves a copy of the keys behind.
+        let mut sealed = Zeroizing::new(Vec::with_capacity(padded + TAG_BYTES));
+        sealed.extend_from_slice(&json);
+        sealed.resize(padded, b' ');
+        let mut nonce = [0u8; NONCE_BYTES];
+        rand::rngs::OsRng.fill_bytes(&mut nonce);
+        self.cipher()?
+            .encrypt_in_place(&XNonce::from(nonce), &HEADER, &mut *sealed)
+            .map_err(|_| OtpError::internal("sealing the vault"))?;
+        match self.replace(&nonce, &sealed) {
+            Ok(mark) => Ok((nonce, mark)),
+            Err(error) => {
+                let _ = fs::remove_file(&self.temp_path);
+                Err(error.into())
+            }
+        }
+    }
+
+    fn replace(&self, nonce: &[u8], sealed: &[u8]) -> io::Result<Mark> {
+        // Left behind by a crash. Only the holder of the lock writes this name.
+        match fs::remove_file(&self.temp_path) {
+            Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+        let mut temp = private_file().write(true).create_new(true).open(&self.temp_path)?;
+        temp.write_all(&HEADER)?;
+        temp.write_all(nonce)?;
+        temp.write_all(sealed)?;
+        temp.sync_all()?;
+        let mark = Mark::of(&temp.metadata()?);
+        drop(temp);
+        fs::rename(&self.temp_path, &self.path)?;
+        // The new file is in place now, so this is no reason to call the change failed.
+        #[cfg(unix)]
+        if let Some(folder) = self.folder() {
+            let _ = File::open(folder).and_then(|folder| folder.sync_all());
+        }
+        Ok(mark)
+    }
+}
+
+/// The same name with something after it, in the same folder.
+fn beside(path: &Path, end: &str) -> PathBuf {
+    let mut name = OsString::from(path);
+    name.push(end);
+    PathBuf::from(name)
+}
+
+/// Options for a file that only its owner can read.
+fn private_file() -> OpenOptions {
+    #[allow(unused_mut)]
+    let mut options = OpenOptions::new();
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options
 }
