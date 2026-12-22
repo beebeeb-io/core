@@ -1,8 +1,44 @@
-use beebeeb_client::shares::ShareServiceError;
-use beebeeb_core::share_flow::{ShareFlowError, display_form, link::LinkOptions};
+use std::collections::HashMap;
+
+use base64::Engine;
+use beebeeb_client::shares::{InviteAnswer, LinkState, ShareServiceError, share_request, unix_time};
+use beebeeb_core::auth_flow::{HttpRequest, Method};
+use beebeeb_core::encrypt::{decrypt_name_metadata, decrypt_name_metadata_with_key};
+use beebeeb_core::share_flow::{
+    ShareFlowError,
+    access::{MemberPermission, set_member_access_request},
+    cancel_invite_request, display_form,
+    folder::{FolderLinkInput, rebuild_folder_link},
+    folder_keys::CustodyMemory,
+    link::{LinkOptions, rebuild_bundle_link, rebuild_link},
+    open_member_file_key,
+    request::{RequestOptions, rebuild_request_link},
+};
+use serde_json::Value;
+use zeroize::Zeroizing;
 
 use super::*;
 use crate::SecretString;
+
+/// The state of a link, a person share or a file request (a closed request is `Revoked`).
+#[uniffi::remote(Enum)]
+pub enum LinkState {
+    Active,
+    Expired,
+    Revoked,
+    Pending,
+    Claimed,
+    Approved,
+    Denied,
+}
+
+/// `ContactKeyChanged`: nothing was sealed. Show the warning; after the person accepts
+/// (`ContactServiceHandle::accept`), call again.
+#[uniffi::remote(Enum)]
+pub enum InviteAnswer {
+    Stored { invite_id: String, state: LinkState },
+    ContactKeyChanged { contact_id: String },
+}
 
 /// A link the server stored. `link` carries the link key after `#key=`: copy it, show `display`.
 /// `display` still names the link's token, so it is a secret too: wiped, and never printed.
@@ -11,6 +47,92 @@ pub struct CreatedLinkData {
     pub share_id: String,
     pub link: SecretString,
     pub display: SecretString,
+}
+
+/// One link of the account: to a file, to a bundle of files, or to a folder.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ShareLinkData {
+    pub id: String,
+    /// The file or folder; for a bundle its first file.
+    pub item_id: String,
+    pub is_folder: bool,
+    pub is_bundle: bool,
+    /// A file link's decrypted file name; `None` when it does not open, and for a folder link.
+    pub name: Option<String>,
+    /// A folder link's label.
+    pub label: Option<String>,
+    /// The full link with its key; `None`: not on this device (revoke and make a new one).
+    pub url: Option<SecretString>,
+    pub state: LinkState,
+    /// A folder link's `view`, `add` or `edit`.
+    pub access_level: Option<String>,
+    pub paused: bool,
+    pub has_passphrase: bool,
+    pub max_opens: Option<u64>,
+    pub open_count: u64,
+    pub download_count: u64,
+    pub size_bytes: Option<u64>,
+    /// Times are Unix seconds.
+    pub created_at: Option<i64>,
+    pub expires_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ShareInviteData {
+    pub id: String,
+    pub item_id: String,
+    /// The other person: the sender of an incoming invite, the recipient of a sent one.
+    pub email: String,
+    /// `None` when the name does not open with this account's keys.
+    pub name: Option<String>,
+    pub is_folder: bool,
+    pub size_bytes: Option<u64>,
+    /// `read`, `add`, `write` or `admin`.
+    pub permission: String,
+    pub state: LinkState,
+    pub created_at: Option<i64>,
+    pub expires_at: Option<i64>,
+    /// An incoming file share's sealed key, for `share_open_member_file_key`.
+    pub sender_public_key: Option<Vec<u8>>,
+    pub encrypted_file_key: Option<Vec<u8>>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FileRequestData {
+    pub id: String,
+    pub title: String,
+    pub description: Option<String>,
+    /// The upload link; `None` when it cannot be rebuilt.
+    pub url: Option<SecretString>,
+    pub state: LinkState,
+    pub target_folder_id: Option<String>,
+    pub max_files: Option<u64>,
+    pub max_total_bytes: Option<u64>,
+    pub files_received: u64,
+    pub total_bytes_received: u64,
+    pub created_at: Option<i64>,
+    pub expires_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FolderActivityData {
+    pub id: String,
+    /// `files_added`, `items_renamed`, `items_moved` or `items_deleted`.
+    pub kind: String,
+    pub item_count: u64,
+    /// The guest's name, when they gave one and it opens.
+    pub actor: Option<String>,
+    /// The label of the link it came through.
+    pub label: Option<String>,
+    pub first_at: Option<i64>,
+    pub last_at: Option<i64>,
+}
+
+/// Persist `folder_id` durably in the device's custody memory, then answer true. False stops the
+/// flow before it uses the folder's key.
+#[uniffi::export(callback_interface)]
+pub trait FolderCustodyCallback: Send + Sync {
+    fn record_custody_seen(&self, folder_id: String) -> bool;
 }
 
 #[derive(uniffi::Object)]
@@ -55,10 +177,507 @@ impl ShareServiceHandle {
             .block_on(self.root.client.revoke_folder_link(&id))
             .map_err(map_client_error)
     }
+
+    pub fn revoke_link(&self, id: String) -> Result<(), ServiceError> {
+        self.root
+            .runtime
+            .block_on(self.root.client.revoke_share_link(&id))
+            .map_err(map_client_error)
+    }
+
+    /// The account's file and bundle links; `app_url` is the web origin they open.
+    pub fn my_links(&self, app_url: String) -> Result<Vec<ShareLinkData>, ServiceError> {
+        let list = self
+            .root
+            .runtime
+            .block_on(self.root.client.my_share_links())
+            .map_err(map_client_error)?;
+        self.root
+            .client
+            .with_share_key(|master| {
+                list.shares
+                    .iter()
+                    .map(|share| {
+                        let row = &share.extra;
+                        let item_id = share.file_id.clone().unwrap_or_default();
+                        let is_bundle = text(row, "share_type") == Some("bundle");
+                        let revoked = flag(row, "revoked");
+                        let (key, token) = (text(row, "owner_wrapped_key"), text(row, "owner_wrapped_token"));
+                        let url = if is_bundle {
+                            rebuild_bundle_link(&app_url, master, key, token)
+                        } else {
+                            text(row, "wrapped_file_key")
+                                .and_then(|wrapped| rebuild_link(&app_url, master, key, token, wrapped))
+                        };
+                        let file = row.get("file");
+                        let name = file
+                            .and_then(|f| f["name_encrypted"].as_str())
+                            .and_then(|name| decrypt_name_metadata(master, &item_id, name).ok())
+                            .map(|metadata| metadata.name);
+                        let max_opens = number(row, "max_opens");
+                        let open_count = number(row, "open_count").unwrap_or(0);
+                        ShareLinkData {
+                            id: share.id.clone(),
+                            is_folder: false,
+                            is_bundle,
+                            name,
+                            label: None,
+                            url: url.filter(|_| !revoked).map(secret),
+                            state: LinkState::of_link(
+                                revoked,
+                                share.expires_at.as_deref(),
+                                max_opens.is_some_and(|max| open_count >= max),
+                            ),
+                            access_level: None,
+                            paused: false,
+                            has_passphrase: flag(row, "has_passphrase"),
+                            max_opens,
+                            open_count,
+                            download_count: number(row, "download_count").unwrap_or(0),
+                            size_bytes: file.and_then(|f| f["size_bytes"].as_u64()),
+                            created_at: time(row, "created_at"),
+                            expires_at: share.expires_at.as_deref().and_then(unix_time),
+                            item_id,
+                        }
+                    })
+                    .collect()
+            })
+            .map_err(map_client_error)
+    }
+
+    /// The account's folder links, of one folder or of all.
+    pub fn folder_links(
+        &self,
+        app_url: String,
+        folder_id: Option<String>,
+    ) -> Result<Vec<ShareLinkData>, ServiceError> {
+        let client = &self.root.client;
+        let list = self
+            .root
+            .runtime
+            .block_on(client.folder_links(folder_id.as_deref()))
+            .map_err(map_client_error)?;
+        // Labels are sealed under the folder's key; a folder whose key does not open has none.
+        let mut keys = HashMap::new();
+        for link in &list.links {
+            if text(&link.extra, "label_encrypted").is_some() && !keys.contains_key(&link.folder_id) {
+                let key = self.root.runtime.block_on(client.shared_folder_key(&link.folder_id));
+                keys.insert(link.folder_id.clone(), key.ok().flatten());
+            }
+        }
+        client
+            .with_share_key(|master| {
+                list.links
+                    .iter()
+                    .map(|link| {
+                        let row = &link.extra;
+                        let revoked = text(row, "revoked_at").is_some();
+                        let has_passphrase = flag(row, "passphrase_protected");
+                        let url = rebuild_folder_link(
+                            &app_url,
+                            master,
+                            &link.id,
+                            text(row, "owner_wrapped_key"),
+                            text(row, "owner_wrapped_token"),
+                            text(row, "wrapped_folder_key"),
+                            has_passphrase,
+                        );
+                        let label = keys
+                            .get(&link.folder_id)
+                            .and_then(Option::as_ref)
+                            .zip(text(row, "label_encrypted"))
+                            .and_then(|(key, label)| decrypt_name_metadata_with_key(key, label).ok())
+                            .map(|metadata| metadata.name);
+                        let max_opens = number(row, "max_opens");
+                        let open_count = number(row, "open_count").unwrap_or(0);
+                        ShareLinkData {
+                            id: link.id.clone(),
+                            item_id: link.folder_id.clone(),
+                            is_folder: true,
+                            is_bundle: false,
+                            name: None,
+                            label,
+                            url: url.filter(|_| !revoked).map(secret),
+                            state: LinkState::of_link(
+                                revoked,
+                                link.expires_at.as_deref(),
+                                max_opens.is_some_and(|max| open_count >= max),
+                            ),
+                            access_level: Some(text(row, "access_level").unwrap_or("view").to_owned()),
+                            paused: flag(row, "paused"),
+                            has_passphrase,
+                            max_opens,
+                            open_count,
+                            download_count: number(row, "download_count").unwrap_or(0),
+                            size_bytes: None,
+                            created_at: time(row, "created_at"),
+                            expires_at: link.expires_at.as_deref().and_then(unix_time),
+                        }
+                    })
+                    .collect()
+            })
+            .map_err(map_client_error)
+    }
+
+    /// A live link to a folder; `access_level` is `view`, `add` or `edit`. `custody_seen` and
+    /// `custody_unreadable` are the device's custody memory. `too_many_links` is the server's limit.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_folder_link(
+        &self,
+        app_url: String,
+        folder_id: String,
+        access_level: String,
+        label: Option<String>,
+        expires_in_hours: Option<u32>,
+        cap_bytes: Option<u64>,
+        max_opens: Option<u32>,
+        passphrase: Option<SecretString>,
+        custody_seen: Vec<String>,
+        custody_unreadable: bool,
+        custody: Box<dyn FolderCustodyCallback>,
+    ) -> Result<CreatedLinkData, ServiceError> {
+        let input = FolderLinkInput {
+            folder_id: &folder_id,
+            app_url: &app_url,
+            access_level: &access_level,
+            label: label.as_deref(),
+            expires_in_hours,
+            cap_bytes,
+            max_opens,
+            passphrase: passphrase.map(SecretString::into_zeroizing),
+            custody: CustodyMemory::new(custody_seen, custody_unreadable),
+        };
+        let created = self
+            .root
+            .runtime
+            .block_on(
+                self.root
+                    .client
+                    .create_folder_link(input, |id| record_custody(&*custody, id)),
+            )
+            .map_err(map_share_error)?;
+        Ok(CreatedLinkData {
+            display: SecretString::from(display_form(&created.link)),
+            link: secret(created.link),
+            share_id: created.share_id,
+        })
+    }
+
+    /// A person share of a file by email.
+    pub fn create_invite(
+        &self,
+        store: Arc<StoreHandle>,
+        file_id: String,
+        email: String,
+    ) -> Result<InviteAnswer, ServiceError> {
+        let mut store = store.store.lock().map_err(|_| ServiceError::unavailable())?;
+        self.root
+            .runtime
+            .block_on(self.root.client.invite_by_email(&mut store, &file_id, &email))
+            .map_err(map_share_error)
+    }
+
+    /// A person share of a folder by email; set its level with `set_invite_permission`.
+    /// `shared_folders_write` is the server's `shared_folders_v1` flag, read now.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_folder_invite(
+        &self,
+        store: Arc<StoreHandle>,
+        folder_id: String,
+        email: String,
+        shared_folders_write: bool,
+        custody_seen: Vec<String>,
+        custody_unreadable: bool,
+        custody: Box<dyn FolderCustodyCallback>,
+    ) -> Result<InviteAnswer, ServiceError> {
+        let mut store = store.store.lock().map_err(|_| ServiceError::unavailable())?;
+        self.root
+            .runtime
+            .block_on(self.root.client.invite_to_folder(
+                &mut store,
+                &folder_id,
+                &email,
+                shared_folders_write,
+                CustodyMemory::new(custody_seen, custody_unreadable),
+                |id| record_custody(&*custody, id),
+            ))
+            .map_err(map_share_error)
+    }
+
+    /// Yes or no to an incoming invite (claim, decline) or to a claim of one of yours (approve,
+    /// deny).
+    pub fn answer_invite(
+        &self,
+        store: Arc<StoreHandle>,
+        invite_id: String,
+        accept: bool,
+    ) -> Result<InviteAnswer, ServiceError> {
+        let mut store = store.store.lock().map_err(|_| ServiceError::unavailable())?;
+        self.root
+            .runtime
+            .block_on(self.root.client.answer_invite(&mut store, &invite_id, accept))
+            .map_err(map_share_error)
+    }
+
+    /// `permission` is `read`, `add`, `write` or `admin`.
+    pub fn set_invite_permission(&self, invite_id: String, permission: String) -> Result<(), ServiceError> {
+        let request = MemberPermission::parse(&permission)
+            .and_then(|permission| set_member_access_request(&invite_id, permission))
+            .map_err(|error| map_share_error(error.into()))?;
+        self.send(request).map(drop)
+    }
+
+    /// Takes a person's share away, or withdraws an invite.
+    pub fn remove_invite(&self, invite_id: String) -> Result<(), ServiceError> {
+        let request = cancel_invite_request(&invite_id).map_err(|error| map_share_error(error.into()))?;
+        self.send(request).map(drop)
+    }
+
+    pub fn incoming_invites(&self) -> Result<Vec<ShareInviteData>, ServiceError> {
+        let list = self
+            .root
+            .runtime
+            .block_on(self.root.client.incoming_invites())
+            .map_err(map_client_error)?;
+        self.root
+            .client
+            .with_share_key(|master| {
+                list.invites
+                    .iter()
+                    .map(|invite| {
+                        let row = &invite.extra;
+                        let item_id = invite.file_id.clone().unwrap_or_default();
+                        let sender_public_key = bytes(row, "sender_public_key");
+                        let encrypted_file_key = bytes(row, "encrypted_file_key");
+                        let name = text(row, "file_name_encrypted").and_then(|name| {
+                            // A name from before names were encrypted.
+                            if !name.starts_with('{') {
+                                return Some(name.to_owned());
+                            }
+                            let owner = <[u8; 32]>::try_from(sender_public_key.as_deref()?).ok()?;
+                            let key =
+                                open_member_file_key(master, &owner, &item_id, encrypted_file_key.as_deref()?).ok()?;
+                            Some(decrypt_name_metadata_with_key(&key, name).ok()?.name)
+                        });
+                        ShareInviteData {
+                            email: text(row, "sender_email").unwrap_or_default().to_owned(),
+                            name,
+                            sender_public_key,
+                            encrypted_file_key,
+                            ..invite_data(invite, item_id)
+                        }
+                    })
+                    .collect()
+            })
+            .map_err(map_client_error)
+    }
+
+    pub fn sent_invites(&self) -> Result<Vec<ShareInviteData>, ServiceError> {
+        let list = self
+            .root
+            .runtime
+            .block_on(self.root.client.sent_invites())
+            .map_err(map_client_error)?;
+        self.root
+            .client
+            .with_share_key(|master| {
+                list.invites
+                    .iter()
+                    .map(|invite| {
+                        let row = &invite.extra;
+                        let item_id = invite.file_id.clone().unwrap_or_default();
+                        ShareInviteData {
+                            email: text(row, "recipient_email").unwrap_or_default().to_owned(),
+                            name: text(row, "file_name_encrypted")
+                                .and_then(|name| decrypt_name_metadata(master, &item_id, name).ok())
+                                .map(|metadata| metadata.name),
+                            ..invite_data(invite, item_id)
+                        }
+                    })
+                    .collect()
+            })
+            .map_err(map_client_error)
+    }
+
+    /// What guests did in one of the account's shared folders, newest first.
+    pub fn folder_activity(&self, folder_id: String, limit: u32) -> Result<Vec<FolderActivityData>, ServiceError> {
+        // First: it refuses a folder id that is none, before the id is put in a path.
+        let key = self
+            .root
+            .runtime
+            .block_on(self.root.client.shared_folder_key(&folder_id))
+            .map_err(map_share_error)?;
+        let root = uuid::Uuid::parse_str(&folder_id).map_err(|_| ServiceError::InvalidInput)?;
+        let path = format!("/api/v1/shared-folders/{root}/activity?limit={limit}");
+        let body = self.send(share_request(Method::Get, path))?;
+        let rows = body["activity"].as_array().map(Vec::as_slice).unwrap_or_default();
+        Ok(rows
+            .iter()
+            .map(|row| {
+                let sealed = |name: &str| key.as_ref().zip(row[name].as_str());
+                FolderActivityData {
+                    id: row["id"].as_str().unwrap_or_default().to_owned(),
+                    kind: row["kind"].as_str().unwrap_or_default().to_owned(),
+                    item_count: row["item_count"].as_u64().unwrap_or(0),
+                    actor: sealed("actor_name_encrypted").and_then(|(key, name)| {
+                        beebeeb_core::kdf::open_folder_actor_name(key, root.as_bytes(), name).ok()
+                    }),
+                    label: sealed("share_label_encrypted")
+                        .and_then(|(key, label)| decrypt_name_metadata_with_key(key, label).ok())
+                        .map(|metadata| metadata.name),
+                    first_at: row["first_at"].as_str().and_then(unix_time),
+                    last_at: row["last_at"].as_str().and_then(unix_time),
+                }
+            })
+            .collect())
+    }
+
+    /// A link others upload into. It does not expire without `expires_in_secs`; `share_id` of the
+    /// answer is the request's id.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_file_request(
+        &self,
+        app_url: String,
+        title: String,
+        description: Option<String>,
+        target_folder_id: Option<String>,
+        max_files: Option<u32>,
+        max_total_bytes: Option<u64>,
+        expires_in_secs: Option<u64>,
+    ) -> Result<CreatedLinkData, ServiceError> {
+        let options = RequestOptions {
+            title,
+            description,
+            target_folder_id,
+            max_files,
+            max_total_bytes,
+            expires_in_secs,
+        };
+        let created = self
+            .root
+            .runtime
+            .block_on(self.root.client.create_file_request_link(&app_url, &options))
+            .map_err(map_share_error)?;
+        Ok(CreatedLinkData {
+            share_id: created.id,
+            link: secret(created.link),
+            display: SecretString::from(created.display),
+        })
+    }
+
+    pub fn file_requests(&self, app_url: String) -> Result<Vec<FileRequestData>, ServiceError> {
+        let list = self
+            .root
+            .runtime
+            .block_on(self.root.client.file_requests())
+            .map_err(map_client_error)?;
+        self.root
+            .client
+            .with_share_key(|master| {
+                list.file_requests
+                    .iter()
+                    .map(|request| {
+                        let row = &request.extra;
+                        let url = rebuild_request_link(
+                            &app_url,
+                            master,
+                            request.token.as_deref(),
+                            text(row, "wrapped_private_key"),
+                            text(row, "wrap_nonce"),
+                        );
+                        FileRequestData {
+                            id: request.id.clone(),
+                            title: request.title.clone().unwrap_or_default(),
+                            description: text(row, "description").map(str::to_owned),
+                            url: url.map(secret),
+                            state: LinkState::of_link(request.closed, text(row, "expires_at"), false),
+                            target_folder_id: text(row, "target_folder_id").map(str::to_owned),
+                            max_files: number(row, "max_files"),
+                            max_total_bytes: number(row, "max_total_bytes"),
+                            files_received: number(row, "files_received").unwrap_or(0),
+                            total_bytes_received: number(row, "total_bytes_received").unwrap_or(0),
+                            created_at: time(row, "created_at"),
+                            expires_at: time(row, "expires_at"),
+                        }
+                    })
+                    .collect()
+            })
+            .map_err(map_client_error)
+    }
+
+    pub fn close_file_request(&self, id: String) -> Result<(), ServiceError> {
+        self.root
+            .runtime
+            .block_on(self.root.client.close_file_request(&id))
+            .map(drop)
+            .map_err(map_client_error)
+    }
+}
+
+impl ShareServiceHandle {
+    fn send(&self, request: HttpRequest) -> Result<Value, ServiceError> {
+        self.root
+            .runtime
+            .block_on(self.root.client.share_ok(request))
+            .map_err(map_share_error)
+    }
+}
+
+type Row = std::collections::BTreeMap<String, Value>;
+
+fn text<'a>(row: &'a Row, name: &str) -> Option<&'a str> {
+    row.get(name).and_then(Value::as_str)
+}
+
+fn number(row: &Row, name: &str) -> Option<u64> {
+    row.get(name).and_then(Value::as_u64)
+}
+
+fn flag(row: &Row, name: &str) -> bool {
+    row.get(name) == Some(&Value::Bool(true))
+}
+
+fn time(row: &Row, name: &str) -> Option<i64> {
+    text(row, name).and_then(unix_time)
+}
+
+fn bytes(row: &Row, name: &str) -> Option<Vec<u8>> {
+    base64::engine::general_purpose::STANDARD.decode(text(row, name)?).ok()
+}
+
+fn secret(mut value: Zeroizing<String>) -> SecretString {
+    SecretString::from(std::mem::take(&mut *value))
+}
+
+/// What an incoming and a sent invite share; the caller adds the other person and the name.
+fn invite_data(invite: &beebeeb_api::routes::invites::Invite, item_id: String) -> ShareInviteData {
+    let row = &invite.extra;
+    ShareInviteData {
+        id: invite.id.clone(),
+        item_id,
+        email: String::new(),
+        name: None,
+        is_folder: flag(row, "is_folder") || flag(row, "is_folder_share"),
+        size_bytes: number(row, "size_bytes"),
+        permission: text(row, "permission").unwrap_or("read").to_owned(),
+        state: LinkState::of_invite(&invite.status, text(row, "expires_at")),
+        created_at: time(row, "created_at"),
+        expires_at: time(row, "expires_at"),
+        sender_public_key: None,
+        encrypted_file_key: None,
+    }
+}
+
+fn record_custody(custody: &dyn FolderCustodyCallback, folder_id: &str) -> Result<(), ShareServiceError> {
+    if custody.record_custody_seen(folder_id.to_owned()) {
+        Ok(())
+    } else {
+        Err(ShareServiceError::CustodyNotRecorded)
+    }
 }
 
 /// A share failure as the service error an app shows: a refusal keeps core's code.
-fn map_share_error(error: ShareServiceError) -> ServiceError {
+pub fn map_share_error(error: ShareServiceError) -> ServiceError {
     match error {
         ShareServiceError::Client(error) => map_client_error(error),
         ShareServiceError::Flow(error) => match error {
@@ -85,7 +704,16 @@ fn map_share_error(error: ShareServiceError) -> ServiceError {
         ShareServiceError::ContactKeyChanged => ServiceError::ShareRefused {
             code: "peer_key_changed".to_owned(),
         },
-        ShareServiceError::Store(_) | ShareServiceError::CustodyNotRecorded => ServiceError::Storage,
+        ShareServiceError::Contact(error) => map_client_error(error),
+        ShareServiceError::TooManyLinks => ServiceError::ShareRefused {
+            code: "too_many_links".to_owned(),
+        },
+        ShareServiceError::FolderApproval => ServiceError::ShareRefused {
+            code: "folder_approval".to_owned(),
+        },
+        ShareServiceError::Store(_) | ShareServiceError::CustodyNotRecorded | ShareServiceError::Output => {
+            ServiceError::Storage
+        }
     }
 }
 

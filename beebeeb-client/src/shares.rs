@@ -1,21 +1,28 @@
-//! The account's shares: links to a file or a folder, person shares of a file, file requests, and
-//! the lists and revocations around them. Links and person shares are made by core's sans-IO
-//! `share_flow`, sent over this client's transport as the flow built them, so a native app and the
-//! web send the same bodies; this module adds the account's session and the key of the item.
+//! The account's shares: links to a file or a folder, person shares of a file or a folder, file
+//! requests, and the lists and revocations around them. Links and person shares are made by core's
+//! sans-IO `share_flow`, sent over this client's transport as the flow built them, so a native app
+//! and the web send the same bodies; this module adds the account's session and the key of the item.
+//! A received link is read and saved on a client of its own ([`Client::anonymous`]).
 
+use base64::Engine;
 use beebeeb_api::routes::{file_requests, folder_links, invites, shares};
 use beebeeb_core::{
+    auth_flow::{HttpRequest, HttpResponse, Method, RequestAuth},
     item_id::{ItemClass, item_class},
     kdf::{FileKey, MasterKey, derive_file_key},
     share_flow::{
         ShareFlowError,
-        folder::{CreatedFolderLink, FolderLinkInput, FolderSend, FolderShare, FolderStep},
+        folder::{CreatedFolderLink, FolderInviteInput, FolderLinkInput, FolderSend, FolderShare, FolderStep},
+        folder_keys::{CustodyMemory, canonical_folder_id},
         link::{CreateLink, CreatedLink, LinkOptions, LinkStep},
         member::{self, InviteOutcome, InviteStep, MemberInvite, PeerKeyExpectation, SealedApproval, ShareTarget},
+        request::{CreateRequest, CreatedRequest, RequestOptions},
         safety::key_fingerprint,
     },
 };
+use serde_json::Value;
 
+use crate::contacts::{ContactServiceError, PinnedPeer};
 use crate::{Client, ClientError};
 
 /// The expiry a file request gets when its caller sets none. A link has no default: one created
@@ -41,6 +48,77 @@ pub enum ShareServiceError {
     /// the folder's key was not sent.
     #[error("the folder's custody could not be recorded on this device")]
     CustodyNotRecorded,
+    /// The recipient's key could not be checked against the remembered one, so nothing was sealed.
+    #[error(transparent)]
+    Contact(#[from] ContactServiceError),
+    /// The server's limit of links on one folder.
+    #[error("this folder has as many links as it can have")]
+    TooManyLinks,
+    /// A claimed folder invite needs the folder's key, which this service does not seal.
+    #[error("a folder invite is not approved from here")]
+    FolderApproval,
+    #[error("the received file could not be written")]
+    Output,
+}
+
+/// The state a link, a person share or a file request shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkState {
+    Active,
+    Expired,
+    Revoked,
+    Pending,
+    Claimed,
+    Approved,
+    Denied,
+}
+
+impl LinkState {
+    /// A link or a file request. `revoked` includes a closed request; `used_up` is a link that has
+    /// had all its opens.
+    pub fn of_link(revoked: bool, expires_at: Option<&str>, used_up: bool) -> Self {
+        if revoked {
+            Self::Revoked
+        } else if used_up || is_past(expires_at) {
+            Self::Expired
+        } else {
+            Self::Active
+        }
+    }
+
+    /// A person share, from the server's status.
+    pub fn of_invite(status: &str, expires_at: Option<&str>) -> Self {
+        match status {
+            "denied" | "declined" => Self::Denied,
+            _ if is_past(expires_at) => Self::Expired,
+            "claimed" => Self::Claimed,
+            "approved" => Self::Approved,
+            _ => Self::Pending,
+        }
+    }
+}
+
+/// A server time (RFC 3339) as Unix seconds.
+pub fn unix_time(at: &str) -> Option<i64> {
+    chrono::DateTime::parse_from_rfc3339(at).ok().map(|t| t.timestamp())
+}
+
+fn is_past(at: Option<&str>) -> bool {
+    at.and_then(unix_time).is_some_and(|t| t <= chrono::Utc::now().timestamp())
+}
+
+/// What became of an invite that was made or answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InviteAnswer {
+    Stored {
+        invite_id: String,
+        state: LinkState,
+    },
+    /// The contact's key is not the remembered one: nothing was sealed. Show the warning;
+    /// [`crate::contacts::accept_contact_key`] is the only way on.
+    ContactKeyChanged {
+        contact_id: String,
+    },
 }
 
 impl Client {
@@ -153,6 +231,59 @@ impl Client {
             .await
     }
 
+    /// A person share of one of the account's files by email. The key of a contact must be the one
+    /// this device remembers.
+    pub async fn invite_by_email(
+        &self,
+        store: &mut beebeeb_store::Store,
+        file_id: &str,
+        email: &str,
+    ) -> Result<InviteAnswer, ShareServiceError> {
+        self.person_call(crate::LockedAction::ShareFiles)?;
+        let email = beebeeb_core::contact_keys::normalize_email(email);
+        let (contact_id, peer_key) = match self.pinned_peer(store, &email).await? {
+            PinnedPeer::Seal { contact_id, peer_key } => (contact_id, peer_key),
+            PinnedPeer::KeyChanged { contact_id } => return Ok(InviteAnswer::ContactKeyChanged { contact_id }),
+        };
+        let outcome = self.create_invite_inner(file_id, &email, peer_key).await?;
+        invite_answer(outcome, contact_id)
+    }
+
+    /// A person share of a folder by email: the contact's key as for [`Self::invite_by_email`], the
+    /// custody arguments as for [`Self::create_folder_link`].
+    pub async fn invite_to_folder(
+        &self,
+        store: &mut beebeeb_store::Store,
+        folder_id: &str,
+        email: &str,
+        shared_folders_write: bool,
+        custody: CustodyMemory,
+        mut record_custody_seen: impl FnMut(&str) -> Result<(), ShareServiceError>,
+    ) -> Result<InviteAnswer, ShareServiceError> {
+        self.person_call(crate::LockedAction::ShareFiles)?;
+        let email = beebeeb_core::contact_keys::normalize_email(email);
+        let (contact_id, peer_key) = match self.pinned_peer(store, &email).await? {
+            PinnedPeer::Seal { contact_id, peer_key } => (contact_id, peer_key),
+            PinnedPeer::KeyChanged { contact_id } => return Ok(InviteAnswer::ContactKeyChanged { contact_id }),
+        };
+        let session_key = self.held_key()?;
+        let input = FolderInviteInput {
+            folder_id,
+            email: &email,
+            shared_folders_write,
+            custody,
+            peer_key,
+        };
+        let (flow, step) = FolderShare::invite(input, session_key.master_key())?;
+        match self
+            .run_folder_share(flow, step, session_key.generation(), &mut record_custody_seen)
+            .await?
+        {
+            FolderStep::Done(outcome) => invite_answer(outcome, contact_id),
+            _ => Err(ShareFlowError::WrongState.into()),
+        }
+    }
+
     /// Approve a person share its recipient claimed after it was made
     /// (core `share_flow::member::approve_request`): the file key is sealed for
     /// `recipient_public_key_b64`, the key the server lists with the claim. `peer_key` as for
@@ -193,6 +324,92 @@ impl Client {
         self.execute(&invites::deny(id), &()).await.map(|_| ())
     }
 
+    /// Yes or no to an invite. A claim that waits for this account is approved (the file key sealed
+    /// for the claimer) or denied; an invite sent to this account is claimed or declined.
+    pub async fn answer_invite(
+        &self,
+        store: &mut beebeeb_store::Store,
+        invite_id: &str,
+        accept: bool,
+    ) -> Result<InviteAnswer, ShareServiceError> {
+        self.person_call(crate::LockedAction::ShareFiles)?;
+        uuid::Uuid::parse_str(invite_id).map_err(|_| ShareFlowError::InvalidInput("invite id"))?;
+        let stored = |state| InviteAnswer::Stored {
+            invite_id: invite_id.to_owned(),
+            state,
+        };
+        let claims = self
+            .share_ok(share_request(Method::Get, "/api/v1/shares/invites/pending-approval".into()))
+            .await?;
+        let claim = claims["invites"]
+            .as_array()
+            .and_then(|list| list.iter().find(|row| row["id"] == invite_id));
+        let Some(claim) = claim else {
+            let (verb, state) = if accept {
+                ("claim", LinkState::Claimed)
+            } else {
+                ("decline", LinkState::Denied)
+            };
+            let path = format!("/api/v1/shares/invites/{invite_id}/{verb}");
+            self.share_ok(share_request(Method::Post, path)).await?;
+            return Ok(stored(state));
+        };
+        if !accept {
+            self.deny_invite(invite_id).await?;
+            return Ok(stored(LinkState::Denied));
+        }
+        let folder = self
+            .sent_invites()
+            .await?
+            .invites
+            .iter()
+            .any(|row| row.id == invite_id && row.extra.get("is_folder_share") == Some(&Value::Bool(true)));
+        if folder {
+            return Err(ShareServiceError::FolderApproval);
+        }
+        let field = |name: &str| claim[name].as_str().ok_or(ShareFlowError::Protocol("claim"));
+        let (contact_id, peer_key) = match self.pinned_peer(store, field("recipient_email")?).await? {
+            PinnedPeer::Seal { contact_id, peer_key } => (contact_id, peer_key),
+            PinnedPeer::KeyChanged { contact_id } => return Ok(InviteAnswer::ContactKeyChanged { contact_id }),
+        };
+        match self
+            .approve_invite(invite_id, field("file_id")?, field("recipient_public_key")?, peer_key)
+            .await
+        {
+            Ok(_) => Ok(stored(LinkState::Approved)),
+            Err(ShareServiceError::Flow(ShareFlowError::PeerKeyChanged)) => contact_id
+                .map(|contact_id| InviteAnswer::ContactKeyChanged { contact_id })
+                .ok_or_else(|| ShareFlowError::PeerKeyChanged.into()),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Lends the account key to `read`, which opens the names and rebuilds the links of the lists.
+    /// A person's call, and the key never leaves Rust.
+    pub fn with_share_key<R>(&self, read: impl FnOnce(&MasterKey) -> R) -> Result<R, ClientError> {
+        self.person_call(crate::LockedAction::ShareFiles)?;
+        Ok(read(self.held_key()?.master_key()))
+    }
+
+    /// One share request that has no typed route, on this client's session, answered whatever its
+    /// status. A request on the session is a person's: the screen lock refuses it.
+    pub async fn share_call(&self, request: HttpRequest) -> Result<HttpResponse, ShareServiceError> {
+        if request.auth != RequestAuth::None {
+            self.person_call(crate::LockedAction::ShareFiles)?;
+        }
+        let generation = self.generation();
+        Ok(self.execute_share_flow(request, generation).await?)
+    }
+
+    /// [`Self::share_call`] for a request whose only good answer is a 2xx: its body.
+    pub async fn share_ok(&self, request: HttpRequest) -> Result<Value, ShareServiceError> {
+        let response = self.share_call(request).await?;
+        if !response.ok() {
+            return Err(ShareFlowError::from_status(&response).into());
+        }
+        Ok(response.body)
+    }
+
     /// A live folder link (core `share_flow::folder::FolderShare::link`): the folder key from its
     /// custody record (minted and registered when the folder has none and no active invite), every
     /// descendant's key wrapped under it, and the link's owner copies sealed under the share id the
@@ -208,23 +425,42 @@ impl Client {
     ) -> Result<CreatedFolderLink, ShareServiceError> {
         self.person_call(crate::LockedAction::ShareFiles)?;
         let session_key = self.held_key()?;
-        let (mut flow, mut step) = FolderShare::link(input, session_key.master_key())?;
+        let (flow, step) = FolderShare::link(input, session_key.master_key())?;
+        match self
+            .run_folder_share(flow, step, session_key.generation(), &mut record_custody_seen)
+            .await?
+        {
+            FolderStep::LinkCreated(created) => Ok(created),
+            // A link flow never ends in an invite's outcome.
+            _ => Err(ShareFlowError::WrongState.into()),
+        }
+    }
+
+    /// Sends a folder flow's requests until it ends.
+    async fn run_folder_share(
+        &self,
+        mut flow: FolderShare,
+        mut step: FolderStep,
+        generation: u64,
+        record_custody_seen: &mut impl FnMut(&str) -> Result<(), ShareServiceError>,
+    ) -> Result<FolderStep, ShareServiceError> {
         loop {
-            match step {
-                FolderStep::Send(FolderSend {
-                    request,
-                    mark_custody_seen,
-                }) => {
-                    if let Some(folder_id) = mark_custody_seen {
-                        record_custody_seen(&folder_id)?;
-                    }
-                    let response = self.execute_share_flow(request, session_key.generation()).await?;
-                    step = flow.on_response(response)?;
-                }
-                FolderStep::LinkCreated(created) => return Ok(created),
-                // A link flow never ends in an invite's outcome.
-                FolderStep::Done(_) => return Err(ShareFlowError::WrongState.into()),
+            let FolderStep::Send(FolderSend {
+                request,
+                mark_custody_seen,
+            }) = step
+            else {
+                return Ok(step);
+            };
+            if let Some(folder_id) = mark_custody_seen {
+                record_custody_seen(&folder_id)?;
             }
+            let response = self.execute_share_flow(request, generation).await?;
+            let full = response.status == 409 && response.body["code"] == "too_many_links";
+            step = match flow.on_response(response) {
+                Err(_) if full => return Err(ShareServiceError::TooManyLinks),
+                next => next?,
+            };
         }
     }
 
@@ -238,6 +474,32 @@ impl Client {
         self.execute(&folder_links::revoke(id), &()).await.map(|_| ())
     }
 
+    /// The key of one of the account's shared folders, from its custody record; `None` when it has
+    /// no record that opens. It reads the folder's link labels and its activity.
+    pub async fn shared_folder_key(&self, folder_id: &str) -> Result<Option<FileKey>, ShareServiceError> {
+        let folder_id = canonical_folder_id(folder_id).ok_or(ShareFlowError::InvalidInput("folder id"))?;
+        let path = format!("/api/v1/shared-folders/{folder_id}");
+        let response = self.share_call(share_request(Method::Get, path)).await?;
+        let Some(wrapped) = response.body["owner_wrapped_folder_key"]
+            .as_str()
+            .filter(|_| response.ok())
+            .and_then(|b| base64::engine::general_purpose::STANDARD.decode(b).ok())
+            .filter(|b| b.len() == beebeeb_core::share_flow::WRAPPED_KEY_LEN)
+        else {
+            return Ok(None);
+        };
+        let blob = beebeeb_types::EncryptedBlob {
+            cipher_suite: beebeeb_types::CipherSuite::V1Aes256Gcm,
+            nonce: wrapped[..12].to_vec(),
+            ciphertext: wrapped[12..].to_vec(),
+        };
+        let session_key = self.held_key()?;
+        Ok(
+            beebeeb_core::kdf::unwrap_invite_owner_copy(session_key.master_key(), folder_id.as_bytes(), &blob)
+                .ok(),
+        )
+    }
+
     pub async fn create_file_request(
         &self,
         mut request: file_requests::Create,
@@ -249,6 +511,20 @@ impl Client {
         self.execute(&file_requests::create(), &request).await
     }
 
+    /// A file request with its keypair made by core (`share_flow::request`); the link carries the
+    /// request's public key after `#`. It expires only when `options` says so.
+    pub async fn create_file_request_link(
+        &self,
+        app_url: &str,
+        options: &RequestOptions,
+    ) -> Result<CreatedRequest, ShareServiceError> {
+        self.person_call(crate::LockedAction::ShareFiles)?;
+        let session_key = self.held_key()?;
+        let (mut flow, request) = CreateRequest::start(app_url, options, session_key.master_key())?;
+        let response = self.execute_share_flow(request, session_key.generation()).await?;
+        Ok(flow.on_response(response)?)
+    }
+
     pub async fn file_requests(&self) -> Result<file_requests::List, ClientError> {
         self.person_call(crate::LockedAction::ShareFiles)?;
         self.execute(&file_requests::list(), &()).await
@@ -258,6 +534,138 @@ impl Client {
         self.person_call(crate::LockedAction::ShareFiles)?;
         self.execute(&file_requests::close(id), &()).await
     }
+}
+
+#[cfg(all(feature = "downloads", feature = "native-transport"))]
+impl Client {
+    /// A client with no session, for a received link: its recipient is anonymous, and the 401 of a
+    /// wrong passphrase must never end the account's session.
+    pub fn anonymous(&self, api_base: &str) -> Result<Client, ClientError> {
+        let config = crate::ClientConfig::new(
+            self.reported_device_name(),
+            self.reported_client_version(),
+            self.app_id(),
+        );
+        Client::with_reqwest(config, api_base)
+    }
+
+    /// Writes a received link's file to `output`, decrypted. On an error the output is partial and
+    /// must be thrown away.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn download_received_file(
+        &self,
+        api_base: &str,
+        token: &str,
+        passphrase: Option<&str>,
+        file_id: &str,
+        file_key: &FileKey,
+        metadata: &beebeeb_core::encrypt::NameMetadata,
+        size_bytes: u64,
+        output: &mut std::fs::File,
+    ) -> Result<(), ShareServiceError> {
+        use std::io::Write;
+
+        let mut decryptor = beebeeb_core::chunk_stream::ChunkDecryptor::for_version_with_file_key(
+            FileKey::from_bytes(*file_key.as_bytes()),
+            file_id,
+            metadata.chunk_format,
+            metadata.version,
+        );
+        let mut written = 0u64;
+        let mut open = |frame: &[u8]| -> Result<(), ShareServiceError> {
+            let plain = decryptor.push_frame(frame).map_err(|_| ShareFlowError::Crypto)?;
+            written += plain.data.len() as u64;
+            output.write_all(&plain.data).map_err(|_| ShareServiceError::Output)
+        };
+        match self.execute(&shares::chunk_manifest(token, passphrase), &()).await {
+            Ok(manifest) => {
+                for index in 0..manifest.chunk_count {
+                    let chunk = shares::chunk(token, index, &manifest.download_token, passphrase);
+                    open(&self.execute_raw(&chunk, &()).await?)?;
+                }
+            }
+            // A server without the chunk routes: the whole file, cut as its header says.
+            Err(ClientError::Api(beebeeb_api::ApiError::Server(error))) if error.status == 404 => {
+                whole_download(api_base, token, passphrase, &mut open).await?;
+            }
+            Err(error) => return Err(error.into()),
+        }
+        decryptor.finish().map_err(|_| ShareFlowError::Crypto)?;
+        if written != size_bytes {
+            return Err(ShareFlowError::Protocol("the file is incomplete").into());
+        }
+        Ok(())
+    }
+}
+
+/// `GET /shares/{token}/download` with the passphrase header, which the typed route cannot carry.
+/// Holds one frame at a time.
+#[cfg(all(feature = "downloads", feature = "native-transport"))]
+async fn whole_download(
+    api_base: &str,
+    token: &str,
+    passphrase: Option<&str>,
+    open: &mut impl FnMut(&[u8]) -> Result<(), ShareServiceError>,
+) -> Result<(), ShareServiceError> {
+    const LARGEST_FRAME: usize = 256 * 1024 * 1024 + 28;
+    let network = |_| ClientError::Transport(crate::TransportError::Network);
+    let url = crate::transport::validate_api_base(api_base)
+        .map_err(ClientError::Transport)?
+        .join(&format!("/api/v1/shares/{token}/download"))
+        .map_err(|_| ShareFlowError::InvalidInput("token"))?;
+    let http = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(network)?;
+    let mut request = http.get(url);
+    if let Some(passphrase) = passphrase {
+        request = request.header("X-Share-Passphrase", passphrase);
+    }
+    let mut response = request.send().await.map_err(network)?;
+    if !response.status().is_success() {
+        let status = response.status().as_u16();
+        return Err(ShareFlowError::from_status(&HttpResponse::new(status, Value::Null)).into());
+    }
+    let frame = response
+        .headers()
+        .get("x-chunk-size")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|size| *size > 0)
+        .map_or(LARGEST_FRAME, |size| size.saturating_add(28).min(LARGEST_FRAME));
+    let mut buffer = Vec::new();
+    while let Some(part) = response.chunk().await.map_err(network)? {
+        buffer.extend_from_slice(&part);
+        while buffer.len() > frame {
+            open(&buffer[..frame])?;
+            buffer.drain(..frame);
+        }
+    }
+    open(&buffer)
+}
+
+/// A request on the session without a body, for a route no flow of core covers. Its fields are
+/// public; core only builds it.
+pub fn share_request(method: Method, path: String) -> HttpRequest {
+    let mut request = HttpRequest::session_post(path, Value::Null);
+    request.method = method;
+    request.body = None;
+    request
+}
+
+fn invite_answer(outcome: InviteOutcome, contact_id: Option<String>) -> Result<InviteAnswer, ShareServiceError> {
+    let (invite_id, state) = match outcome {
+        InviteOutcome::Shared { invite_id, .. } => (invite_id, LinkState::Approved),
+        InviteOutcome::Invited { invite_id, .. } => (invite_id, LinkState::Pending),
+        InviteOutcome::AwaitingApproval { invite_id, .. } => (invite_id, LinkState::Claimed),
+        InviteOutcome::PeerKeyChanged { .. } => {
+            return contact_id
+                .map(|contact_id| InviteAnswer::ContactKeyChanged { contact_id })
+                .ok_or_else(|| ShareFlowError::PeerKeyChanged.into());
+        }
+    };
+    Ok(InviteAnswer::Stored { invite_id, state })
 }
 
 /// The key that opens one of the account's own files (web's `shareFileKey`). An owner id's key is

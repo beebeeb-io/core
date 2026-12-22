@@ -23,6 +23,7 @@ mod key_entry;
 mod offers;
 mod passkey;
 mod platform_services;
+mod received_link;
 mod request_seal;
 mod secret_types;
 mod services;

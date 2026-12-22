@@ -1,4 +1,6 @@
 use base64::Engine;
+#[cfg(feature = "shares")]
+use beebeeb_core::share_flow::{member::PeerKeyExpectation, safety::key_fingerprint};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
@@ -48,6 +50,20 @@ pub fn accept_contact_key(
     })
 }
 
+/// What may be sealed for a person, by the key this device remembers for them.
+#[cfg(feature = "shares")]
+#[derive(Debug)]
+pub enum PinnedPeer {
+    /// `contact_id` is `None` for someone who is not a contact yet: there is nothing to compare.
+    Seal {
+        contact_id: Option<String>,
+        peer_key: PeerKeyExpectation,
+    },
+    /// The server's key is not the remembered one: seal nothing until the person accepts it
+    /// ([`accept_contact_key`]).
+    KeyChanged { contact_id: String },
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 struct SyncedContactKey {
     public_key: String,
@@ -92,6 +108,45 @@ impl Client {
             return Err(ContactServiceError::InvalidRecord);
         }
         Ok(key)
+    }
+
+    /// The pin of the contact `email` names (`GET /contacts/resolve`); a first key is remembered.
+    #[cfg(feature = "shares")]
+    pub(crate) async fn pinned_peer(
+        &self,
+        store: &mut beebeeb_store::Store,
+        email: &str,
+    ) -> Result<PinnedPeer, ContactServiceError> {
+        let query: String = url::form_urlencoded::byte_serialize(email.as_bytes()).collect();
+        let request = crate::shares::share_request(
+            beebeeb_core::auth_flow::Method::Get,
+            format!("/api/v1/contacts/resolve?query={query}"),
+        );
+        let response = self.execute_share_flow(request, self.generation()).await?;
+        if !response.ok() {
+            return Err(ContactServiceError::InvalidRecord);
+        }
+        let contact = &response.body["contact"];
+        let (Some(contact_id), Some(key)) = (contact["user_id"].as_str(), contact["x25519_public_key"].as_str()) else {
+            return Ok(PinnedPeer::Seal {
+                contact_id: None,
+                peer_key: PeerKeyExpectation::NotCompared,
+            });
+        };
+        let key = base64::engine::general_purpose::STANDARD
+            .decode(key)
+            .map_err(|_| ContactServiceError::InvalidRecord)?;
+        let fingerprint = key_fingerprint(&key).map_err(|_| ContactServiceError::InvalidRecord)?;
+        let observed_at = chrono::Utc::now().timestamp();
+        Ok(match observe_contact_key(store, contact_id, &key, observed_at)? {
+            ContactTrust::KeyChanged => PinnedPeer::KeyChanged {
+                contact_id: contact_id.to_owned(),
+            },
+            ContactTrust::FirstUse | ContactTrust::Trusted => PinnedPeer::Seal {
+                contact_id: Some(contact_id.to_owned()),
+                peer_key: PeerKeyExpectation::Compared(fingerprint),
+            },
+        })
     }
 
     pub async fn observe_contact_key_from_server(
