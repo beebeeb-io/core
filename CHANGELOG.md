@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `DownloadService::open_sealed` (uniffi `DownloadServiceHandle.open_sealed_file`) opens or checks a sealed file the app keeps itself, an offline copy or an earlier version, with the key its row has, and refuses one that is not `expected_size` long.
 - One item or folder that does not open is listed as encrypted beside the rest; it stops neither a list nor the sync. What a busy server could not give is asked for again at a later sync, after a wait that grows while it stays busy, and a name this device already has stays.
 - `SignupFlow::set_pilot_key` and `SignupPolicy::pilot_key_required` (uniffi `SignupFlowHandle.set_pilot_key`, `pilot_key_required`): `X-Beebeeb-Pilot-Key` on the sign-up requests of a server that asks for it, carried by `AuthHttpRequest.pilot_key`.
+- The sealed photo preview comes with the lists and goes with the thumbnail: `TreeNode.preview_sealed` (from the snapshot, a listing or the row of a new photo; it goes when the file gets another version), uniffi `FileData.preview_sealed` and `ThumbnailEnqueueData.preview_sealed`, sent as a query field of the medium thumbnail. A `file_update` that names `has_thumbnail` sets it on the local row. `routes::thumbnails::put` and `ThumbnailJob` take the preview.
 - Swift, header, modulemap and Kotlin bindings regenerated (with `legacy-bindings`).
 
 ### Added (key entry)

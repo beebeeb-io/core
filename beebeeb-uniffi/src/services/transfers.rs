@@ -605,6 +605,9 @@ pub struct ThumbnailEnqueueData {
     pub source_path: String,
     pub variant: String,
     pub created_at_ms: i64,
+    /// The picture's BlurHash from `FileKeyHandle.seal_photo_preview`, sent with the medium variant.
+    #[uniffi(default = None)]
+    pub preview_sealed: Option<String>,
 }
 
 #[uniffi::export]
@@ -624,6 +627,7 @@ impl ThumbnailServiceHandle {
                     variant: thumbnail_variant(&data.variant)?,
                     created_at_ms: data.created_at_ms,
                     wifi_only: settings.wifi_only,
+                    preview_sealed: data.preview_sealed,
                 },
                 transfer_now_ms().map_err(map_client_error)?,
             )

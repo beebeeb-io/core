@@ -339,6 +339,7 @@ async fn thumbnail_worker_uploads_only_core_sealed_bytes() {
                 variant: ThumbnailVariant::Small,
                 created_at_ms: 1,
                 wifi_only: false,
+                preview_sealed: None,
             },
             1,
         )

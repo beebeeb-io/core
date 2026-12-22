@@ -210,6 +210,7 @@ fn sync_store_applies_only_the_changed_node_in_a_large_tree() {
                 has_preview: false,
                 preview_format: None,
                 preview_px: None,
+                preview_sealed: None,
             },
         );
     }

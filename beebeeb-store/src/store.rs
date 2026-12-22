@@ -340,6 +340,7 @@ impl Store {
                 node.created_at = Some(created);
             }
             node.system_role = facts.system_role.clone();
+            node.preview_sealed = facts.preview_sealed.clone();
             if let Some(has_preview) = facts.has_preview {
                 node.has_preview = has_preview;
                 node.preview_format = facts.preview_format.clone();

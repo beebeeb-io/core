@@ -60,6 +60,8 @@ pub struct ThumbnailJob {
     pub variant: ThumbnailVariant,
     pub created_at_ms: i64,
     pub wifi_only: bool,
+    /// The picture's sealed BlurHash; it goes with the medium variant only.
+    pub preview_sealed: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -112,6 +114,8 @@ struct StoredJob {
     variant: String,
     created_at_ms: i64,
     wifi_only: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    preview_sealed: Option<String>,
 }
 
 pub struct ThumbnailService {
@@ -178,6 +182,7 @@ impl ThumbnailService {
             variant: job.variant.as_str().into(),
             created_at_ms: job.created_at_ms,
             wifi_only: job.wifi_only,
+            preview_sealed: job.preview_sealed,
         };
         let payload = serde_json::to_vec(&stored).map_err(|_| ThumbnailServiceError::State)?;
         let id = self
@@ -224,6 +229,7 @@ impl ThumbnailService {
                 variant: candidate.variant.as_str().into(),
                 created_at_ms: candidate.created_at_ms,
                 wifi_only: true,
+                preview_sealed: None,
             };
             let payload = serde_json::to_vec(&stored).map_err(|_| ThumbnailServiceError::State)?;
             let id = self
@@ -365,6 +371,7 @@ impl ThumbnailService {
             variant: variant.as_str().into(),
             created_at_ms: now_ms,
             wifi_only: false,
+            preview_sealed: None,
         })
         .map_err(|_| ThumbnailServiceError::State)?;
         self.store
@@ -429,7 +436,11 @@ impl ThumbnailService {
             .map_err(|_| ThumbnailServiceError::Authentication)?;
         self.client
             .execute_raw_for_generation(
-                &beebeeb_api::routes::thumbnails::put(&job.file_id, api_variant(variant)),
+                &beebeeb_api::routes::thumbnails::put(
+                    &job.file_id,
+                    api_variant(variant),
+                    job.preview_sealed.as_deref(),
+                ),
                 &sealed,
                 session_key.generation(),
             )

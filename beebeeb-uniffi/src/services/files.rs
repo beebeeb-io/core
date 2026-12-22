@@ -45,6 +45,9 @@ pub struct FileData {
     /// renamed, moved or deleted. `None` for the account's own.
     #[uniffi(default = None)]
     pub shared_root_id: Option<String>,
+    /// The sealed BlurHash next to the thumbnail: open it with `FileKeyHandle.open_photo_preview`.
+    #[uniffi(default = None)]
+    pub preview_sealed: Option<String>,
 }
 
 /// One day of the photo grid: its newest creation time and how many items it has.
@@ -138,6 +141,7 @@ impl From<&FileRecord> for FileData {
             managed_by: value.managed_by.clone(),
             storage_country: value.storage_country.clone(),
             shared_root_id: value.shared_root_id.clone(),
+            preview_sealed: text("preview_sealed").map(str::to_owned),
         }
     }
 }

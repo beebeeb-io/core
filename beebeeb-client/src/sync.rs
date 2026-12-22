@@ -530,7 +530,13 @@ impl Client {
             return;
         };
         if let Some(object) = operation.payload.as_object_mut() {
-            for key in ["created_at", "has_preview", "preview_format", "preview_px"] {
+            for key in [
+                "created_at",
+                "has_preview",
+                "preview_format",
+                "preview_px",
+                "preview_sealed",
+            ] {
                 if let Some(value) = row.extra.get(key) {
                     object.insert(key.into(), value.clone());
                 }
@@ -812,6 +818,7 @@ fn open_snapshot_node(session: &Session, wire: &api::Node, rows: &RowMaterials) 
             .get("preview_px")
             .and_then(Value::as_i64)
             .and_then(|px| i32::try_from(px).ok()),
+        preview_sealed: field_string(&wire.fields, "preview_sealed"),
     })
 }
 
