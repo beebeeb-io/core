@@ -1,8 +1,10 @@
+use beebeeb_client::files::SharedFolderKey;
 use beebeeb_client::files::{
     FILE_LIST_PAGE_CAP, delete_forever_confirmed, empty_trash, local_child_names, local_file_page, local_kind_totals,
     local_media_days, local_media_page, local_remember_listed, timestamp_ms,
 };
 use beebeeb_client::sync::conflict_state;
+use beebeeb_core::share_flow::folder_keys::CustodyMemory;
 use beebeeb_core::sync::conflict::{AuthenticatedVersionId, VersionInfo};
 use beebeeb_store::{Node, NodeScope, NodeSort};
 use serde_json::Value;
@@ -38,6 +40,11 @@ pub struct FileData {
     pub has_preview: bool,
     pub preview_format: Option<String>,
     pub preview_px: Option<u32>,
+    /// For an item somebody else shares with this account: what they shared, that item itself or
+    /// the folder it is in. Such an item is read-only here: nothing is added to it, and it is not
+    /// renamed, moved or deleted. `None` for the account's own.
+    #[uniffi(default = None)]
+    pub shared_root_id: Option<String>,
 }
 
 /// One day of the photo grid: its newest creation time and how many items it has.
@@ -80,6 +87,7 @@ impl FileData {
             chunk_size_bytes: self.chunk_size_bytes?,
             chunk_count: self.chunk_count?,
             object_version_id: self.object_version_id.clone()?,
+            shared_with_me: self.shared_root_id.is_some(),
         })
     }
 }
@@ -129,6 +137,7 @@ impl From<&FileRecord> for FileData {
             is_trashed: value.is_trashed,
             managed_by: value.managed_by.clone(),
             storage_country: value.storage_country.clone(),
+            shared_root_id: value.shared_root_id.clone(),
         }
     }
 }
@@ -250,6 +259,28 @@ impl FilePageHandle {
     pub fn next_cursor(&self) -> Option<String> {
         self.page.next_cursor.clone()
     }
+}
+
+/// One page of a folder somebody shares with this account. Not a [`FilePageHandle`]: these rows are
+/// not the account's own, and never go into its search or its local store.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SharedFolderPageData {
+    pub files: Vec<FileData>,
+    pub next_cursor: Option<String>,
+    /// What the share allows now: `read`, `add`, `write` or `admin`. This service only reads.
+    pub permission: String,
+    /// Not `Opened`: no row has a name, and the folder has to be shared again.
+    pub key: SharedFolderKey,
+}
+
+/// How the key of a folder that others share opened. `DoesNotOpen`: none of the keys shared with
+/// this account is the folder's. `FormatRefused`: the folder's keys are not in the format this
+/// device knows it has.
+#[uniffi::remote(Enum)]
+pub enum SharedFolderKey {
+    Opened,
+    DoesNotOpen,
+    FormatRefused,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -537,13 +568,16 @@ impl FileServiceHandle {
     }
 
     /// Queues a copy of the file beside it, under the next free name. `None`:
-    /// the file is too large to copy in this process.
+    /// the file is too large to copy in this process. `shared_folder_id` as for
+    /// `create_folder`: the shared folder the person was shown the file in.
+    #[uniffi::method(default(shared_folder_id = None))]
     pub fn duplicate(
         &self,
         store: Arc<StoreHandle>,
         downloads: Arc<DownloadServiceHandle>,
         uploads: Arc<UploadServiceHandle>,
         id: String,
+        shared_folder_id: Option<String>,
     ) -> Result<Option<DuplicateData>, ServiceError> {
         let file = self.get(id)?;
         let source = file
@@ -564,6 +598,7 @@ impl FileServiceHandle {
             name: keep_both_name(file.name, false, taken),
             mime_type: file.mime_type,
             parent_id: file.parent_id,
+            shared_folder_id,
         })?;
         let file_id = uploads
             .list()?
@@ -656,6 +691,47 @@ impl FileServiceHandle {
         Ok(Arc::new(FilePageHandle { page }))
     }
 
+    /// One page of a folder somebody shares with this account, folders first, then newest first.
+    /// `shared_folder_id` is the `item_id` of the approved incoming invite; `folder_id` a folder
+    /// inside it at any depth, `None` for the shared folder itself. A row that does not open is
+    /// named "Encrypted file" or "Encrypted folder". `custody_seen`, `custody_unreadable` and
+    /// `custody` are the device's custody memory, as for a folder link.
+    ///
+    /// `ShareRefused` with `share_ended`: the folder is not shared with this account any more;
+    /// with `folder_gone`: `folder_id` is not in it any more.
+    #[allow(clippy::too_many_arguments)]
+    pub fn shared_folder_page(
+        &self,
+        store: Arc<StoreHandle>,
+        shared_folder_id: String,
+        folder_id: Option<String>,
+        cursor: Option<String>,
+        limit: u16,
+        custody_seen: Vec<String>,
+        custody_unreadable: bool,
+        custody: Box<dyn FolderCustodyCallback>,
+    ) -> Result<SharedFolderPageData, ServiceError> {
+        let page = self
+            .root
+            .runtime
+            .block_on(self.root.client.shared_folder_page(
+                &store.store,
+                &shared_folder_id,
+                folder_id.as_deref(),
+                cursor.as_deref(),
+                limit,
+                CustodyMemory::new(custody_seen, custody_unreadable),
+                |id| custody.record_custody_seen(id.to_owned()),
+            ))
+            .map_err(map_client_error)?;
+        Ok(SharedFolderPageData {
+            files: page.files.iter().map(FileData::from).collect(),
+            next_cursor: page.next_cursor,
+            permission: page.permission,
+            key: page.key,
+        })
+    }
+
     pub fn get(&self, id: String) -> Result<FileData, ServiceError> {
         let session = self.root.session()?;
         let record = self
@@ -666,12 +742,37 @@ impl FileServiceHandle {
         Ok(FileData::from(&record))
     }
 
-    pub fn create_folder(&self, name: String, parent_id: Option<String>) -> Result<FileData, ServiceError> {
+    /// An item the person opens from what others share with this account, itself or in a shared
+    /// folder. `get` never opens one. `store` holds the keys this device remembers of people: when
+    /// the sender has another one, the item is refused with `ShareRefused` `peer_key_changed`.
+    pub fn get_shared(&self, store: Arc<StoreHandle>, id: String) -> Result<FileData, ServiceError> {
         let session = self.root.session()?;
         let record = self
             .root
             .runtime
-            .block_on(self.root.client.create_folder(&session, &name, parent_id))
+            .block_on(self.root.client.shared_file_record(&session, &store.store, &id))
+            .map_err(map_client_error)?;
+        Ok(FileData::from(&record))
+    }
+
+    /// `shared_folder_id` is the shared folder the person was shown: `parent_id` itself or a folder
+    /// above it. The new folder's key goes to its members only when this says so.
+    #[uniffi::method(default(shared_folder_id = None))]
+    pub fn create_folder(
+        &self,
+        name: String,
+        parent_id: Option<String>,
+        shared_folder_id: Option<String>,
+    ) -> Result<FileData, ServiceError> {
+        let session = self.root.session()?;
+        let record = self
+            .root
+            .runtime
+            .block_on(
+                self.root
+                    .client
+                    .create_folder(&session, &name, parent_id, shared_folder_id.as_deref()),
+            )
             .map_err(map_client_error)?;
         Ok(FileData::from(&record))
     }
@@ -693,7 +794,15 @@ impl FileServiceHandle {
         Ok(FileData::from(&record))
     }
 
-    pub fn move_entry(&self, id: String, parent_id: Option<String>) -> Result<FileData, ServiceError> {
+    /// `shared_folder_id` is the shared folder the person was shown as the destination: `parent_id`
+    /// itself or a folder above it. The keys of what moved go to its members only when this says so.
+    #[uniffi::method(default(shared_folder_id = None))]
+    pub fn move_entry(
+        &self,
+        id: String,
+        parent_id: Option<String>,
+        shared_folder_id: Option<String>,
+    ) -> Result<FileData, ServiceError> {
         let session = self.root.session()?;
         let entry = self
             .root
@@ -703,7 +812,11 @@ impl FileServiceHandle {
         let record = self
             .root
             .runtime
-            .block_on(self.root.client.move_entry(&session, &entry, parent_id))
+            .block_on(
+                self.root
+                    .client
+                    .move_entry(&session, &entry, parent_id, shared_folder_id.as_deref()),
+            )
             .map_err(map_client_error)?;
         Ok(FileData::from(&record))
     }

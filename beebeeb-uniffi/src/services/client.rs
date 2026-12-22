@@ -233,6 +233,7 @@ impl NativeClientHandle {
     ) -> Result<Arc<UploadServiceHandle>, ServiceError> {
         let service =
             UploadService::new(self.client.clone(), store.store.clone(), staging_root).map_err(map_client_error)?;
+        service.publish_for_client().map_err(map_client_error)?;
         Ok(Arc::new(UploadServiceHandle {
             root: self.clone(),
             service: Arc::new(service),

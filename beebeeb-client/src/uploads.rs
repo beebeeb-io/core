@@ -21,6 +21,7 @@ use tokio::sync::broadcast;
 use crate::{Client, ClientError};
 
 mod publish;
+pub(crate) use publish::AddedItem;
 mod queue;
 mod run;
 mod steps;
@@ -72,6 +73,9 @@ pub struct UploadRequest {
     pub name: String,
     pub mime_type: Option<String>,
     pub parent_id: Option<String>,
+    /// The shared folder the person was shown when they added the file: that folder itself or one
+    /// above `parent_id`. The file's key goes to its members only when this says so.
+    pub shared_folder_id: Option<String>,
     pub wifi_only: bool,
     pub disk_limit: u64,
     pub(crate) backup_local_identifier: Option<String>,
@@ -100,6 +104,7 @@ impl UploadRequest {
             name: name.into(),
             mime_type,
             parent_id,
+            shared_folder_id: None,
             wifi_only: true,
             disk_limit: DEFAULT_DISK_LIMIT,
             backup_local_identifier: None,
@@ -120,6 +125,7 @@ impl UploadRequest {
             name: name.into(),
             mime_type,
             parent_id: None,
+            shared_folder_id: None,
             wifi_only: true,
             disk_limit: DEFAULT_DISK_LIMIT,
             backup_local_identifier: None,
@@ -236,6 +242,9 @@ pub enum UploadServiceError {
     /// spec Amendment 8). Nothing was sent.
     #[error("{0}")]
     Protected(beebeeb_core::backup::Protected),
+    /// The folder is one that somebody else shares with this account. Nothing was sent.
+    #[error("nothing is added to a folder that somebody else shares")]
+    SharedWithMe,
     #[error(transparent)]
     Client(#[from] ClientError),
 }
@@ -246,6 +255,7 @@ impl From<crate::backup_guard::GuardError> for UploadServiceError {
             crate::backup_guard::GuardError::Refused(protected) => Self::Protected(protected),
             // Where the destination is cannot be told: nothing is sent.
             crate::backup_guard::GuardError::Unknown => Self::State,
+            crate::backup_guard::GuardError::SharedWithMe => Self::SharedWithMe,
             crate::backup_guard::GuardError::Client(error) => Self::Client(error),
         }
     }
@@ -259,6 +269,9 @@ struct UploadRecord {
     name: String,
     mime_type: Option<String>,
     parent_id: Option<String>,
+    /// [`UploadRequest::shared_folder_id`].
+    #[serde(default)]
+    shared_folder_id: Option<String>,
     wifi_only: bool,
     disk_limit: u64,
     file_id: String,

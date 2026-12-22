@@ -50,6 +50,23 @@ pub fn accept_contact_key(
     })
 }
 
+/// The name the key of an address is remembered under, beside the contact's id.
+#[cfg(feature = "shares")]
+fn address_pin(email: &str) -> String {
+    format!("email:{email}")
+}
+
+/// Remembers the key of a contact for their address as well, when none is yet.
+#[cfg(feature = "shares")]
+pub(crate) fn pin_address(
+    store: &mut beebeeb_store::Store,
+    email: &str,
+    public_key: &[u8],
+    observed_at: i64,
+) -> Result<(), beebeeb_store::StoreError> {
+    observe_contact_key(store, &address_pin(email), public_key, observed_at).map(|_| ())
+}
+
 /// What may be sealed for a person, by the key this device remembers for them.
 #[cfg(feature = "shares")]
 #[derive(Debug)]
@@ -117,6 +134,101 @@ impl Client {
         store: &mut beebeeb_store::Store,
         email: &str,
     ) -> Result<PinnedPeer, ContactServiceError> {
+        let Some((contact_id, key)) = self.resolve_contact(email).await? else {
+            return Ok(PinnedPeer::Seal {
+                contact_id: None,
+                peer_key: PeerKeyExpectation::NotCompared,
+            });
+        };
+        let fingerprint = key_fingerprint(&key).map_err(|_| ContactServiceError::InvalidRecord)?;
+        let observed_at = chrono::Utc::now().timestamp();
+        Ok(match observe_contact_key(store, &contact_id, &key, observed_at)? {
+            ContactTrust::KeyChanged => PinnedPeer::KeyChanged { contact_id },
+            ContactTrust::FirstUse | ContactTrust::Trusted => {
+                pin_address(store, email, &key, observed_at)?;
+                PinnedPeer::Seal {
+                    contact_id: Some(contact_id),
+                    peer_key: PeerKeyExpectation::Compared(fingerprint),
+                }
+            }
+        })
+    }
+
+    /// What `public_key` is to this device as the key of the person who shares something under the
+    /// address `email`; `None` when there is nothing to compare it with, which an approved share
+    /// never has: who made it is a contact.
+    ///
+    /// It has to be the key the server names for the contact and the one remembered for them. Which
+    /// contact an address is, only the server says, so the key is remembered for the address too.
+    #[cfg(feature = "shares")]
+    pub(crate) async fn sender_trust(
+        &self,
+        store: &std::sync::Mutex<beebeeb_store::Store>,
+        email: &str,
+        public_key: &[u8],
+    ) -> Result<Option<ContactTrust>, ClientError> {
+        let failed = |error| match error {
+            ContactServiceError::Client(error) => error,
+            _ => ClientError::State,
+        };
+        let email = beebeeb_core::contact_keys::normalize_email(email);
+        let contact = self.resolve_contact(&email).await.map_err(failed)?;
+        if contact.as_ref().is_some_and(|(_, key)| key != public_key) {
+            return Ok(Some(ContactTrust::KeyChanged));
+        }
+        let mut store = store.lock().map_err(|_| ClientError::State)?;
+        let names = contact.iter().map(|(id, _)| id.clone()).chain([address_pin(&email)]);
+        let names: Vec<_> = names.collect();
+        let mut known = false;
+        for name in &names {
+            match store.contact_key(name).map_err(|_| ClientError::State)? {
+                Some(remembered) if remembered.public_key != public_key => return Ok(Some(ContactTrust::KeyChanged)),
+                remembered => known |= remembered.is_some(),
+            }
+        }
+        if contact.is_none() {
+            return Ok(known.then_some(ContactTrust::Trusted));
+        }
+        for name in &names {
+            observe_contact_key(&mut store, name, public_key, chrono::Utc::now().timestamp())
+                .map_err(|_| ClientError::State)?;
+        }
+        Ok(Some(if known {
+            ContactTrust::Trusted
+        } else {
+            ContactTrust::FirstUse
+        }))
+    }
+
+    /// The person saw the warning about the key of who shares something with them, and said yes.
+    /// `email` and `public_key` are those of the share the warning was about; a key that is not the
+    /// contact's by now is refused.
+    #[cfg(feature = "shares")]
+    pub async fn accept_sender_key(
+        &self,
+        store: &std::sync::Mutex<beebeeb_store::Store>,
+        email: &str,
+        public_key: &[u8],
+        observed_at: i64,
+    ) -> Result<(), ContactServiceError> {
+        self.person_call(crate::LockedAction::ShareFiles)?;
+        let email = beebeeb_core::contact_keys::normalize_email(email);
+        let contact = self.resolve_contact(&email).await?;
+        let (contact_id, key) = contact.ok_or(ContactServiceError::InvalidId)?;
+        if key != public_key {
+            return Err(ContactServiceError::InvalidRecord);
+        }
+        let mut store = store.lock().map_err(|_| ClientError::State)?;
+        for name in [contact_id, address_pin(&email)] {
+            accept_contact_key(&mut store, &name, public_key, observed_at)?;
+        }
+        Ok(())
+    }
+
+    /// The contact `email` names and their key, as the server has them now; `None` for someone who
+    /// is not a contact.
+    #[cfg(feature = "shares")]
+    async fn resolve_contact(&self, email: &str) -> Result<Option<(String, Vec<u8>)>, ContactServiceError> {
         let query: String = url::form_urlencoded::byte_serialize(email.as_bytes()).collect();
         let request = crate::shares::share_request(
             beebeeb_core::auth_flow::Method::Get,
@@ -128,25 +240,14 @@ impl Client {
         }
         let contact = &response.body["contact"];
         let (Some(contact_id), Some(key)) = (contact["user_id"].as_str(), contact["x25519_public_key"].as_str()) else {
-            return Ok(PinnedPeer::Seal {
-                contact_id: None,
-                peer_key: PeerKeyExpectation::NotCompared,
-            });
+            return Ok(None);
         };
         let key = base64::engine::general_purpose::STANDARD
             .decode(key)
-            .map_err(|_| ContactServiceError::InvalidRecord)?;
-        let fingerprint = key_fingerprint(&key).map_err(|_| ContactServiceError::InvalidRecord)?;
-        let observed_at = chrono::Utc::now().timestamp();
-        Ok(match observe_contact_key(store, contact_id, &key, observed_at)? {
-            ContactTrust::KeyChanged => PinnedPeer::KeyChanged {
-                contact_id: contact_id.to_owned(),
-            },
-            ContactTrust::FirstUse | ContactTrust::Trusted => PinnedPeer::Seal {
-                contact_id: Some(contact_id.to_owned()),
-                peer_key: PeerKeyExpectation::Compared(fingerprint),
-            },
-        })
+            .ok()
+            .filter(|key| key.len() == 32)
+            .ok_or(ContactServiceError::InvalidRecord)?;
+        Ok(Some((contact_id.to_owned(), key)))
     }
 
     pub async fn observe_contact_key_from_server(

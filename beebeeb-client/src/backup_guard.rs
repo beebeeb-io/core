@@ -47,6 +47,9 @@ pub(crate) enum GuardError {
     /// Where the row is cannot be told (a parent loop or a tree deeper than
     /// [`MAX_ANCESTORS`]), so nothing is changed.
     Unknown,
+    /// The folder is one that somebody else shares with this account: what is added there under
+    /// this account's key would open for nobody else.
+    SharedWithMe,
     Client(ClientError),
 }
 
@@ -161,14 +164,24 @@ impl Client {
 
     /// Core's rule for a new item in folder `parent` (`None`: the top of the
     /// drive, outside the tree). The app and drive rules agree on a create.
+    /// Refused as well in a folder somebody else shares with this account.
     pub(crate) async fn check_backup_create_in(&self, parent: Option<&str>) -> Result<(), GuardError> {
         let Some(parent) = parent else {
             return Ok(());
         };
         // A parent is a folder, so at depth 2 it is a category folder, never a
         // manifest: the name is not needed.
-        let depth = self.backup_depth(parent).await?;
-        check_app_mutation(BackupPosition::at_depth(depth, ""), Mutation::Create).map_err(GuardError::Refused)
+        let row = self.get_file_inner(parent).await.map_err(GuardError::Client)?;
+        let depth = self.backup_depth_of(&row).await?;
+        check_app_mutation(BackupPosition::at_depth(depth, ""), Mutation::Create).map_err(GuardError::Refused)?;
+        #[cfg(feature = "files")]
+        match self.is_shared_with_me(&row).await {
+            Ok(false) => {}
+            Ok(true) => return Err(GuardError::SharedWithMe),
+            Err(crate::row_keys::RowKeyError::Client(error)) => return Err(GuardError::Client(error)),
+            Err(_) => return Err(GuardError::Unknown),
+        }
+        Ok(())
     }
 
     /// The name of a file directly in a device folder. One whose name cannot

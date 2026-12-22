@@ -154,6 +154,9 @@ pub struct Client {
     /// The sealed keys of rows that are not under the account key, for one account generation.
     #[cfg(any(feature = "files", feature = "store"))]
     pub(crate) row_keys: Mutex<crate::row_keys::RowKeyMemory>,
+    /// Where a host's upload service keeps the keys that wait for the members of a shared folder.
+    #[cfg(all(feature = "store", feature = "uploads"))]
+    pub(crate) waiting_keys: Mutex<std::sync::Weak<Mutex<beebeeb_store::Store>>>,
 }
 
 /// What a native client declares. The request builder attaches it only to the
@@ -233,6 +236,8 @@ impl Client {
             password_check: tokio::sync::Mutex::new(()),
             #[cfg(any(feature = "files", feature = "store"))]
             row_keys: Mutex::default(),
+            #[cfg(all(feature = "store", feature = "uploads"))]
+            waiting_keys: Mutex::default(),
         })
     }
 

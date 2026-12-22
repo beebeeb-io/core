@@ -253,7 +253,8 @@ impl Driver {
                 }
             },
         };
-        match self.inner.create_folder(name, parent).await {
+        let shared_folder_id = self.options.shared_folder_id.as_deref();
+        match self.inner.create_folder(name, parent, shared_folder_id).await {
             Ok(remote) => {
                 self.folders.insert(node, remote.clone());
                 self.with_run(|run| run.extraction.folder_created(node, remote));
@@ -333,6 +334,7 @@ impl Driver {
         let mime = beebeeb_core::media::guess_mime_type(&staged.name).map(str::to_owned);
         let mut request = UploadRequest::new(&staged.path, staged.name.clone(), mime, staged.parent.clone());
         request.wifi_only = self.options.wifi_only;
+        request.shared_folder_id = self.options.shared_folder_id.clone();
         if let Some(limit) = self.options.upload_disk_limit {
             request.disk_limit = limit;
         }

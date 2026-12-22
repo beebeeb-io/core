@@ -11,11 +11,19 @@ use serde_json::Value;
 #[cfg(feature = "store")]
 use std::sync::Mutex;
 
+#[cfg(all(feature = "store", feature = "uploads"))]
+use crate::uploads::AddedItem;
 use crate::{
     Client, ClientError, Session,
     backup_guard::{GuardError, Rule},
-    row_keys::RowKeyError,
+    owner_keys::Leaving,
+    row_keys::{RowKeyError, ends_every_read},
 };
+
+#[cfg(all(feature = "store", feature = "shares", feature = "contacts"))]
+mod shared_folder;
+#[cfg(all(feature = "store", feature = "shares", feature = "contacts"))]
+pub use shared_folder::{SharedFolderKey, SharedFolderPage};
 
 pub const FILE_LIST_PAGE_CAP: u16 = 500;
 
@@ -30,6 +38,9 @@ pub struct FileRecord {
     pub size_bytes: u64,
     pub managed_by: Option<String>,
     pub storage_country: Option<String>,
+    /// For an item somebody else shares with this account: what they shared, that item itself or
+    /// the folder it is in. Such an item is read-only here. `None` for the account's own.
+    pub shared_root_id: Option<String>,
     wire: FileEntry,
 }
 
@@ -230,6 +241,7 @@ fn stored_record(row: &beebeeb_store::Node) -> Result<FileRecord, FileServiceErr
         size_bytes,
         managed_by: row.managed_by.clone(),
         storage_country: None,
+        shared_root_id: None,
     })
 }
 
@@ -312,6 +324,7 @@ impl FileRecord {
             size_bytes: 0,
             managed_by: None,
             storage_country: None,
+            shared_root_id: None,
             wire,
         }
     }
@@ -331,7 +344,7 @@ pub enum FileServiceError {
     Protected(Protected),
     #[error("the server returned an invalid file record")]
     InvalidRecord,
-    #[error("the server returned a different id for a newly-created folder")]
+    #[error("the server returned a different item than the one asked for")]
     ItemIdMismatch,
     #[error("the folder listing exceeded its item limit")]
     ListingTooLarge,
@@ -339,6 +352,18 @@ pub enum FileServiceError {
     /// cannot be read. No other key is tried.
     #[error("the key of this item is not available")]
     KeyUnavailable,
+    #[error("the folder is not shared with this account any more")]
+    ShareEnded,
+    #[error("the folder is not in the shared folder any more")]
+    SharedFolderGone,
+    /// The app could not record that it saw a shared folder's custody record, so nothing opened
+    /// with the folder's key was handed out.
+    #[error("the folder's custody could not be recorded on this device")]
+    CustodyNotRecorded,
+    /// The person who shares the item has another key than the one this device remembers, so it is
+    /// not opened. The person can accept the new key (`Client::accept_sender_key`).
+    #[error("the key of the person who shares this item changed")]
+    SenderKeyChanged,
     #[cfg(all(feature = "store", feature = "downloads", feature = "uploads"))]
     #[error("the source file requires handoff to a less constrained context")]
     HandOff { frame_size: u64, context_limit: u64 },
@@ -412,11 +437,22 @@ pub async fn duplicate_file(
     })
 }
 
+/// Writes the folder that was listed in its rows: the server leaves it out of a list.
+fn name_parent(rows: &mut [FileEntry], parent_id: Option<&str>, trashed: bool) {
+    let Some(parent_id) = parent_id.filter(|_| !trashed) else {
+        return;
+    };
+    for row in rows {
+        row.parent_id.get_or_insert_with(|| parent_id.to_owned());
+    }
+}
+
 impl Client {
     pub async fn list_files(&self, parent_id: Option<&str>, trashed: bool) -> Result<ListResponse, ClientError> {
         self.person_call(crate::LockedAction::ViewFiles)?;
         let generation = self.generation();
-        let answer: ListResponse = self.execute(&api::list(parent_id, trashed), &()).await?;
+        let mut answer: ListResponse = self.execute(&api::list(parent_id, trashed), &()).await?;
+        name_parent(&mut answer.files, parent_id, trashed);
         for row in &answer.files {
             self.remember_row(generation, row);
         }
@@ -436,26 +472,23 @@ impl Client {
             return Err(FileServiceError::ListingTooLarge);
         }
         let generation = self.generation();
-        let response: ListResponse = self
+        let mut response: ListResponse = self
             .execute(&api::list_page(parent_id, trashed, cursor, Some(limit)), &())
             .await?;
         if response.files.len() > usize::from(limit) {
             return Err(FileServiceError::ListingTooLarge);
         }
+        name_parent(&mut response.files, parent_id, trashed);
         for row in &response.files {
             self.remember_row(generation, row);
         }
         let mut files = Vec::with_capacity(response.files.len());
         for entry in response.files {
             files.push(match self.open_record(session, entry.clone()).await {
-                Err(FileServiceError::Client(error)) => return Err(error.into()),
-                // One item whose key is not available is shown as such, beside the rest. The
-                // Trash shows, and lets a person delete, whatever does not open.
-                Err(error) if trashed || matches!(error, FileServiceError::KeyUnavailable) => {
-                    let kind = if entry.is_folder { "folder" } else { "file" };
-                    file_record(entry, format!("Encrypted {kind}"), None)
-                }
-                opened => opened?,
+                Ok(record) => record,
+                Err(FileServiceError::Client(error)) if ends_every_read(&error) => return Err(error.into()),
+                // One item that does not open is shown as such, beside the rest.
+                Err(_) => unopened_record(entry),
             });
         }
         Ok(FileRecordPage {
@@ -470,16 +503,36 @@ impl Client {
     }
 
     pub(crate) async fn get_file_inner(&self, id: &str) -> Result<FileEntry, ClientError> {
-        let generation = self.generation();
-        let row: FileEntry = self.execute(&api::get(id), &()).await?;
-        self.remember_row(generation, &row);
-        Ok(row)
+        self.read_file_row(self.generation(), id).await
     }
 
     pub async fn get_file_record(&self, session: &Session, id: &str) -> Result<FileRecord, FileServiceError> {
         self.person_call(crate::LockedAction::ViewFiles)?;
         let row = self.get_file_inner(id).await?;
         self.open_record(session, row).await
+    }
+
+    /// The record of an item the person opens from what others share with this account, itself or in
+    /// a shared folder. [`Self::get_file_record`] never opens one. `contacts` holds the keys this
+    /// device remembers of people: a sender with another one is
+    /// [`FileServiceError::SenderKeyChanged`].
+    #[cfg(all(feature = "store", feature = "shares", feature = "contacts"))]
+    pub async fn shared_file_record(
+        &self,
+        session: &Session,
+        contacts: &Mutex<beebeeb_store::Store>,
+        id: &str,
+    ) -> Result<FileRecord, FileServiceError> {
+        self.person_call(crate::LockedAction::ViewFiles)?;
+        let row = self.get_file_inner(id).await?;
+        let encrypted = row.name_encrypted.as_deref().ok_or(FileServiceError::InvalidRecord)?;
+        let master = session.master_key();
+        let material = self.shared_material(master, contacts, id, encrypted).await?;
+        let metadata = crate::row_keys::open(master, id, encrypted, &material)?.metadata;
+        Ok(FileRecord {
+            shared_root_id: material.shared_id().map(str::to_owned),
+            ..file_record(row, metadata.name, metadata.mime_type)
+        })
     }
 
     /// The record of a row, its name opened with the key the row has.
@@ -492,14 +545,18 @@ impl Client {
         Ok(file_record(entry, metadata.name, metadata.mime_type))
     }
 
+    /// `shared_folder_id` is the shared folder the person was shown: `parent_id` itself or a folder
+    /// above it. The new folder's key goes to its members only when this says so.
     pub async fn create_folder(
         &self,
         session: &Session,
         name: &str,
         parent_id: Option<String>,
+        shared_folder_id: Option<&str>,
     ) -> Result<FileRecord, FileServiceError> {
         self.person_call(crate::LockedAction::MutateFiles)?;
-        self.create_folder_inner(session, name, parent_id).await
+        self.create_folder_inner(session, name, parent_id, shared_folder_id)
+            .await
     }
 
     pub(crate) async fn create_folder_inner(
@@ -507,7 +564,10 @@ impl Client {
         session: &Session,
         name: &str,
         parent_id: Option<String>,
+        shared_folder_id: Option<&str>,
     ) -> Result<FileRecord, FileServiceError> {
+        #[cfg(not(all(feature = "store", feature = "uploads")))]
+        let _ = shared_folder_id;
         self.check_backup_create_in(parent_id.as_deref()).await?;
         let (item, name_encrypted) = session.seal_new_folder(name)?;
         let request = api::CreateFolder {
@@ -519,6 +579,16 @@ impl Client {
         if entry.id != item.as_str() {
             return Err(FileServiceError::ItemIdMismatch);
         }
+        #[cfg(all(feature = "store", feature = "uploads"))]
+        self.queue_item_key(
+            AddedItem {
+                id: item.as_str(),
+                is_folder: true,
+                moved: false,
+            },
+            request.parent_id.as_deref(),
+            shared_folder_id,
+        );
         self.open_record(session, entry).await
     }
 
@@ -556,17 +626,31 @@ impl Client {
             )
             .await
             .map_err(map_client_error)?;
+        same_item(entry, &updated)?;
         self.open_record(session, updated).await
     }
 
+    /// `shared_folder_id` is the shared folder the person was shown as the destination: `parent_id`
+    /// itself or a folder above it. The keys of what moved go to its members only when this says
+    /// so. An item somebody else shares with this account is not moved (`KeyUnavailable`).
     pub async fn move_entry(
         &self,
         session: &Session,
         entry: &FileEntry,
         parent_id: Option<String>,
+        shared_folder_id: Option<&str>,
     ) -> Result<FileRecord, FileServiceError> {
         self.person_call(crate::LockedAction::MutateFiles)?;
-        self.move_entry_under(Rule::App, session, entry, parent_id).await
+        self.move_entry_under(Rule::App, session, entry, parent_id, shared_folder_id)
+            .await
+    }
+
+    /// Refuses a change of an item somebody else shares with this account: those are read-only.
+    async fn refuse_shared_with_me(&self, entry: &FileEntry) -> Result<(), FileServiceError> {
+        if self.is_shared_with_me(entry).await? {
+            return Err(FileServiceError::KeyUnavailable);
+        }
+        Ok(())
     }
 
     /// A move is checked twice: the row that moves, and its destination as a
@@ -577,20 +661,37 @@ impl Client {
         session: &Session,
         entry: &FileEntry,
         parent_id: Option<String>,
+        shared_folder_id: Option<&str>,
     ) -> Result<FileRecord, FileServiceError> {
+        #[cfg(not(all(feature = "store", feature = "uploads")))]
+        let _ = shared_folder_id;
         refuse_managed(entry)?;
         self.check_backup_mutation(rule, &entry.id, Mutation::Move).await?;
         self.check_backup_create_in(parent_id.as_deref()).await?;
+        self.refuse_shared_with_me(entry).await?;
+        self.keep_keys_before_leaving(entry, Leaving::Move(parent_id.as_deref()))
+            .await?;
         let updated = self
             .execute(
                 &api::update(&entry.id),
                 &api::UpdateFile {
                     name_encrypted: None,
-                    parent_id: Some(parent_id),
+                    parent_id: Some(parent_id.clone()),
                 },
             )
             .await
             .map_err(map_client_error)?;
+        #[cfg(all(feature = "store", feature = "uploads"))]
+        self.queue_item_key(
+            AddedItem {
+                id: &entry.id,
+                is_folder: entry.is_folder,
+                moved: true,
+            },
+            parent_id.as_deref(),
+            shared_folder_id,
+        );
+        same_item(entry, &updated)?;
         self.open_record(session, updated).await
     }
 
@@ -599,6 +700,7 @@ impl Client {
         self.execute(&api::trash(id), &()).await.map(|_| ())
     }
 
+    /// An item somebody else shares with this account is not trashed (`KeyUnavailable`).
     pub async fn trash_entry(&self, entry: &FileEntry) -> Result<(), FileServiceError> {
         self.person_call(crate::LockedAction::MutateFiles)?;
         self.trash_entry_under(Rule::App, entry).await
@@ -607,6 +709,8 @@ impl Client {
     pub(crate) async fn trash_entry_under(&self, rule: Rule, entry: &FileEntry) -> Result<(), FileServiceError> {
         refuse_managed(entry)?;
         self.check_backup_mutation(rule, &entry.id, Mutation::Trash).await?;
+        self.refuse_shared_with_me(entry).await?;
+        self.keep_keys_before_leaving(entry, Leaving::Trash).await?;
         self.execute(&api::trash(&entry.id), &())
             .await
             .map(|_| ())
@@ -622,6 +726,12 @@ impl Client {
         for entry in entries {
             self.check_backup_mutation(Rule::App, &entry.id, Mutation::Trash)
                 .await?;
+        }
+        for entry in entries {
+            self.refuse_shared_with_me(entry).await?;
+        }
+        for entry in entries {
+            self.keep_keys_before_leaving(entry, Leaving::Trash).await?;
         }
         let value: Value = self
             .execute(
@@ -651,9 +761,16 @@ impl Client {
     /// "Back up again" finds a restored device folder (Amendment 12). A copy
     /// the pass recorded as trashed stays recorded so; it is never uploaded
     /// twice.
+    ///
+    /// An item somebody else added to a shared folder, or a folder that holds
+    /// one, is refused with [`FileServiceError::KeyUnavailable`] when it would
+    /// come back outside that shared folder and the owner has no copy of its
+    /// key: there it would not open. Restoring the shared folder first brings
+    /// it back.
     pub async fn restore_entry(&self, entry: &FileEntry) -> Result<(), FileServiceError> {
         self.person_call(crate::LockedAction::MutateFiles)?;
         refuse_managed(entry)?;
+        self.keep_keys_before_restore(entry).await?;
         self.execute(&api::restore(&entry.id), &())
             .await
             .map(|_| ())
@@ -826,6 +943,11 @@ impl Client {
     }
 }
 
+fn unopened_record(entry: FileEntry) -> FileRecord {
+    let kind = if entry.is_folder { "folder" } else { "file" };
+    file_record(entry, format!("Encrypted {kind}"), None)
+}
+
 fn file_record(entry: FileEntry, name: String, mime_type: Option<String>) -> FileRecord {
     let managed_by = entry.extra.get("managed_by").and_then(Value::as_str).map(str::to_owned);
     let storage_country = entry
@@ -845,7 +967,17 @@ fn file_record(entry: FileEntry, name: String, mime_type: Option<String>) -> Fil
         size_bytes: entry.size_bytes,
         managed_by,
         storage_country,
+        shared_root_id: None,
         wire: entry,
+    }
+}
+
+/// Refuses the server's answer to a change of `entry` when it is about another item.
+fn same_item(entry: &FileEntry, answer: &FileEntry) -> Result<(), FileServiceError> {
+    if answer.id.eq_ignore_ascii_case(&entry.id) {
+        Ok(())
+    } else {
+        Err(FileServiceError::ItemIdMismatch)
     }
 }
 
@@ -863,6 +995,7 @@ impl From<RowKeyError> for FileServiceError {
     fn from(error: RowKeyError) -> Self {
         match error {
             RowKeyError::Unavailable => Self::KeyUnavailable,
+            RowKeyError::SenderKeyChanged => Self::SenderKeyChanged,
             RowKeyError::Client(error) => Self::Client(error),
         }
     }
@@ -874,6 +1007,7 @@ impl From<GuardError> for FileServiceError {
             GuardError::Refused(protected) => Self::Protected(protected),
             // A parent loop or an over-deep tree is a broken server answer.
             GuardError::Unknown => Self::InvalidRecord,
+            GuardError::SharedWithMe => Self::KeyUnavailable,
             GuardError::Client(error) => map_client_error(error),
         }
     }

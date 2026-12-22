@@ -7,7 +7,7 @@ use beebeeb_api::flows::LockState;
 use super::lock::*;
 use super::*;
 use crate::contacts::ContactServiceError;
-use crate::downloads::{DownloadFile, DownloadService, DownloadServiceError};
+use crate::downloads::{DownloadFile, DownloadService, DownloadServiceError, SealedFile};
 use crate::files::{FileRecord, FileServiceError};
 use crate::shares::ShareServiceError;
 use crate::sync::SyncLoopError;
@@ -78,6 +78,7 @@ fn a_file() -> DownloadFile {
         chunk_size_bytes: 1,
         chunk_count: 1,
         object_version_id: "v".into(),
+        shared_with_me: false,
     }
 }
 
@@ -93,6 +94,7 @@ async fn a_locked_screen_refuses_every_call_a_person_drives_and_sends_nothing() 
     let row = record.wire();
     let file = a_file();
     let mut local = beebeeb_store::Store::open_in_memory().unwrap();
+    let shared_store = Mutex::new(beebeeb_store::Store::open_in_memory().unwrap());
     let mut count = 0;
 
     // The key does not leave core.
@@ -101,13 +103,17 @@ async fn a_locked_screen_refuses_every_call_a_person_drives_and_sends_nothing() 
     refused!(count:
         "list_files" => client.list_files(None, false).await,
         "list_file_records_page" => client.list_file_records_page(&session, None, false, None, 10).await,
+        "shared_folder_page" => client
+            .shared_folder_page(&shared_store, "0b3c7a52-5d0e-4f1a-9d2e-1c6f3a8b9e02", None, None, 10, Default::default(), |_| true)
+            .await,
         "get_file" => client.get_file("file-1").await,
         "get_file_record" => client.get_file_record(&session, "file-1").await,
+        "shared_file_record" => client.shared_file_record(&session, &shared_store, "file-1").await,
         "file_versions" => client.file_versions("file-1").await,
         "storage_usage" => client.storage_usage().await,
-        "create_folder" => client.create_folder(&session, "folder", None).await,
+        "create_folder" => client.create_folder(&session, "folder", None, None).await,
         "rename_entry" => client.rename_entry(&session, row, "new name").await,
-        "move_entry" => client.move_entry(&session, row, None).await,
+        "move_entry" => client.move_entry(&session, row, None, None).await,
         "trash_file" => client.trash_file("file-1").await,
         "trash_entry" => client.trash_entry(row).await,
         "trash_entries" => client.trash_entries(std::slice::from_ref(row)).await,
@@ -120,6 +126,7 @@ async fn a_locked_screen_refuses_every_call_a_person_drives_and_sends_nothing() 
         "downloads.video_range" => downloads.video_range(&file, 0..1).await,
         "downloads.read_range" => downloads.read_range(&file, 0..1).await,
         "downloads.range_reader" => downloads.range_reader(&file),
+        "downloads.open_sealed" => downloads.open_sealed(&SealedFile::default(), root.path(), None).await,
         "uploads.list" => uploads.list(),
         "uploads.pause" => uploads.pause(1, 1),
         "uploads.resume" => uploads.resume(1, 1),
@@ -134,6 +141,10 @@ async fn a_locked_screen_refuses_every_call_a_person_drives_and_sends_nothing() 
         "my_share_links" => client.my_share_links().await,
         "revoke_share_link" => client.revoke_share_link("share-1").await,
         "incoming_invites" => client.incoming_invites().await,
+        "shared_with_me" => client.shared_with_me(&shared_store).await,
+        "shared_item_names" => client
+            .shared_item_names(&shared_store, &["invite-1".to_owned()], Default::default(), |_| true)
+            .await,
         "sent_invites" => client.sent_invites().await,
         "deny_invite" => client.deny_invite("invite-1").await,
         "folder_links" => client.folder_links(None).await,
@@ -142,6 +153,7 @@ async fn a_locked_screen_refuses_every_call_a_person_drives_and_sends_nothing() 
         "close_file_request" => client.close_file_request("request-1").await,
         "fetch_contact_public_key" => client.fetch_contact_public_key(OWNER).await,
         "observe_contact_key_from_server" => client.observe_contact_key_from_server(&mut local, OWNER, 1).await,
+        "accept_sender_key" => client.accept_sender_key(&shared_store, "person@beebeeb.io", &[0; 32], 1).await,
         "accept_shown_contact_key" => client.accept_shown_contact_key(&mut local, OWNER, &[0; 32], 1),
     );
     // The account, its devices and its settings.
@@ -163,7 +175,7 @@ async fn a_locked_screen_refuses_every_call_a_person_drives_and_sends_nothing() 
         "list_account_sessions" => client.list_account_sessions().await,
         "revoke_account_session" => client.revoke_account_session("session-1").await,
     );
-    assert_eq!(count, 55, "every call above was refused");
+    assert_eq!(count, 61, "every call above was refused");
     assert_eq!(server.requests().len(), 0, "a refused call sends nothing");
     assert_eq!(
         client.lock_state(),
@@ -540,7 +552,7 @@ fn every_public_call_asks_the_lock_or_is_listed_as_ungated() {
             "{file}: the public functions that do not ask the lock"
         );
     }
-    assert_eq!(gated, 114, "the public functions that ask the lock");
+    assert_eq!(gated, 116, "the public functions that ask the lock");
 }
 
 /// Every `pub fn` and `pub async fn` of one source file, free or in an `impl`, with its body.
@@ -649,7 +661,7 @@ fn no_public_entry_point_reaches_the_ungated_internals_without_asking_the_lock()
     assert!(files.len() >= 40, "{} source files", files.len());
     assert!(walked >= 300, "{walked} public functions");
     assert_eq!(
-        asking, 101,
+        asking, 105,
         "public entry points that reach an ungated internal and ask the lock"
     );
 }

@@ -22,6 +22,7 @@ mod archives;
 mod auth;
 mod client;
 mod files;
+mod item_keys;
 mod settings;
 mod sharing;
 mod transfers;
@@ -251,15 +252,27 @@ impl ServiceError {
 /// Whether `error` says a row's own key cannot be read, by itself or inside the service error
 /// that hands it on (whose source skips it).
 fn key_unavailable(error: &(dyn std::error::Error + 'static)) -> bool {
-    use beebeeb_client::{archives::ArchiveServiceError, downloads::DownloadServiceError, files::FileServiceError};
+    use beebeeb_client::{
+        archives::ArchiveServiceError, downloads::DownloadServiceError, files::FileServiceError,
+        uploads::UploadServiceError,
+    };
     matches!(
         error.downcast_ref(),
         Some(FileServiceError::KeyUnavailable | FileServiceError::Download(DownloadServiceError::KeyUnavailable))
     ) || matches!(error.downcast_ref(), Some(DownloadServiceError::KeyUnavailable))
+        || matches!(error.downcast_ref(), Some(UploadServiceError::SharedWithMe))
         || matches!(
             error.downcast_ref(),
             Some(ArchiveServiceError::Download(DownloadServiceError::KeyUnavailable))
         )
+}
+
+/// Whether `error` says the person who shares the item has another key than this device remembers,
+/// by itself or inside the service error that hands it on.
+fn sender_key_changed(error: &(dyn std::error::Error + 'static)) -> bool {
+    use beebeeb_client::{downloads::DownloadServiceError, files::FileServiceError};
+    matches!(error.downcast_ref(), Some(FileServiceError::SenderKeyChanged))
+        || matches!(error.downcast_ref(), Some(DownloadServiceError::SenderKeyChanged))
 }
 
 pub(crate) fn map_client_error(error: impl std::error::Error + 'static) -> ServiceError {
@@ -267,6 +280,11 @@ pub(crate) fn map_client_error(error: impl std::error::Error + 'static) -> Servi
     loop {
         if key_unavailable(current) {
             return ServiceError::KeyUnavailable;
+        }
+        if sender_key_changed(current) {
+            return ServiceError::ShareRefused {
+                code: "peer_key_changed".to_owned(),
+            };
         }
         if let Some(file) = current.downcast_ref::<beebeeb_client::files::FileServiceError>() {
             match file {
@@ -278,6 +296,17 @@ pub(crate) fn map_client_error(error: impl std::error::Error + 'static) -> Servi
                         detail: protected.message.to_string(),
                     };
                 }
+                beebeeb_client::files::FileServiceError::ShareEnded => {
+                    return ServiceError::ShareRefused {
+                        code: "share_ended".to_owned(),
+                    };
+                }
+                beebeeb_client::files::FileServiceError::SharedFolderGone => {
+                    return ServiceError::ShareRefused {
+                        code: "folder_gone".to_owned(),
+                    };
+                }
+                beebeeb_client::files::FileServiceError::CustodyNotRecorded => return ServiceError::Storage,
                 _ => {}
             }
         }

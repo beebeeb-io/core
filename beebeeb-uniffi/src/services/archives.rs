@@ -135,6 +135,10 @@ pub struct ArchiveExtractOptions {
     pub destination: ArchiveDestination,
     /// The device's free disk (staged files need room for the largest one).
     pub device_free_bytes: Option<u64>,
+    /// The shared folder the person was shown: the destination itself or a folder above it. The
+    /// keys of what is extracted go to its members only when this says so.
+    #[uniffi(default = None)]
+    pub shared_folder_id: Option<String>,
 }
 
 /// One archive event (`kind`: `"model"`, `"read_failed"`, `"finished"`).
@@ -255,6 +259,7 @@ impl ArchiveServiceHandle {
                 ArchiveDestination::NextToArchive => ExtractDestination::NextToArchive,
                 ArchiveDestination::Folder { parent_id } => ExtractDestination::Folder(parent_id),
             },
+            shared_folder_id: options.shared_folder_id,
             device_free_bytes: options.device_free_bytes,
             wifi_only,
             upload_disk_limit: Some(disk_limit),

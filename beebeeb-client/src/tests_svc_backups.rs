@@ -118,7 +118,7 @@ async fn app_new_folder_in_a_device_folder_is_refused() {
     let session = Session::from_parts_for_test("https://api.example", "token", "owner", [9; 32], 1).unwrap();
 
     let error = client
-        .create_folder(&session, "Mine", Some(DEVICE.into()))
+        .create_folder(&session, "Mine", Some(DEVICE.into()), None)
         .await
         .unwrap_err();
 
@@ -129,6 +129,8 @@ async fn app_new_folder_in_a_device_folder_is_refused() {
 #[tokio::test]
 async fn app_may_delete_a_device_backup() {
     let mut replies = ancestors(DEVICE);
+    // The folder above it is not shared, so there is no key to keep first.
+    replies.push(b"{}".to_vec());
     replies.push(br#"{"message":"trashed","trashed_count":1}"#.to_vec());
     let transport = scripted(replies);
     let client = client(&transport);

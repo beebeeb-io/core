@@ -43,6 +43,19 @@ pub struct Published {
     pub skipped: u64,
 }
 
+/// The owner's own copy of the key of an item somebody else added (base64).
+#[derive(Clone, Serialize)]
+pub struct OwnerKey {
+    pub owner_wrapped_file_key: String,
+}
+crate::redacted_debug!(OwnerKey; show: []; hide: [owner_wrapped_file_key]);
+
+/// `adopted` is false when the item has an owner's copy already: that one stays.
+#[derive(Debug, Clone, Deserialize)]
+pub struct OwnerKeyKept {
+    pub adopted: bool,
+}
+
 pub fn custody(folder_id: &str) -> Endpoint<(), Custody> {
     Endpoint::new(
         Method::Get,
@@ -61,6 +74,14 @@ pub fn keys(folder_id: &str, cursor: Option<&str>) -> Endpoint<(), KeyPage> {
         path.push_str(&component(cursor));
     }
     Endpoint::new(Method::Get, path, false)
+}
+
+pub fn keep_owner_key(file_id: &str) -> Endpoint<OwnerKey, OwnerKeyKept> {
+    Endpoint::new(
+        Method::Post,
+        format!("/api/v1/files/{}/owner-key", component(file_id)),
+        true,
+    )
 }
 
 /// Insert-only: a key the folder already holds for an item stays as it is.

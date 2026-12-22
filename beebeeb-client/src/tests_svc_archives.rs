@@ -330,6 +330,7 @@ fn put_row(
         chunk_size_bytes: stride,
         chunk_count: count,
         object_version_id: "listed-version".into(),
+        shared_with_me: false,
     }
 }
 
@@ -532,6 +533,7 @@ fn options(destination: ExtractDestination) -> ExtractOptions {
     ExtractOptions {
         selection: Selection::All,
         destination,
+        shared_folder_id: None,
         device_free_bytes: None,
         wifi_only: false,
         upload_disk_limit: None,

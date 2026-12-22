@@ -150,6 +150,7 @@ impl UploadService {
             name: request.name,
             mime_type: request.mime_type,
             parent_id: request.parent_id,
+            shared_folder_id: request.shared_folder_id,
             wifi_only: request.wifi_only,
             disk_limit: request.disk_limit,
             file_id,
@@ -364,7 +365,9 @@ impl UploadService {
                     match &error {
                         UploadServiceError::StaleBaseVersion => self.fail(transfer.id, STALE_BASE_VERSION, now_ms)?,
                         UploadServiceError::QuotaFull => self.fail(transfer.id, QUOTA_EXCEEDED, now_ms)?,
-                        UploadServiceError::HostileChunkPlan | UploadServiceError::Protected(_) => {
+                        UploadServiceError::HostileChunkPlan
+                        | UploadServiceError::Protected(_)
+                        | UploadServiceError::SharedWithMe => {
                             self.fail(transfer.id, "upload cannot be started", now_ms)?;
                         }
                         UploadServiceError::Client(error) if steps::file_is_gone(error, &record) => {
