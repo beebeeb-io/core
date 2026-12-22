@@ -142,7 +142,7 @@ async fn a_locked_screen_refuses_every_call_a_person_drives_and_sends_nothing() 
         "close_file_request" => client.close_file_request("request-1").await,
         "fetch_contact_public_key" => client.fetch_contact_public_key(OWNER).await,
         "observe_contact_key_from_server" => client.observe_contact_key_from_server(&mut local, OWNER, 1).await,
-        "accept_contact_key_from_server" => client.accept_contact_key_from_server(&mut local, OWNER, 1).await,
+        "accept_shown_contact_key" => client.accept_shown_contact_key(&mut local, OWNER, &[0; 32], 1),
     );
     // The account, its devices and its settings.
     refused!(count:
@@ -401,7 +401,12 @@ fn every_public_call_asks_the_lock_or_is_listed_as_ungated() {
         ("files.rs", include_str!("../files.rs"), &[]),
         ("settings.rs", include_str!("../settings.rs"), &[]),
         ("contacts.rs", include_str!("../contacts.rs"), &[]),
-        ("shares.rs", include_str!("../shares.rs"), &[]),
+        (
+            "shares.rs",
+            include_str!("../shares.rs"),
+            // `share_call` gates what goes on the session; a received link needs no account.
+            &["share_ok", "anonymous", "download_received_file"],
+        ),
         ("sync.rs", include_str!("../sync.rs"), &[]),
         ("auth/account.rs", include_str!("../auth/account.rs"), &[]),
         (
@@ -535,7 +540,7 @@ fn every_public_call_asks_the_lock_or_is_listed_as_ungated() {
             "{file}: the public functions that do not ask the lock"
         );
     }
-    assert_eq!(gated, 104, "the public functions that ask the lock");
+    assert_eq!(gated, 111, "the public functions that ask the lock");
 }
 
 /// Every `pub fn` and `pub async fn` of one source file, free or in an `impl`, with its body.
@@ -612,6 +617,8 @@ fn no_public_entry_point_reaches_the_ungated_internals_without_asking_the_lock()
         "devices.rs start_device_link_for_sign_in",
         // Account-free: a share view opened with its own key.
         "downloads.rs share_view_download",
+        // Account-free: a received link's file, opened with its own key.
+        "shares.rs download_received_file",
         // The archive service's clean-up of its own staged files when it is made.
         "uploads/queue.rs cancel_sources_matching",
     ];
@@ -642,7 +649,7 @@ fn no_public_entry_point_reaches_the_ungated_internals_without_asking_the_lock()
     assert!(files.len() >= 40, "{} source files", files.len());
     assert!(walked >= 300, "{walked} public functions");
     assert_eq!(
-        asking, 93,
+        asking, 100,
         "public entry points that reach an ungated internal and ask the lock"
     );
 }
@@ -668,7 +675,7 @@ fn core_calls_the_ungated_twin_never_the_gated_call() {
         .collect();
     twins.sort();
     twins.dedup();
-    assert_eq!(twins.len(), 18, "{twins:?}");
+    assert_eq!(twins.len(), 19, "{twins:?}");
     let called: Vec<(String, usize)> = twins
         .into_iter()
         .map(|name| {

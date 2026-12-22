@@ -28,7 +28,7 @@ pub mod wordlist;
 pub use bundle::{bundle_files, unbundle_files};
 pub use crypto::{
     TransferKeypair, derive_sas, derive_shared_secret, derive_transfer_key, generate_keypair, sas_to_words,
-    session_salt,
+    session_salt, shared_secret_with,
 };
 pub use encrypt::{decrypt_transfer, encrypt_transfer};
 pub use payload::{linking_payload, parse_linking_payload};

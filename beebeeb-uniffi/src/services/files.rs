@@ -1,11 +1,13 @@
-use beebeeb_client::files::{FILE_LIST_PAGE_CAP, delete_forever_confirmed, empty_trash, local_file_page, timestamp_ms};
+use beebeeb_client::files::{
+    FILE_LIST_PAGE_CAP, delete_forever_confirmed, empty_trash, local_child_names, local_file_page, timestamp_ms,
+};
 use beebeeb_client::sync::conflict_state;
 use beebeeb_core::sync::conflict::{AuthenticatedVersionId, VersionInfo};
 use beebeeb_store::{Node, NodeScope, NodeSort};
 use serde_json::Value;
 
 use super::*;
-use crate::drive_rules::{PreviewKind, keep_both_name, kind_of};
+use crate::drive_rules::{NewItemKind, NewNameCheck, PreviewKind, check_new_name, keep_both_name, kind_of};
 
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FileData {
@@ -54,6 +56,11 @@ impl From<&FileRecord> for FileData {
         let text = |key: &str| extra.get(key).and_then(Value::as_str);
         let flag = |key: &str| extra.get(key).and_then(Value::as_bool).unwrap_or(false);
         Self {
+            // A version still being read states its own plain size; the row's is the sealed one.
+            size_bytes: version
+                .and_then(|version| version.get("plaintext_size_bytes"))
+                .and_then(Value::as_u64)
+                .unwrap_or(value.size_bytes),
             system_role: text("system_role").map(str::to_owned),
             name_encrypted: value.wire().name_encrypted.clone().unwrap_or_default(),
             created_at_ms: text("created_at").and_then(timestamp_ms),
@@ -68,14 +75,16 @@ impl From<&FileRecord> for FileData {
                 .and_then(|count| u32::try_from(count).ok()),
             share_count: extra.get("share_count").and_then(Value::as_u64).unwrap_or(0),
             is_starred: flag("is_starred"),
-            has_thumbnail: flag("has_thumbnail"),
+            // A server file answer states the thumbnails' sizes instead of `has_thumbnail`.
+            has_thumbnail: flag("has_thumbnail")
+                || flag("has_large_thumbnail")
+                || extra.get("thumbnail_bytes").and_then(Value::as_u64).unwrap_or(0) > 0,
             id: value.id.clone(),
             parent_id: value.parent_id.clone(),
             name: value.name.clone(),
             mime_type: value.mime_type.clone(),
             is_folder: value.is_folder,
             is_trashed: value.is_trashed,
-            size_bytes: value.size_bytes,
             managed_by: value.managed_by.clone(),
             storage_country: value.storage_country.clone(),
         }
@@ -345,13 +354,33 @@ impl FileServiceHandle {
         self.local_page(&store, scope, sort.into(), after, limit, |_| true)
     }
 
-    pub fn trash_page(
+    /// [`check_new_name`] against the names a folder of the local store holds, without `except`
+    /// (the item being renamed).
+    pub fn check_name_in(
         &self,
         store: Arc<StoreHandle>,
-        after: Option<String>,
-        limit: u16,
-    ) -> Result<Arc<FilePageHandle>, ServiceError> {
-        self.local_page(&store, NodeScope::Trash, NodeSort::Modified, after, limit, |_| true)
+        parent_id: Option<String>,
+        except: Option<String>,
+        name: String,
+        extension: Option<String>,
+        kind: NewItemKind,
+    ) -> Result<NewNameCheck, ServiceError> {
+        let taken = local_child_names(&self.root.client, &store.store, parent_id.as_deref(), except.as_deref())
+            .map_err(map_client_error)?;
+        Ok(check_new_name(name, extension, kind, taken))
+    }
+
+    /// [`keep_both_name`] against the names a folder of the local store holds.
+    pub fn keep_both_name_in(
+        &self,
+        store: Arc<StoreHandle>,
+        parent_id: Option<String>,
+        name: String,
+        is_folder: bool,
+    ) -> Result<String, ServiceError> {
+        let taken =
+            local_child_names(&self.root.client, &store.store, parent_id.as_deref(), None).map_err(map_client_error)?;
+        Ok(keep_both_name(name, is_folder, taken))
     }
 
     /// A page may be empty and still have a next one.
@@ -427,7 +456,7 @@ impl FileServiceHandle {
             .store
             .lock()
             .map_err(|_| ServiceError::unavailable())?
-            .child_names(file.parent_id.as_deref())
+            .child_names(file.parent_id.as_deref(), None)
             .map_err(|_| ServiceError::new(ServiceErrorKind::Storage))?;
         let upload_id = uploads.enqueue(UploadEnqueueData {
             source_path,

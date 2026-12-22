@@ -104,16 +104,20 @@ const PAUSED: &str = "Uploads are paused on this account.";
 const CANCELLED: &str =
     "This trial was cancelled, so uploads and backup are off. You can still browse and download your files.";
 
-/// Reads `GET /api/v1/onboarding` (signed in) or `GET /api/v1/billing/subscription`. `None`
-/// means the body says nothing usable: ask the other one, else keep the last answer, so a bad
-/// answer never locks anyone out or opens a read-only vault. A usable document wins: the
-/// subscription cannot tell a working allowance vault from one that needs a plan.
-pub fn plan_answer(body: &str) -> Option<PlanAnswer> {
-    let v: Value = serde_json::from_str(body).ok()?;
-    if v.get("schema").is_some() {
-        document_answer(&v)
-    } else {
-        subscription_answer(&v)
+/// `document` is `GET /api/v1/onboarding` (signed in), `subscription` is
+/// `GET /api/v1/billing/subscription`; pass what answered. The document decides what the account
+/// may do (the subscription cannot tell a working allowance vault from one that needs a plan);
+/// only the subscription names the plan. `None` means neither says anything usable: keep the last
+/// answer, so a bad answer never locks anyone out or opens a read-only vault.
+pub fn plan_answer(document: Option<&str>, subscription: Option<&str>) -> Option<PlanAnswer> {
+    let parse = |body: Option<&str>| serde_json::from_str::<Value>(body?).ok();
+    let plan = parse(subscription).as_ref().and_then(subscription_answer);
+    match parse(document).as_ref().and_then(document_answer) {
+        Some(answer) => Some(PlanAnswer {
+            plan_name: plan.and_then(|plan| plan.plan_name),
+            ..answer
+        }),
+        None => plan,
     }
 }
 
@@ -159,7 +163,9 @@ fn document_answer(v: &Value) -> Option<PlanAnswer> {
                     })
             })
         }
-        _ => lapsed(deletion),
+        Some("account_lapsed") => lapsed(deletion),
+        // Frozen, billing read-only or suspended: nothing about a trial.
+        _ => PlanAnswer::read_only("Your vault is read-only.".into()),
     })
 }
 
@@ -311,7 +317,8 @@ pub fn account_step(document: &str) -> Option<AccountStep> {
     for step in v["steps"].as_array()? {
         let Some(id) = step["id"].as_str() else { continue };
         let status = step["status"].as_str().unwrap_or_default();
-        if id == "done" || status == "done" {
+        // A plan step is no screen in front of the files: `plan_answer` says why uploads are paused.
+        if id == "done" || status == "done" || matches!(id, "choose_plan" | "start_trial" | "subscribe") {
             continue;
         }
         // An unknown status reads as blocked; a step that does not say it is optional is required.

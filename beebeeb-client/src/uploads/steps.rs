@@ -20,15 +20,28 @@ impl UploadService {
         // first: a new file is a create in its folder, a new version is a
         // write to the file.
         if record.backup_local_identifier.is_none() {
-            match &record.replacement {
+            match record.replacement.as_mut() {
                 Some(replacement) => {
+                    let row = self.client.get_file_inner(&replacement.file_id).await?;
                     self.client
-                        .check_backup_mutation(
+                        .check_backup_row(
                             crate::backup_guard::Rule::App,
-                            &replacement.file_id,
+                            &row,
                             beebeeb_core::backup::Mutation::Write,
                         )
-                        .await?
+                        .await?;
+                    // The file may have been renamed while the upload waited: the new version
+                    // carries the name it has now, not the one it was queued with.
+                    if let Some(sealed) = row.name_encrypted
+                        && let Ok(current) =
+                            decrypt_file_metadata(session_key.master_key(), &replacement.file_id, &sealed)
+                    {
+                        let served = current.version.map(|version| version.counter);
+                        replacement.previous_version_counter = replacement.previous_version_counter.max(served);
+                        replacement.current_version_metadata_encrypted = sealed;
+                        record.name = current.name;
+                        record.mime_type = current.mime_type;
+                    }
                 }
                 None => self.client.check_backup_create_in(record.parent_id.as_deref()).await?,
             }
@@ -188,14 +201,21 @@ impl UploadService {
     ) -> Result<String, UploadServiceError> {
         let session_key = self.client.held_key()?;
         let version = planner.version_commitment().ok_or(UploadServiceError::Encryption)?;
-        if record.replacement.is_some() {
+        if let Some(replacement) = &record.replacement {
+            // The file keeps the chunk pin it records: an unrecorded one never becomes 2.
+            let current = decrypt_file_metadata(
+                session_key.master_key(),
+                &record.file_id,
+                &replacement.current_version_metadata_encrypted,
+            )
+            .map_err(|_| UploadServiceError::Encryption)?;
             #[allow(deprecated)]
             beebeeb_core::encrypt::encrypt_name_with_version(
                 session_key.master_key(),
                 &record.file_id,
                 &record.name,
                 record.mime_type.as_deref(),
-                ExpectedChunkFormat::V2,
+                current.chunk_format,
                 version,
             )
             .map_err(|_| UploadServiceError::Encryption)

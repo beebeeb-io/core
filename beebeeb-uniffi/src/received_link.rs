@@ -55,7 +55,11 @@ impl NativeClientHandle {
         token: String,
         secret: Option<SecretString>,
     ) -> Result<Arc<ReceivedLinkHandle>, ServiceError> {
-        if token.is_empty() || !token.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        if token.is_empty()
+            || !token
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        {
             return Err(ServiceError::InvalidInput);
         }
         Ok(Arc::new(ReceivedLinkHandle {
@@ -116,8 +120,9 @@ impl ReceivedLinkHandle {
             return Ok(link);
         }
         link.expires_at = body["expires_at"].as_str().and_then(unix_time);
-        link.needs_passphrase = body["requires_passphrase"] == true;
         link.is_bundle = body["share_type"] == "bundle";
+        // A bundle opens in the browser, with or without a passphrase.
+        link.needs_passphrase = !link.is_bundle && body["requires_passphrase"] == true;
         if link.needs_passphrase || link.is_bundle {
             return Ok(link);
         }
@@ -137,13 +142,16 @@ impl ReceivedLinkHandle {
         };
         link.name = Some(metadata.name.clone());
         link.mime_type = metadata.mime_type.clone();
-        *opened = body["file_id"].as_str().zip(link.size_bytes).map(|(file_id, size_bytes)| Opened {
-            file_id: file_id.to_owned(),
-            key,
-            metadata,
-            size_bytes,
-            passphrase,
-        });
+        *opened = body["file_id"]
+            .as_str()
+            .zip(link.size_bytes)
+            .map(|(file_id, size_bytes)| Opened {
+                file_id: file_id.to_owned(),
+                key,
+                metadata,
+                size_bytes,
+                passphrase,
+            });
         Ok(link)
     }
 

@@ -12,11 +12,11 @@ pub struct PlanAnswer {
     pub plan_name: Option<String>,
 }
 
-/// From the body of `GET /api/v1/onboarding` or `GET /api/v1/billing/subscription`. `None`
-/// means the body says nothing usable: ask the other one, else keep the last answer.
+/// From the bodies of `GET /api/v1/onboarding` (`document`) and `GET /api/v1/billing/subscription`;
+/// pass what answered. `None` means neither says anything usable: keep the last answer.
 #[uniffi::export]
-pub fn plan_answer(body: String) -> Option<PlanAnswer> {
-    plan_state::plan_answer(&body).map(|a| PlanAnswer {
+pub fn plan_answer(document: Option<String>, subscription: Option<String>) -> Option<PlanAnswer> {
+    plan_state::plan_answer(document.as_deref(), subscription.as_deref()).map(|a| PlanAnswer {
         may_upload: a.may_upload,
         read_only: a.read_only,
         needs_plan: a.needs_plan,

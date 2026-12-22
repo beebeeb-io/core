@@ -107,21 +107,19 @@ impl UploadService {
                 &replacement.current_version_metadata_encrypted,
             )
             .map_err(|_| UploadServiceError::Encryption)?;
-            if metadata.chunk_format != ExpectedChunkFormat::V2 {
-                return Err(UploadServiceError::Encryption);
-            }
-            // The new version is max(remembered, served) + 1: the metadata
-            // comes from the server, which could serve an older record and make
-            // this version reuse a counter already seen (crypto
-            // review, P3).
-            let served = metadata.version.ok_or(UploadServiceError::Encryption)?.counter;
+            // Either pin may be replaced: the new content is v2 under the recorded pin, with a
+            // version commitment (`completion_metadata`). The new version is
+            // max(remembered, served) + 1: the metadata comes from the server,
+            // which could serve an older record and make this version reuse a
+            // counter already seen (crypto review, P3).
+            let served = metadata.version.map(|version| version.counter);
             let remembered = self
                 .store
                 .lock()
                 .map_err(|_| UploadServiceError::State)?
                 .highest_file_version(&replacement.file_id)
                 .map_err(|_| UploadServiceError::State)?;
-            replacement.previous_version_counter = Some(remembered.map_or(served, |highest| highest.max(served)));
+            replacement.previous_version_counter = remembered.max(served);
         }
         let source_identity = source_identity(&request.source_path)?;
         let item_id = request

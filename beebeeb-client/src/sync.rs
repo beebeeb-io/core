@@ -1,4 +1,7 @@
-use std::{collections::BTreeMap, time::Duration};
+use std::{
+    collections::{BTreeMap, HashSet},
+    time::Duration,
+};
 
 use beebeeb_api::routes::sync::{self as api, Snapshot};
 use beebeeb_core::{
@@ -16,6 +19,7 @@ pub use beebeeb_core::sync::{IncompleteSnapshot, RemoteOp, SyncEngine};
 
 const MAX_CATCH_UP_PAGES: usize = 1024;
 const DEFAULT_EVENT_BYTES: usize = 1024 * 1024;
+const SNAPSHOT_PAGE: u16 = 1000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncWake {
@@ -136,21 +140,34 @@ impl Client {
         Err(SyncLoopError::TooManyPages)
     }
 
-    /// Fetch a snapshot and apply deletion authority only when the server
-    /// explicitly marks it complete at known cursors.
+    /// Walk the paged snapshot, writing each page as it arrives so an account of any size fits.
+    /// Stored rows are removed only after the walk reached its last page; a walk that stops short
+    /// only adds and updates.
     pub async fn refresh_sync_snapshot(&self, session: &Session, engine: &mut SyncEngine) -> Result<(), SyncLoopError> {
         self.work_call()?;
-        let answer = self.execute(&beebeeb_api::proposed::complete_snapshot(), &()).await?;
-        let nodes = open_snapshot_nodes(session, engine, &answer)?;
-        if answer.complete == Some(true) {
-            engine.apply_complete_snapshot(CompleteSnapshot::new(
-                nodes,
-                SyncPosition::new(answer.seq_id, answer.user_seq),
-            )?)?;
-        } else {
+        let generation = self.generation();
+        let mut listed = HashSet::new();
+        let mut names = BTreeMap::new();
+        let mut position = None;
+        let mut cursor: Option<String> = None;
+        loop {
+            let answer = self
+                .execute(&api::snapshot_page(SNAPSHOT_PAGE, cursor.as_deref()), &())
+                .await?;
+            // Another account's page is never written into this account's store.
+            if generation != self.generation() {
+                return Err(ClientError::StaleAccount.into());
+            }
+            let nodes = open_snapshot_nodes(session, engine, &answer, &mut names)?;
+            listed.extend(nodes.iter().map(|node| node.id));
+            let heads = *position.get_or_insert(SyncPosition::new(answer.seq_id, answer.user_seq));
             engine.observe_incomplete_snapshot(IncompleteSnapshot::new(nodes))?;
+            match answer.next_cursor {
+                None => return engine.finish_paged_snapshot(&listed, heads).map_err(Into::into),
+                Some(next) if cursor.as_ref() != Some(&next) => cursor = Some(next),
+                Some(_) => return Err(SyncLoopError::InvalidAnswer),
+            }
         }
-        Ok(())
     }
 
     /// Rebase from one authoritative snapshot after a per-account sequence
@@ -489,13 +506,14 @@ fn open_snapshot_nodes(
     session: &Session,
     engine: &SyncEngine,
     answer: &Snapshot,
+    names: &mut BTreeMap<Option<Uuid>, TakenNames>,
 ) -> Result<Vec<TreeNode>, SyncLoopError> {
     let mut nodes = answer
         .nodes
         .iter()
         .map(|wire| open_snapshot_node(session, wire))
         .collect::<Result<Vec<_>, _>>()?;
-    name_snapshot_clashes(engine, &mut nodes)?;
+    name_snapshot_clashes(engine, &mut nodes, names)?;
     Ok(nodes)
 }
 
@@ -504,34 +522,44 @@ fn open_snapshot_nodes(
 /// in the engine keeps it, otherwise the smallest id; every other one takes
 /// core's `drive_conflict_name` of its own name, in id order, clear of every
 /// sibling's real name. Undecryptable names take no name and clash with
-/// nothing.
-fn name_snapshot_clashes(engine: &SyncEngine, nodes: &mut [TreeNode]) -> Result<(), SyncLoopError> {
+/// nothing. `names` holds what earlier pages of the walk took in each folder
+/// (pages come in id order, so an earlier page's sibling keeps its name).
+fn name_snapshot_clashes(
+    engine: &SyncEngine,
+    nodes: &mut [TreeNode],
+    names: &mut BTreeMap<Option<Uuid>, TakenNames>,
+) -> Result<(), SyncLoopError> {
     let mut folders: BTreeMap<Option<Uuid>, Vec<usize>> = BTreeMap::new();
     for (index, node) in nodes.iter().enumerate() {
         if !node.name_undecryptable {
             folders.entry(node.parent_id).or_default().push(index);
         }
     }
-    for siblings in folders.values() {
-        let mut taken = TakenNames::new();
+    for (parent, siblings) in &folders {
+        let kept = names.entry(*parent).or_default();
+        let mut here = TakenNames::new();
         let mut clash = false;
         for &index in siblings {
-            clash |= taken.contains(&nodes[index].name);
-            taken.insert(&nodes[index].name);
+            clash |= kept.contains(&nodes[index].name) || here.contains(&nodes[index].name);
+            here.insert(&nodes[index].name);
         }
         if !clash {
+            for &index in siblings {
+                kept.insert(&nodes[index].name);
+            }
             continue;
         }
+        let mut taken = kept.clone();
         let mut order = Vec::with_capacity(siblings.len());
         for &index in siblings {
             let node = &nodes[index];
+            taken.insert(&node.name);
             let holds = engine.lookup_node(node.id)?.is_some_and(|known| {
                 known.parent_id == node.parent_id && !known.name_undecryptable && known.name == node.name
             });
             order.push((!holds, node.id, index));
         }
         order.sort_unstable();
-        let mut kept = TakenNames::new();
         for (_, _, index) in order {
             if kept.contains(&nodes[index].name) {
                 let renamed = drive_conflict_name(

@@ -414,6 +414,25 @@ impl DownloadEventStreamHandle {
 }
 
 #[derive(uniffi::Object)]
+pub struct RangeReaderHandle {
+    root: Arc<NativeClientHandle>,
+    service: Arc<DownloadService>,
+    reader: Mutex<beebeeb_client::downloads::RangeReader>,
+}
+
+#[uniffi::export]
+impl RangeReaderHandle {
+    /// The plaintext bytes from `start` up to `end`.
+    pub fn read(&self, start: u64, end: u64) -> Result<Vec<u8>, ServiceError> {
+        let mut reader = self.reader.lock().map_err(|_| ServiceError::unavailable())?;
+        self.root
+            .runtime
+            .block_on(self.service.read_with(&mut reader, start..end))
+            .map_err(map_client_error)
+    }
+}
+
+#[derive(uniffi::Object)]
 pub struct DownloadServiceHandle {
     pub(crate) root: Arc<NativeClientHandle>,
     pub(crate) service: Arc<DownloadService>,
@@ -448,7 +467,18 @@ impl DownloadServiceHandle {
             .map_err(map_client_error)
     }
 
-    /// The plaintext bytes from `start` up to `end`, for a video player.
+    /// A reader of one file for a player: it keeps what it has opened, so frame 0 is not fetched
+    /// again for every span.
+    pub fn range_reader(&self, file: DownloadData) -> Result<Arc<RangeReaderHandle>, ServiceError> {
+        let reader = self.service.range_reader(&file.into()).map_err(map_client_error)?;
+        Ok(Arc::new(RangeReaderHandle {
+            root: self.root.clone(),
+            service: self.service.clone(),
+            reader: Mutex::new(reader),
+        }))
+    }
+
+    /// The plaintext bytes from `start` up to `end`, for one read ([`Self::range_reader`] for more).
     pub fn read_range(&self, file: DownloadData, start: u64, end: u64) -> Result<Vec<u8>, ServiceError> {
         self.root
             .runtime

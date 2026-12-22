@@ -10,9 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added (native Drive for iPhone)
 
 - Keys and session: `beebeeb_core` key owner rule (uniffi `key_owner_check`, `key_owner_proof`, `key_owner_request`, `key_owner_verdict`); `NativeClientHandle.adopt_session`, `send` and `send_with_token` (core's request door, the last with a token no session holds) and `beebeeb_client` `Client::send_flow_with_token`; `LockFlowHandle`, the first binding of the two-level lock.
-- Files and transfers: paged folder, Trash and search reads, delete forever and empty Trash, duplicate, versions, storage usage, conflict state, upload replacement and events, download `save_to`, `read_range` and events, and the name, preview and thumbnail rules (`keep_both_name`, `may_touch_folder`, `check_new_name`, `preview_kind`, `preview_limits`, `thumbnail_policy`). `FileServiceHandle.rename` and `move_entry` now take the file id.
+- Files and transfers: paged folder and search reads (keyset cursor, store schema 5), name checks against one folder (`check_name_in`, `keep_both_name_in`), `RangeReaderHandle` for a player, the snapshot walked in pages, delete forever and empty Trash, duplicate, versions, storage usage, conflict state, upload replacement and events, download `save_to`, `read_range` and events, and the name, preview and thumbnail rules (`keep_both_name`, `may_touch_folder`, `check_new_name`, `preview_kind`, `preview_limits`, `thumbnail_policy`). `FileServiceHandle.rename` and `move_entry` now take the file id.
 - Sharing: links, invites, folder shares and activity, file requests and `ReceivedLinkHandle` on `ShareServiceHandle`, with `LinkState`.
-- Plan, account step and device linking: `plan_answer`, `plan_refusal`, `account_step`, `linking_words`, `linking_key`, `linking_payload`, `parse_linking_payload`.
+- Plan, account step and device linking: `plan_answer`, `plan_refusal`, `account_step`, `LinkingSession`, `linking_payload`, `parse_linking_payload`.
 - Swift, header and modulemap bindings regenerated (with `legacy-bindings`); Kotlin bindings are not.
 
 ### Added (key entry)

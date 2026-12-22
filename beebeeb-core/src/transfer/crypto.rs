@@ -47,6 +47,14 @@ pub fn derive_shared_secret(
     Ok(Zeroizing::new(*shared.as_bytes()))
 }
 
+/// [`derive_shared_secret`] for the peer's public key as the relay carries it.
+pub fn shared_secret_with(
+    my_secret: EphemeralSecret,
+    their_public: [u8; 32],
+) -> Result<Zeroizing<[u8; 32]>, CoreError> {
+    derive_shared_secret(my_secret, &PublicKey::from(their_public))
+}
+
 /// Derive the 32-byte AES-256 transfer key:
 /// `HKDF-SHA256(ikm = shared_secret, salt = session_id, info = "beebeeb-transfer-v1")`.
 pub fn derive_transfer_key(shared_secret: &[u8; 32], session_id: &[u8; 16]) -> [u8; 32] {

@@ -40,7 +40,8 @@ pub enum KeyOwnerVerdict {
     /// The server has nothing to prove the key against.
     Unverifiable,
     Unreachable,
-    /// The recovery check did not settle it: check again as [`KeyOwnerCheck::Unbound`].
+    /// The recovery check did not settle it: check again as [`KeyOwnerCheck::Unbound`]. The first
+    /// check still decides what `Unverifiable` and `Unreachable` mean: a bound key stays in use.
     AskPublicKey,
 }
 

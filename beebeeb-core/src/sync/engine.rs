@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::fmt;
 
 use chrono::Utc;
@@ -199,6 +199,52 @@ impl SyncEngine {
         }
         self.state.pending_ops = pending;
         self.replace_tree_on_persist = true;
+        self.persist()
+    }
+
+    /// End a paged snapshot walk that reached its last page, every page merged with
+    /// [`Self::observe_incomplete_snapshot`]: remove the stored rows no page listed, move to the
+    /// walk's `position` and replay the pending operations. Only the ids are held at once.
+    pub fn finish_paged_snapshot(
+        &mut self,
+        listed: &HashSet<Uuid>,
+        position: SyncPosition,
+    ) -> Result<(), SyncEngineError> {
+        if position.seq_id < self.state.position.seq_id || position.user_seq < self.state.position.user_seq {
+            return Err(SyncEngineError::SnapshotBehind {
+                current: self.state.position,
+                received: position,
+            });
+        }
+        let mut gone = self.store.node_ids()?;
+        gone.retain(|id| !listed.contains(id));
+        for id in &gone {
+            self.state.tree.remove(id);
+            self.persisted_state.tree.remove(id);
+        }
+        self.state.position = position;
+        self.state.applied_ops.clear();
+        self.state.change_anchor_floor = self.state.change_anchor_floor.max(position.seq_id);
+        self.state.pinned_files.retain(|id| listed.contains(id));
+        self.store.apply(&SyncStoreChanges {
+            upserted_nodes: Vec::new(),
+            deleted_node_ids: gone,
+            replace_non_tree_state: true,
+            metadata: Some(super::store::StoredSyncMetadata::from(&self.state)),
+        })?;
+        self.persisted_state.position = position;
+        self.persisted_state.applied_ops.clear();
+        self.persisted_state.change_anchor_floor = self.state.change_anchor_floor;
+        self.persisted_state.pinned_files.clone_from(&self.state.pinned_files);
+        let mut pending = self.state.pending_ops.clone();
+        for operation in &mut pending {
+            self.hydrate_target(&operation.op_type, &operation.payload)?;
+            operation.rollback = self.snapshot_for_rollback(&operation.op_type, &operation.payload);
+            if operation.op_type != "file_delete" {
+                let _ = self.apply_op_to_tree(&operation.op_type, &operation.payload);
+            }
+        }
+        self.state.pending_ops = pending;
         self.persist()
     }
 

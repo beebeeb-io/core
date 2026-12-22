@@ -48,6 +48,26 @@ pub fn timestamp_ms(text: &str) -> Option<i64> {
 /// Items one "empty Trash" call deletes: the server's batch limit.
 const TRASH_BATCH: u16 = 500;
 
+/// Rows one local page reads at most, so a search never holds the store for long.
+#[cfg(feature = "store")]
+const LOCAL_PAGE_READS: usize = 5000;
+
+/// The names a folder of the local store holds, without the item `except`.
+#[cfg(feature = "store")]
+pub fn local_child_names(
+    client: &Client,
+    store: &Mutex<beebeeb_store::Store>,
+    parent_id: Option<&str>,
+    except: Option<&str>,
+) -> Result<Vec<String>, FileServiceError> {
+    client.person_call(crate::LockedAction::ViewFiles)?;
+    store
+        .lock()
+        .map_err(|_| FileServiceError::InvalidRecord)?
+        .child_names(parent_id, except)
+        .map_err(|_| FileServiceError::InvalidRecord)
+}
+
 /// One page of the local store's tree ([`beebeeb_store::Store::node_page`]),
 /// in the shape a server listing has. The store holds no share, service or
 /// chunk facts: ask [`Client::get_file_record`] for those. `cursor` is the last
@@ -66,22 +86,16 @@ pub fn local_file_page(
     if limit == 0 || limit > FILE_LIST_PAGE_CAP {
         return Err(FileServiceError::ListingTooLarge);
     }
-    let offset = cursor
-        .map_or(Ok(0), str::parse)
-        .map_err(|_| FileServiceError::InvalidRecord)?;
-    let (nodes, next) = store
+    let (nodes, next_cursor) = store
         .lock()
         .map_err(|_| FileServiceError::InvalidRecord)?
-        .node_page(scope, sort, offset, usize::from(limit), keep)
+        .node_page(scope, sort, cursor, usize::from(limit), LOCAL_PAGE_READS, keep)
         .map_err(|_| FileServiceError::InvalidRecord)?;
     let files = nodes
         .into_iter()
         .map(|node| stored_record(&node.payload))
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(FileRecordPage {
-        files,
-        next_cursor: next.map(|offset| offset.to_string()),
-    })
+    Ok(FileRecordPage { files, next_cursor })
 }
 
 #[cfg(feature = "store")]
@@ -131,23 +145,45 @@ pub async fn delete_forever_confirmed(
 }
 
 /// Deletes the first batch of the Trash for good. `true`: more is left, so ask
-/// for a new token and call again.
+/// for a new token and call again. What may not be deleted (a service's folder,
+/// a row of the Backups tree) stays and does not stop the rest.
 pub async fn empty_trash(client: &Client, confirmation: &str) -> Result<(BulkFileResult, bool), FileServiceError> {
     client.person_call(crate::LockedAction::MutateFiles)?;
-    let listing: ListResponse = client
-        .execute(&api::list_page(None, true, None, Some(TRASH_BATCH)), &())
-        .await?;
-    let entries: Vec<FileEntry> = listing
-        .files
-        .into_iter()
-        .filter(|entry| refuse_managed(entry).is_ok())
-        .collect();
-    if entries.is_empty() {
-        return Ok((bulk_result(&Value::Null, "", "", ""), false));
+    let mut cursor: Option<String> = None;
+    loop {
+        let listing: ListResponse = client
+            .execute(&api::list_page(None, true, cursor.as_deref(), Some(TRASH_BATCH)), &())
+            .await?;
+        let mut known = listing
+            .files
+            .iter()
+            .map(|entry| (entry.id.clone(), entry.clone()))
+            .collect();
+        let mut entries = Vec::new();
+        for entry in listing.files {
+            if refuse_managed(&entry).is_err() {
+                continue;
+            }
+            match client
+                .check_backup_row_in(Rule::App, &entry, Mutation::DeletePermanently, &mut known)
+                .await
+            {
+                Ok(()) => entries.push(entry),
+                Err(GuardError::Refused(_)) => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        if !entries.is_empty() {
+            let result = client.send_delete_forever(&entries, Some(confirmation)).await?;
+            let more = listing.next_cursor.is_some() && !result.completed.is_empty();
+            return Ok((result, more));
+        }
+        // A page with nothing to delete must not hide the pages after it.
+        match listing.next_cursor {
+            Some(next) if cursor.as_ref() != Some(&next) => cursor = Some(next),
+            _ => return Ok((bulk_result(&Value::Null, "", "", ""), false)),
+        }
     }
-    let result = client.delete_forever_inner(&entries, Some(confirmation)).await?;
-    let more = listing.next_cursor.is_some() && !result.completed.is_empty();
-    Ok((result, more))
 }
 
 impl FileRecord {
@@ -299,7 +335,14 @@ impl Client {
         let files = response
             .files
             .into_iter()
-            .map(|entry| open_record(session, entry))
+            .map(|entry| match open_record(session, entry.clone()) {
+                // The Trash shows, and lets a person delete, what does not open.
+                Err(_) if trashed => {
+                    let kind = if entry.is_folder { "folder" } else { "file" };
+                    Ok(file_record(entry, format!("Encrypted {kind}"), None))
+                }
+                opened => opened,
+            })
             .collect::<Result<Vec<_>, _>>()?;
         Ok(FileRecordPage {
             files,
@@ -521,6 +564,15 @@ impl Client {
             self.check_backup_mutation(Rule::App, &entry.id, Mutation::DeletePermanently)
                 .await?;
         }
+        self.send_delete_forever(entries, confirmation).await
+    }
+
+    /// The bulk delete itself, for entries already checked.
+    async fn send_delete_forever(
+        &self,
+        entries: &[FileEntry],
+        confirmation: Option<&str>,
+    ) -> Result<BulkFileResult, FileServiceError> {
         let endpoint = api::permanent_delete_many();
         let ids = api::Ids {
             ids: entries.iter().map(|entry| entry.id.clone()).collect(),
@@ -646,6 +698,10 @@ impl Client {
 fn open_record(session: &Session, entry: FileEntry) -> Result<FileRecord, FileServiceError> {
     let encrypted = entry.name_encrypted.as_deref().ok_or(FileServiceError::InvalidRecord)?;
     let metadata = session.open_name(&entry.id, encrypted)?;
+    Ok(file_record(entry, metadata.name, metadata.mime_type))
+}
+
+fn file_record(entry: FileEntry, name: String, mime_type: Option<String>) -> FileRecord {
     let managed_by = entry.extra.get("managed_by").and_then(Value::as_str).map(str::to_owned);
     let storage_country = entry
         .extra
@@ -654,18 +710,18 @@ fn open_record(session: &Session, entry: FileEntry) -> Result<FileRecord, FileSe
         .and_then(|location| location.get("country"))
         .and_then(Value::as_str)
         .map(str::to_owned);
-    Ok(FileRecord {
+    FileRecord {
         id: entry.id.clone(),
         parent_id: entry.parent_id.clone(),
-        name: metadata.name,
-        mime_type: metadata.mime_type,
+        name,
+        mime_type,
         is_folder: entry.is_folder,
         is_trashed: entry.is_trashed,
         size_bytes: entry.size_bytes,
         managed_by,
         storage_country,
         wire: entry,
-    })
+    }
 }
 
 fn refuse_managed(entry: &FileEntry) -> Result<(), FileServiceError> {

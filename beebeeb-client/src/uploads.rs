@@ -10,7 +10,7 @@ use std::{
 use beebeeb_api::routes::uploads::{CompleteRequest, InitRequest};
 use beebeeb_core::{
     chunk_stream::{ChunkEncryptor, ExpectedChunkFormat, MAX_CHUNK_SIZE},
-    encrypt::{encrypt_name_for_new_item, encrypt_name_for_new_item_version},
+    encrypt::{decrypt_file_metadata, encrypt_name_for_new_item, encrypt_name_for_new_item_version},
     item_id::NewItemId,
 };
 use beebeeb_store::{Store, TransferState};

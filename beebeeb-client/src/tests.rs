@@ -172,6 +172,7 @@ fn partial_snapshot_never_authorizes_deletion() {
         seq_id: 10,
         user_seq: 8,
         complete: None,
+        next_cursor: None,
     };
     assert!(complete_snapshot_from_answer(&answer, Vec::new()).is_err());
 }

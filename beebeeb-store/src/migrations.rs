@@ -1,7 +1,7 @@
 use crate::{Result, StoreError};
 use rusqlite::{Connection, TransactionBehavior};
 
-pub(crate) const LATEST_SCHEMA: u32 = 4;
+pub(crate) const LATEST_SCHEMA: u32 = 5;
 
 pub(crate) fn migrate(conn: &mut Connection) -> Result<()> {
     loop {
@@ -25,6 +25,7 @@ pub(crate) fn migrate(conn: &mut Connection) -> Result<()> {
             2 => tx.execute_batch(SCHEMA_V2)?,
             3 => tx.execute_batch(SCHEMA_V3)?,
             4 => tx.execute_batch(SCHEMA_V4)?,
+            5 => tx.execute_batch(SCHEMA_V5)?,
             _ => {
                 return Err(StoreError::UnsupportedSchema {
                     found: version,
@@ -109,6 +110,12 @@ ALTER TABLE cache_index ADD COLUMN file_id TEXT;
 ALTER TABLE cache_index ADD COLUMN version_id BLOB;
 UPDATE cache_index SET file_id=key WHERE class='cache';
 CREATE INDEX cache_file_version ON cache_index(class,file_id,version_id);
+"#;
+
+/// The name order of `Store::node_page`, in one folder and everywhere.
+const SCHEMA_V5: &str = r#"
+CREATE INDEX nodes_by_folder_name ON nodes(parent_id, is_folder, COALESCE(decrypted_name,'') COLLATE NOCASE, id);
+CREATE INDEX nodes_by_name ON nodes(is_folder, COALESCE(decrypted_name,'') COLLATE NOCASE, id);
 "#;
 
 #[cfg(test)]

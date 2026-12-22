@@ -53,9 +53,13 @@ impl<Req, Res> Endpoint<Req, Res> {
         self
     }
     pub(crate) fn bearer(mut self) -> Self {
+        self.set_bearer();
+        self
+    }
+    /// The token alone, with no expected user: nobody knows yet whose it is.
+    pub(crate) fn set_bearer(&mut self) {
         self.authenticated = false;
         self.bearer_only = true;
-        self
     }
     pub(crate) fn capabilities(mut self) -> Self {
         self.capabilities = true;

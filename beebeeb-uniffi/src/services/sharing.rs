@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use base64::Engine;
 use beebeeb_client::shares::{InviteAnswer, LinkState, ShareServiceError, share_request, unix_time};
 use beebeeb_core::auth_flow::{HttpRequest, Method};
@@ -197,6 +195,8 @@ impl ShareServiceHandle {
             .with_share_key(|master| {
                 list.shares
                     .iter()
+                    // A folder link is in `folder_links`; here it would be a second, nameless row.
+                    .filter(|share| text(&share.extra, "share_type") != Some("folder"))
                     .map(|share| {
                         let row = &share.extra;
                         let item_id = share.file_id.clone().unwrap_or_default();
@@ -246,25 +246,13 @@ impl ShareServiceHandle {
     }
 
     /// The account's folder links, of one folder or of all.
-    pub fn folder_links(
-        &self,
-        app_url: String,
-        folder_id: Option<String>,
-    ) -> Result<Vec<ShareLinkData>, ServiceError> {
+    pub fn folder_links(&self, app_url: String, folder_id: Option<String>) -> Result<Vec<ShareLinkData>, ServiceError> {
         let client = &self.root.client;
         let list = self
             .root
             .runtime
             .block_on(client.folder_links(folder_id.as_deref()))
             .map_err(map_client_error)?;
-        // Labels are sealed under the folder's key; a folder whose key does not open has none.
-        let mut keys = HashMap::new();
-        for link in &list.links {
-            if text(&link.extra, "label_encrypted").is_some() && !keys.contains_key(&link.folder_id) {
-                let key = self.root.runtime.block_on(client.shared_folder_key(&link.folder_id));
-                keys.insert(link.folder_id.clone(), key.ok().flatten());
-            }
-        }
         client
             .with_share_key(|master| {
                 list.links
@@ -282,12 +270,7 @@ impl ShareServiceHandle {
                             text(row, "wrapped_folder_key"),
                             has_passphrase,
                         );
-                        let label = keys
-                            .get(&link.folder_id)
-                            .and_then(Option::as_ref)
-                            .zip(text(row, "label_encrypted"))
-                            .and_then(|(key, label)| decrypt_name_metadata_with_key(key, label).ok())
-                            .map(|metadata| metadata.name);
+                        let label = text(row, "label_encrypted").and_then(|label| link_label(master, &link.id, label));
                         let max_opens = number(row, "max_opens");
                         let open_count = number(row, "open_count").unwrap_or(0);
                         ShareLinkData {
@@ -511,25 +494,30 @@ impl ShareServiceHandle {
         let path = format!("/api/v1/shared-folders/{root}/activity?limit={limit}");
         let body = self.send(share_request(Method::Get, path))?;
         let rows = body["activity"].as_array().map(Vec::as_slice).unwrap_or_default();
-        Ok(rows
-            .iter()
-            .map(|row| {
-                let sealed = |name: &str| key.as_ref().zip(row[name].as_str());
-                FolderActivityData {
-                    id: row["id"].as_str().unwrap_or_default().to_owned(),
-                    kind: row["kind"].as_str().unwrap_or_default().to_owned(),
-                    item_count: row["item_count"].as_u64().unwrap_or(0),
-                    actor: sealed("actor_name_encrypted").and_then(|(key, name)| {
-                        beebeeb_core::kdf::open_folder_actor_name(key, root.as_bytes(), name).ok()
-                    }),
-                    label: sealed("share_label_encrypted")
-                        .and_then(|(key, label)| decrypt_name_metadata_with_key(key, label).ok())
-                        .map(|metadata| metadata.name),
-                    first_at: row["first_at"].as_str().and_then(unix_time),
-                    last_at: row["last_at"].as_str().and_then(unix_time),
-                }
+        self.root
+            .client
+            .with_share_key(|master| {
+                rows.iter()
+                    .map(|row| FolderActivityData {
+                        id: row["id"].as_str().unwrap_or_default().to_owned(),
+                        kind: row["kind"].as_str().unwrap_or_default().to_owned(),
+                        item_count: row["item_count"].as_u64().unwrap_or(0),
+                        actor: key
+                            .as_ref()
+                            .zip(row["actor_name_encrypted"].as_str())
+                            .and_then(|(key, name)| {
+                                beebeeb_core::kdf::open_folder_actor_name(key, root.as_bytes(), name).ok()
+                            }),
+                        label: row["share_id"]
+                            .as_str()
+                            .zip(row["share_label_encrypted"].as_str())
+                            .and_then(|(share, label)| link_label(master, share, label)),
+                        first_at: row["first_at"].as_str().and_then(unix_time),
+                        last_at: row["last_at"].as_str().and_then(unix_time),
+                    })
+                    .collect()
             })
-            .collect())
+            .map_err(map_client_error)
     }
 
     /// A link others upload into. It does not expire without `expires_in_secs`; `share_id` of the
@@ -576,6 +564,7 @@ impl ShareServiceHandle {
             .with_share_key(|master| {
                 list.file_requests
                     .iter()
+                    .filter(|request| !flag(&request.extra, "hidden"))
                     .map(|request| {
                         let row = &request.extra;
                         let url = rebuild_request_link(
@@ -635,6 +624,20 @@ fn number(row: &Row, name: &str) -> Option<u64> {
 
 fn flag(row: &Row, name: &str) -> bool {
     row.get(name) == Some(&Value::Bool(true))
+}
+
+/// A folder link's label: `base64(nonce || ciphertext)` under the account's own label key, bound to
+/// the link's id (L16a).
+fn link_label(master: &beebeeb_core::kdf::MasterKey, share_id: &str, sealed: &str) -> Option<String> {
+    let share = uuid::Uuid::parse_str(share_id).ok()?;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(sealed).ok()?;
+    let (nonce, ciphertext) = bytes.split_at_checked(12)?;
+    let blob = beebeeb_types::EncryptedBlob {
+        cipher_suite: beebeeb_types::CipherSuite::V1Aes256Gcm,
+        nonce: nonce.to_vec(),
+        ciphertext: ciphertext.to_vec(),
+    };
+    beebeeb_core::kdf::unwrap_link_label(master, share.as_bytes(), &blob).ok()
 }
 
 fn time(row: &Row, name: &str) -> Option<i64> {
@@ -742,14 +745,13 @@ impl ContactServiceHandle {
         .into())
     }
 
-    pub fn accept(&self, contact_id: String, observed_at: i64) -> Result<(), ServiceError> {
-        let public_key = self
-            .root
-            .runtime
-            .block_on(self.root.client.fetch_contact_public_key(&contact_id))
-            .map_err(map_client_error)?;
+    /// `public_key` is the key the warning showed: what the server answers later is not accepted
+    /// unseen.
+    pub fn accept(&self, contact_id: String, public_key: Vec<u8>, observed_at: i64) -> Result<(), ServiceError> {
         let mut store = self.store.store.lock().map_err(|_| ServiceError::unavailable())?;
-        beebeeb_client::contacts::accept_contact_key(&mut store, &contact_id, &public_key, observed_at)
+        self.root
+            .client
+            .accept_shown_contact_key(&mut store, &contact_id, &public_key, observed_at)
             .map_err(map_client_error)
     }
 }

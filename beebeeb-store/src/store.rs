@@ -4,7 +4,7 @@ use crate::{
     error::io_error, migrations,
 };
 use beebeeb_core::sync::{StoredSyncMetadata, StoredSyncState, SyncStore, SyncStoreChanges, SyncStoreError, TreeNode};
-use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params, types::Value};
 use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
@@ -216,66 +216,118 @@ impl Store {
         mapped.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
     }
 
-    /// One page of the tree. Rows are read one by one until `limit` of them pass
-    /// `keep`, so a folder or an account of any size is never loaded whole.
-    /// `offset` counts rows read; the second answer is the next page's offset.
+    /// One page of the tree, folders first. Rows are read one by one until `limit` of them pass
+    /// `keep` or `max_read` were read, so a folder or an account of any size is never loaded whole
+    /// and no call holds the store for long (a page may be empty and still have a next one).
+    /// `after` is the last page's cursor: the sort keys of the last row read, so a change between
+    /// pages neither skips nor repeats a row that did not move.
     pub fn node_page(
         &self,
         scope: NodeScope<'_>,
         sort: NodeSort,
-        offset: u64,
+        after: Option<&str>,
         limit: usize,
+        max_read: usize,
         keep: impl Fn(&Node) -> bool,
-    ) -> Result<(Vec<Node>, Option<u64>)> {
-        // A trashed folder's rows need not be marked themselves, so trash and
-        // search walk down from the root through the rows that are not trashed.
-        let live = format!(
-            "WITH RECURSIVE live(id) AS (SELECT id FROM nodes WHERE parent_id IS NULL AND NOT {TRASHED} \
-             UNION ALL SELECT nodes.id FROM nodes JOIN live ON nodes.parent_id = live.id WHERE NOT {TRASHED}) "
-        );
-        let order = match sort {
-            NodeSort::Name => "decrypted_name COLLATE NOCASE",
-            NodeSort::Modified => "updated_at DESC",
-            NodeSort::Size => "size_bytes DESC, decrypted_name COLLATE NOCASE",
-            NodeSort::Kind => "mime_type, decrypted_name COLLATE NOCASE",
+    ) -> Result<(Vec<Node>, Option<String>)> {
+        // `(expression, descending)`; `id` breaks every tie. The name order is indexed (schema 5).
+        const NAME: (&str, bool) = ("COALESCE(decrypted_name,'') COLLATE NOCASE", false);
+        let keys: &[(&str, bool)] = match sort {
+            NodeSort::Name => &[NAME],
+            NodeSort::Modified => &[("COALESCE(updated_at,'')", true)],
+            NodeSort::Size => &[("size_bytes", true), NAME],
+            NodeSort::Kind => &[("COALESCE(mime_type,'')", false), NAME],
         };
-        let (with, filter, parent) = match scope {
-            NodeScope::Children(parent) => ("", format!("parent_id IS ?2 AND NOT {TRASHED}"), Some(parent)),
-            NodeScope::Trash => (
-                live.as_str(),
-                format!("{TRASHED} AND (parent_id IS NULL OR parent_id IN (SELECT id FROM live))"),
-                None,
-            ),
-            NodeScope::Everywhere => (live.as_str(), "id IN (SELECT id FROM live)".to_owned(), None),
-        };
-        let sql = format!("{with}{NODE_SELECT} WHERE {filter} ORDER BY is_folder DESC, {order}, id LIMIT -1 OFFSET ?1");
-        let mut statement = self.conn().prepare(&sql)?;
-        let offset_sql = sql_u64(offset, "page offset exceeds SQLite integer range")?;
-        let mut rows = match parent {
-            Some(parent) => statement.query(params![offset_sql, parent])?,
-            None => statement.query(params![offset_sql])?,
-        };
+        let columns: String = keys.iter().map(|(key, _)| format!(",{key}")).collect();
+        let order: String = keys
+            .iter()
+            .map(|(key, desc)| format!("{key}{},", if *desc { " DESC" } else { "" }))
+            .collect();
+        let after = after.map(|cursor| decode_cursor(cursor, keys.len())).transpose()?;
         let mut page = Vec::new();
-        let mut read = offset;
-        while let Some(row) = rows.next()? {
-            if page.len() >= limit {
-                return Ok((page, Some(read)));
+        let mut read = 0;
+        let mut last = Vec::new();
+        // Folders, then files.
+        for folder in [1, 0] {
+            let mut values = vec![Value::Integer(folder)];
+            let mut filter = format!("is_folder = ?1 AND NOT {TRASHED}");
+            if let NodeScope::Children(parent) = scope {
+                values.push(parent.map_or(Value::Null, |parent| Value::Text(parent.to_owned())));
+                filter.push_str(" AND parent_id IS ?2");
             }
-            read += 1;
-            let node = row_to_node(row)?;
-            if keep(&node) {
-                page.push(node);
+            if let Some((group, position)) = &after {
+                if folder > *group {
+                    continue;
+                }
+                if folder == *group {
+                    let base = values.len() + 1;
+                    let mut beyond = format!("id > ?{}", base + keys.len());
+                    for (index, (key, desc)) in keys.iter().enumerate().rev() {
+                        let (from, past) = if *desc { ("<=", "<") } else { (">=", ">") };
+                        let at = base + index;
+                        beyond = format!("{key} {from} ?{at} AND ({key} {past} ?{at} OR {beyond})");
+                    }
+                    filter = format!("{filter} AND {beyond}");
+                    values.extend(position.iter().cloned());
+                }
+            }
+            let sql = format!("SELECT {NODE_COLUMNS}{columns} FROM nodes WHERE {filter} ORDER BY {order}id");
+            let mut statement = self.conn().prepare_cached(&sql)?;
+            let mut rows = statement.query(rusqlite::params_from_iter(values))?;
+            while let Some(row) = rows.next()? {
+                if page.len() >= limit || read >= max_read {
+                    return Ok((page, Some(serde_json::Value::Array(last).to_string())));
+                }
+                read += 1;
+                let node = row_to_node(row)?;
+                last = vec![folder.into()];
+                for index in 0..keys.len() {
+                    last.push(match row.get(10 + index)? {
+                        Value::Integer(number) => number.into(),
+                        Value::Text(text) => text.into(),
+                        _ => return Err(StoreError::InvalidValue("unexpected sort key")),
+                    });
+                }
+                last.push(node.id.clone().into());
+                if keep(&node) && (matches!(scope, NodeScope::Children(_)) || self.in_live_tree(&node)?) {
+                    page.push(node);
+                }
             }
         }
         Ok((page, None))
     }
 
-    /// The names a folder already holds.
-    pub fn child_names(&self, parent_id: Option<&str>) -> Result<Vec<String>> {
+    /// Whether every folder above `node` is there and none is in the Trash.
+    fn in_live_tree(&self, node: &Node) -> Result<bool> {
+        let mut statement = self
+            .conn()
+            .prepare_cached(&format!("SELECT parent_id, {TRASHED} FROM nodes WHERE id = ?1"))?;
+        let mut parent = node.parent_id.clone();
+        // The bound ends a loop two racing moves could leave.
+        for _ in 0..1024 {
+            let Some(id) = parent else {
+                return Ok(true);
+            };
+            match statement
+                .query_row([id], |row| {
+                    Ok((row.get::<_, Option<String>>(0)?, row.get::<_, bool>(1)?))
+                })
+                .optional()?
+            {
+                Some((next, false)) => parent = next,
+                _ => return Ok(false),
+            }
+        }
+        Ok(false)
+    }
+
+    /// The names a folder already holds, without the item `except` (the one being renamed).
+    pub fn child_names(&self, parent_id: Option<&str>, except: Option<&str>) -> Result<Vec<String>> {
         let mut statement = self.conn().prepare(&format!(
-            "SELECT decrypted_name FROM nodes WHERE parent_id IS ?1 AND NOT {TRASHED} AND decrypted_name IS NOT NULL"
+            "SELECT decrypted_name FROM nodes WHERE parent_id IS ?1 AND id IS NOT ?2 AND NOT {TRASHED} \
+             AND decrypted_name IS NOT NULL"
         ))?;
-        let names = statement.query_map([parent_id], |row| row.get(0))?;
+        let names = statement.query_map([parent_id, except], |row| row.get(0))?;
         names.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
     }
 
@@ -863,6 +915,18 @@ impl SyncStore for Store {
         )
     }
 
+    fn node_ids(&self) -> std::result::Result<Vec<uuid::Uuid>, SyncStoreError> {
+        let mut statement = self.conn().prepare("SELECT id FROM nodes").map_err(sync_store_error)?;
+        let rows = statement
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(sync_store_error)?;
+        rows.map(|id| {
+            uuid::Uuid::parse_str(&id.map_err(sync_store_error)?)
+                .map_err(|_| SyncStoreError::new("invalid stored sync node"))
+        })
+        .collect()
+    }
+
     fn get_node(&self, id: uuid::Uuid) -> std::result::Result<Option<TreeNode>, SyncStoreError> {
         let payload: Option<Vec<u8>> = self
             .conn()
@@ -983,8 +1047,28 @@ fn sync_store_error(_error: rusqlite::Error) -> SyncStoreError {
     SyncStoreError::new("local sync store operation failed")
 }
 
+const NODE_COLUMNS: &str =
+    "id,parent_id,encrypted_name,decrypted_name,mime_type,size_bytes,is_folder,created_at,updated_at,payload";
 const NODE_SELECT: &str = "SELECT id,parent_id,encrypted_name,decrypted_name,mime_type,size_bytes,is_folder,created_at,updated_at,payload FROM nodes";
 const NODE_SELECT_BY_ID: &str = "SELECT id,parent_id,encrypted_name,decrypted_name,mime_type,size_bytes,is_folder,created_at,updated_at,payload FROM nodes WHERE id=?1";
+
+/// A [`Store::node_page`] cursor: whether the row was a folder, and its `keys` sort keys and id.
+fn decode_cursor(cursor: &str, keys: usize) -> Result<(i64, Vec<Value>)> {
+    let invalid = || StoreError::InvalidValue("invalid page cursor");
+    let parts: Vec<serde_json::Value> = serde_json::from_str(cursor).map_err(|_| invalid())?;
+    if parts.len() != keys + 2 {
+        return Err(invalid());
+    }
+    let group = parts[0].as_i64().ok_or_else(invalid)?;
+    let values = parts[1..]
+        .iter()
+        .map(|part| match part {
+            serde_json::Value::String(text) => Ok(Value::Text(text.clone())),
+            number => number.as_i64().map(Value::Integer).ok_or_else(invalid),
+        })
+        .collect::<Result<_>>()?;
+    Ok((group, values))
+}
 
 fn row_to_node(row: &rusqlite::Row<'_>) -> rusqlite::Result<Node> {
     Ok(Node {

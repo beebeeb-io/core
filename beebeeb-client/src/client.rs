@@ -484,11 +484,20 @@ impl Client {
         if let Some(confirm_token) = confirm_token {
             builder = builder.with_confirmation(confirm_token);
         }
+        // A password change ends this session at the server before the new one is installed: until
+        // then a refusal of the old one says nothing ([`Self::session_expired`]). The next account
+        // generation (`adopt_session`, a sign-out, a lock) ends the wait.
+        let changes_password = request.path == "/api/v1/auth/change-password-finish";
         let flow = FlowRequest::new(request);
-        let answer = self
-            .transport
-            .send(flow.build(builder)?, flow.max_response_bytes())
-            .await?;
+        let request = flow.build(builder)?;
+        if changes_password {
+            self.password_change_in_flight.store(true, Ordering::Release);
+        }
+        let answer = self.transport.send(request, flow.max_response_bytes()).await;
+        if changes_password && !matches!(&answer, Ok(answer) if (200..=299).contains(&answer.status)) {
+            self.password_change_in_flight.store(false, Ordering::Release);
+        }
+        let answer = answer?;
         if generation != self.generation() {
             return Err(ClientError::StaleAccount);
         }
@@ -514,7 +523,10 @@ impl Client {
             return Err(TransportError::Configuration.into());
         }
         let builder = self.request_builder().with_bearer(token);
+        // A request the flow built as public stays without the token.
+        let on_session = request.auth == RequestAuth::Session;
         let flow = FlowRequest::new(request);
+        let flow = if on_session { flow.bearer_only() } else { flow };
         let answer = self
             .transport
             .send(flow.build(builder)?, flow.max_response_bytes())
@@ -778,6 +790,7 @@ impl Client {
     }
 
     fn advance_generation(&self) -> u64 {
+        self.password_change_in_flight.store(false, Ordering::Release);
         let generation = self.generation.fetch_add(1, Ordering::AcqRel).saturating_add(1);
         self.events.emit(EngineEvent::AccountChanged { generation });
         generation

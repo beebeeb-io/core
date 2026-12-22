@@ -22,8 +22,6 @@ pub struct Node {
 pub enum NodeScope<'a> {
     /// The live rows of one folder (`None`: the drive's root).
     Children(Option<&'a str>),
-    /// What was put in the Trash: not the rows inside a trashed folder.
-    Trash,
     /// Every row not in the Trash, directly or through a folder.
     Everywhere,
 }

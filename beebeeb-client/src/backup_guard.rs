@@ -11,6 +11,8 @@
 //! per level). The backup pass itself never goes through these checks: it is
 //! the one writer they protect the tree for.
 
+use std::collections::HashMap;
+
 use beebeeb_api::{ApiError, routes::files::FileEntry};
 use beebeeb_core::{
     backup::{
@@ -77,6 +79,16 @@ impl Client {
     /// The rows from `row` up to the flagged Backups root, both included
     /// (`[row]` for the root itself), or `None` for a row outside the tree.
     pub(crate) async fn backup_chain_of(&self, row: &FileEntry) -> Result<Option<Vec<FileEntry>>, GuardError> {
+        self.backup_chain_in(row, &mut HashMap::new()).await
+    }
+
+    /// [`Self::backup_chain_of`] that reads each parent once: `known` holds the rows of this
+    /// one operation that the server has just answered with.
+    async fn backup_chain_in(
+        &self,
+        row: &FileEntry,
+        known: &mut HashMap<String, FileEntry>,
+    ) -> Result<Option<Vec<FileEntry>>, GuardError> {
         let mut chain = vec![row.clone()];
         loop {
             let current = chain.last().ok_or(GuardError::Unknown)?;
@@ -89,8 +101,15 @@ impl Client {
             if chain.len() > MAX_ANCESTORS {
                 return Err(GuardError::Unknown);
             }
+            if let Some(row) = known.get(&parent) {
+                chain.push(row.clone());
+                continue;
+            }
             match self.get_file_inner(&parent).await {
-                Ok(parent) => chain.push(parent),
+                Ok(row) => {
+                    known.insert(parent, row.clone());
+                    chain.push(row);
+                }
                 // Above a folder shared with this account sits the sharer's
                 // own folder, which this account cannot read. A shared tree is
                 // not this account's Backups tree: its root has no parent.
@@ -119,8 +138,19 @@ impl Client {
     /// [`Self::check_backup_mutation`] for a row the caller has just read from
     /// the server (never a cached or locally built one).
     pub(crate) async fn check_backup_row(&self, rule: Rule, row: &FileEntry, m: Mutation) -> Result<(), GuardError> {
+        self.check_backup_row_in(rule, row, m, &mut HashMap::new()).await
+    }
+
+    /// [`Self::check_backup_row`] over the rows one operation already read ([`Self::backup_chain_in`]).
+    pub(crate) async fn check_backup_row_in(
+        &self,
+        rule: Rule,
+        row: &FileEntry,
+        m: Mutation,
+        known: &mut HashMap<String, FileEntry>,
+    ) -> Result<(), GuardError> {
         check_root_mutation(system_role(row), m).map_err(GuardError::Refused)?;
-        let depth = self.backup_depth_of(row).await?;
+        let depth = self.backup_chain_in(row, known).await?.map(|chain| chain.len() - 1);
         let name = if depth == Some(2) && !row.is_folder {
             self.backup_item_name(row)
         } else {

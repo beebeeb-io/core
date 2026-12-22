@@ -104,7 +104,8 @@ pub fn unix_time(at: &str) -> Option<i64> {
 }
 
 fn is_past(at: Option<&str>) -> bool {
-    at.and_then(unix_time).is_some_and(|t| t <= chrono::Utc::now().timestamp())
+    at.and_then(unix_time)
+        .is_some_and(|t| t <= chrono::Utc::now().timestamp())
 }
 
 /// What became of an invite that was made or answered.
@@ -246,7 +247,37 @@ impl Client {
             PinnedPeer::KeyChanged { contact_id } => return Ok(InviteAnswer::ContactKeyChanged { contact_id }),
         };
         let outcome = self.create_invite_inner(file_id, &email, peer_key).await?;
+        if contact_id.is_none() {
+            self.pin_first_key(store, &email, &outcome).await;
+        }
         invite_answer(outcome, contact_id)
+    }
+
+    /// A first share seals to a key this device had none to compare with: remember it under the
+    /// contact the server names now, so a later change warns. The share is made: best effort.
+    async fn pin_first_key(&self, store: &mut beebeeb_store::Store, email: &str, outcome: &InviteOutcome) {
+        if let InviteOutcome::Shared {
+            recipient_public_key, ..
+        }
+        | InviteOutcome::AwaitingApproval {
+            recipient_public_key: Some(recipient_public_key),
+            ..
+        } = outcome
+        {
+            self.pin_sealed_key(store, email, recipient_public_key).await;
+        }
+    }
+
+    async fn pin_sealed_key(&self, store: &mut beebeeb_store::Store, email: &str, key: &[u8; 32]) {
+        let query: String = url::form_urlencoded::byte_serialize(email.as_bytes()).collect();
+        let request = share_request(Method::Get, format!("/api/v1/contacts/resolve?query={query}"));
+        let Ok(response) = self.execute_share_flow(request, self.generation()).await else {
+            return;
+        };
+        if let Some(contact_id) = response.body["contact"]["user_id"].as_str().filter(|_| response.ok()) {
+            let now = chrono::Utc::now().timestamp();
+            let _ = crate::contacts::observe_contact_key(store, contact_id, key, now);
+        }
     }
 
     /// A person share of a folder by email: the contact's key as for [`Self::invite_by_email`], the
@@ -279,7 +310,12 @@ impl Client {
             .run_folder_share(flow, step, session_key.generation(), &mut record_custody_seen)
             .await?
         {
-            FolderStep::Done(outcome) => invite_answer(outcome, contact_id),
+            FolderStep::Done(outcome) => {
+                if contact_id.is_none() {
+                    self.pin_first_key(store, &email, &outcome).await;
+                }
+                invite_answer(outcome, contact_id)
+            }
             _ => Err(ShareFlowError::WrongState.into()),
         }
     }
@@ -339,7 +375,10 @@ impl Client {
             state,
         };
         let claims = self
-            .share_ok(share_request(Method::Get, "/api/v1/shares/invites/pending-approval".into()))
+            .share_ok(share_request(
+                Method::Get,
+                "/api/v1/shares/invites/pending-approval".into(),
+            ))
             .await?;
         let claim = claims["invites"]
             .as_array()
@@ -376,7 +415,12 @@ impl Client {
             .approve_invite(invite_id, field("file_id")?, field("recipient_public_key")?, peer_key)
             .await
         {
-            Ok(_) => Ok(stored(LinkState::Approved)),
+            Ok(key) => {
+                if contact_id.is_none() {
+                    self.pin_sealed_key(store, field("recipient_email")?, &key).await;
+                }
+                Ok(stored(LinkState::Approved))
+            }
             Err(ShareServiceError::Flow(ShareFlowError::PeerKeyChanged)) => contact_id
                 .map(|contact_id| InviteAnswer::ContactKeyChanged { contact_id })
                 .ok_or_else(|| ShareFlowError::PeerKeyChanged.into()),
@@ -475,8 +519,9 @@ impl Client {
     }
 
     /// The key of one of the account's shared folders, from its custody record; `None` when it has
-    /// no record that opens. It reads the folder's link labels and its activity.
+    /// no record that opens. It reads the names of who did something in the folder.
     pub async fn shared_folder_key(&self, folder_id: &str) -> Result<Option<FileKey>, ShareServiceError> {
+        self.person_call(crate::LockedAction::ShareFiles)?;
         let folder_id = canonical_folder_id(folder_id).ok_or(ShareFlowError::InvalidInput("folder id"))?;
         let path = format!("/api/v1/shared-folders/{folder_id}");
         let response = self.share_call(share_request(Method::Get, path)).await?;
@@ -494,10 +539,7 @@ impl Client {
             ciphertext: wrapped[12..].to_vec(),
         };
         let session_key = self.held_key()?;
-        Ok(
-            beebeeb_core::kdf::unwrap_invite_owner_copy(session_key.master_key(), folder_id.as_bytes(), &blob)
-                .ok(),
-        )
+        Ok(beebeeb_core::kdf::unwrap_folder_custody(session_key.master_key(), folder_id.as_bytes(), &blob).ok())
     }
 
     pub async fn create_file_request(

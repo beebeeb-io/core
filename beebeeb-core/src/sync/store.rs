@@ -102,6 +102,11 @@ pub trait SyncStore: Send {
         Ok(self.load()?.tree.remove(&id))
     }
 
+    /// Every stored row's id.
+    fn node_ids(&self) -> Result<Vec<Uuid>, SyncStoreError> {
+        Ok(self.load()?.tree.into_keys().collect())
+    }
+
     fn children(&self, parent_id: Option<Uuid>) -> Result<Vec<TreeNode>, SyncStoreError> {
         Ok(self
             .load()?

@@ -42,6 +42,12 @@ impl FlowRequest {
         }
     }
 
+    /// Sends the builder's token without an expected user ([`RequestBuilder::with_bearer`]).
+    pub fn bearer_only(mut self) -> Self {
+        self.endpoint.set_bearer();
+        self
+    }
+
     /// The transport-neutral request, on `builder`'s session when the flow asks for it. A confirm
     /// token goes through `builder` (`X-Confirm-Token`), the one path every confirmed request takes.
     pub fn build(&self, builder: RequestBuilder) -> Result<Request, ApiError> {

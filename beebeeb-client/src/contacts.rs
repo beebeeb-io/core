@@ -160,15 +160,20 @@ impl Client {
         observe_contact_key(store, contact_id, &public_key, observed_at).map_err(Into::into)
     }
 
-    pub async fn accept_contact_key_from_server(
+    /// The person saw the warning and said yes. `public_key` is the key the warning showed, never
+    /// whatever the server answers by now.
+    pub fn accept_shown_contact_key(
         &self,
         store: &mut beebeeb_store::Store,
         contact_id: &str,
+        public_key: &[u8],
         observed_at: i64,
     ) -> Result<(), ContactServiceError> {
         self.person_call(crate::LockedAction::ShareFiles)?;
-        let public_key = self.fetch_contact_public_key_inner(contact_id).await?;
-        accept_contact_key(store, contact_id, &public_key, observed_at).map_err(Into::into)
+        if public_key.len() != 32 {
+            return Err(ContactServiceError::InvalidRecord);
+        }
+        accept_contact_key(store, contact_id, public_key, observed_at).map_err(Into::into)
     }
 
     pub async fn observe_and_sync_contact_key(
