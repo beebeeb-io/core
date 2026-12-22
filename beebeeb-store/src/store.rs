@@ -1,6 +1,7 @@
 use crate::{
-    AssetClass, BackupAsset, BoundedInsert, CacheEntry, CacheInsertOutcome, ContactKey, Device, Node, OpLogEntry,
-    Result, SignOutDirectories, StoreError, Transfer, TransferState, VersionObservation, error::io_error, migrations,
+    AssetClass, BackupAsset, BoundedInsert, CacheEntry, CacheInsertOutcome, ContactKey, Device, Node, NodeScope,
+    NodeSort, OpLogEntry, Result, SignOutDirectories, StoreError, Transfer, TransferState, VersionObservation,
+    error::io_error, migrations,
 };
 use beebeeb_core::sync::{StoredSyncMetadata, StoredSyncState, SyncStore, SyncStoreChanges, SyncStoreError, TreeNode};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
@@ -213,6 +214,69 @@ impl Store {
             None => stmt.query_map([], row_to_node)?,
         };
         mapped.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+    }
+
+    /// One page of the tree. Rows are read one by one until `limit` of them pass
+    /// `keep`, so a folder or an account of any size is never loaded whole.
+    /// `offset` counts rows read; the second answer is the next page's offset.
+    pub fn node_page(
+        &self,
+        scope: NodeScope<'_>,
+        sort: NodeSort,
+        offset: u64,
+        limit: usize,
+        keep: impl Fn(&Node) -> bool,
+    ) -> Result<(Vec<Node>, Option<u64>)> {
+        // A trashed folder's rows need not be marked themselves, so trash and
+        // search walk down from the root through the rows that are not trashed.
+        let live = format!(
+            "WITH RECURSIVE live(id) AS (SELECT id FROM nodes WHERE parent_id IS NULL AND NOT {TRASHED} \
+             UNION ALL SELECT nodes.id FROM nodes JOIN live ON nodes.parent_id = live.id WHERE NOT {TRASHED}) "
+        );
+        let order = match sort {
+            NodeSort::Name => "decrypted_name COLLATE NOCASE",
+            NodeSort::Modified => "updated_at DESC",
+            NodeSort::Size => "size_bytes DESC, decrypted_name COLLATE NOCASE",
+            NodeSort::Kind => "mime_type, decrypted_name COLLATE NOCASE",
+        };
+        let (with, filter, parent) = match scope {
+            NodeScope::Children(parent) => ("", format!("parent_id IS ?2 AND NOT {TRASHED}"), Some(parent)),
+            NodeScope::Trash => (
+                live.as_str(),
+                format!("{TRASHED} AND (parent_id IS NULL OR parent_id IN (SELECT id FROM live))"),
+                None,
+            ),
+            NodeScope::Everywhere => (live.as_str(), "id IN (SELECT id FROM live)".to_owned(), None),
+        };
+        let sql = format!("{with}{NODE_SELECT} WHERE {filter} ORDER BY is_folder DESC, {order}, id LIMIT -1 OFFSET ?1");
+        let mut statement = self.conn().prepare(&sql)?;
+        let offset_sql = sql_u64(offset, "page offset exceeds SQLite integer range")?;
+        let mut rows = match parent {
+            Some(parent) => statement.query(params![offset_sql, parent])?,
+            None => statement.query(params![offset_sql])?,
+        };
+        let mut page = Vec::new();
+        let mut read = offset;
+        while let Some(row) = rows.next()? {
+            if page.len() >= limit {
+                return Ok((page, Some(read)));
+            }
+            read += 1;
+            let node = row_to_node(row)?;
+            if keep(&node) {
+                page.push(node);
+            }
+        }
+        Ok((page, None))
+    }
+
+    /// The names a folder already holds.
+    pub fn child_names(&self, parent_id: Option<&str>) -> Result<Vec<String>> {
+        let mut statement = self.conn().prepare(&format!(
+            "SELECT decrypted_name FROM nodes WHERE parent_id IS ?1 AND NOT {TRASHED} AND decrypted_name IS NOT NULL"
+        ))?;
+        let names = statement.query_map([parent_id], |row| row.get(0))?;
+        names.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
     }
 
     pub fn delete_node(&mut self, id: &str) -> Result<bool> {
@@ -739,6 +803,9 @@ impl Store {
         }
     }
 }
+
+/// Whether a row is in the Trash. Only the sync payload records it.
+const TRASHED: &str = "COALESCE(json_extract(CAST(nodes.payload AS TEXT), '$.is_trashed'), 0)";
 
 const CORE_SYNC_METADATA_SCOPE: &str = "core-sync-metadata-v1";
 

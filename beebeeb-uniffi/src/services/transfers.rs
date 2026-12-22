@@ -1,4 +1,35 @@
+use beebeeb_client::downloads::DownloadEvent;
+use beebeeb_client::uploads::{UploadEvent, report_progress, upload_progress};
+use beebeeb_core::path_safety::TrustedDirectory;
+use beebeeb_store::TransferState;
+use tokio::sync::broadcast::{Receiver, error::RecvError};
+
 use super::*;
+
+/// The next event within `timeout_ms`. A reader that fell behind goes on with
+/// the oldest one still held.
+fn next_event<E: Clone>(
+    runtime: &ClientRuntime,
+    receiver: &Mutex<Receiver<E>>,
+    timeout_ms: u64,
+) -> Result<Option<E>, ServiceError> {
+    let mut receiver = receiver.lock().map_err(|_| ServiceError::unavailable())?;
+    Ok(runtime.block_on(async {
+        let wait = async {
+            loop {
+                match receiver.recv().await {
+                    Ok(event) => return Some(event),
+                    Err(RecvError::Lagged(_)) => {}
+                    Err(RecvError::Closed) => return None,
+                }
+            }
+        };
+        tokio::time::timeout(Duration::from_millis(timeout_ms), wait)
+            .await
+            .ok()
+            .flatten()
+    }))
+}
 
 #[uniffi::export(callback_interface)]
 pub trait ImageCodecCallback: Send + Sync {
@@ -61,6 +92,8 @@ pub struct UploadData {
     pub state: String,
     pub attempts: u32,
     pub last_error: Option<String>,
+    /// 0 to 1: the share of its chunks the server has.
+    pub progress: f64,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -69,6 +102,64 @@ pub struct UploadEnqueueData {
     pub name: String,
     pub mime_type: Option<String>,
     pub parent_id: Option<String>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct UploadReplacementData {
+    pub source_path: String,
+    pub name: String,
+    pub mime_type: Option<String>,
+    pub file_id: String,
+    /// The current version's number and `name_encrypted`, from `files().get`.
+    pub base_version_number: i32,
+    pub current_name_encrypted: String,
+}
+
+/// `kind`: "changed" (with `state`), "progress" (with the chunks),
+/// "token_expired", "source_changed" or "quota_full".
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct UploadEventData {
+    pub kind: String,
+    pub id: i64,
+    pub state: Option<String>,
+    pub chunks_done: u32,
+    pub chunk_count: u32,
+}
+
+impl From<UploadEvent> for UploadEventData {
+    fn from(value: UploadEvent) -> Self {
+        let (kind, id, state, chunks_done, chunk_count) = match value {
+            UploadEvent::Changed { id, state } => ("changed", id, Some(format!("{state:?}").to_lowercase()), 0, 0),
+            UploadEvent::Progress {
+                id,
+                chunks_done,
+                chunk_count,
+            } => ("progress", id, None, chunks_done, chunk_count),
+            UploadEvent::TokenExpired { id } => ("token_expired", id, None, 0, 0),
+            UploadEvent::SourceChanged { id } => ("source_changed", id, None, 0, 0),
+            UploadEvent::QuotaFull { id } => ("quota_full", id, None, 0, 0),
+        };
+        Self {
+            kind: kind.into(),
+            id,
+            state,
+            chunks_done,
+            chunk_count,
+        }
+    }
+}
+
+#[derive(uniffi::Object)]
+pub struct UploadEventStreamHandle {
+    runtime: ClientRuntime,
+    receiver: Mutex<Receiver<UploadEvent>>,
+}
+
+#[uniffi::export]
+impl UploadEventStreamHandle {
+    pub fn next(&self, timeout_ms: u64) -> Result<Option<UploadEventData>, ServiceError> {
+        Ok(next_event(&self.runtime, &self.receiver, timeout_ms)?.map(Into::into))
+    }
 }
 
 #[derive(uniffi::Object)]
@@ -95,8 +186,16 @@ impl UploadServiceHandle {
     }
 
     pub(crate) fn configured_request(&self, data: UploadEnqueueData) -> Result<(UploadRequest, i64), ServiceError> {
+        self.configured(UploadRequest::new(
+            data.source_path,
+            data.name,
+            data.mime_type,
+            data.parent_id,
+        ))
+    }
+
+    fn configured(&self, mut request: UploadRequest) -> Result<(UploadRequest, i64), ServiceError> {
         let (wifi_only, disk_limit) = self.upload_settings()?;
-        let mut request = UploadRequest::new(data.source_path, data.name, data.mime_type, data.parent_id);
         request.wifi_only = wifi_only;
         request.disk_limit = disk_limit;
         Ok((request, transfer_now_ms().map_err(map_client_error)?))
@@ -108,6 +207,26 @@ impl UploadServiceHandle {
     pub fn enqueue(&self, data: UploadEnqueueData) -> Result<i64, ServiceError> {
         let (request, now_ms) = self.configured_request(data)?;
         self.service.enqueue(request, now_ms).map_err(map_client_error)
+    }
+
+    /// Queues a new version of a file.
+    pub fn enqueue_replacement(&self, data: UploadReplacementData) -> Result<i64, ServiceError> {
+        let (request, now_ms) = self.configured(UploadRequest::replacement(
+            data.source_path,
+            data.name,
+            data.mime_type,
+            data.file_id,
+            data.base_version_number,
+            data.current_name_encrypted,
+        ))?;
+        self.service.enqueue(request, now_ms).map_err(map_client_error)
+    }
+
+    pub fn events(&self) -> Arc<UploadEventStreamHandle> {
+        Arc::new(UploadEventStreamHandle {
+            runtime: self.root.runtime.clone(),
+            receiver: Mutex::new(self.service.observe()),
+        })
     }
 
     pub fn pause(&self, id: i64) -> Result<bool, ServiceError> {
@@ -130,22 +249,24 @@ impl UploadServiceHandle {
     }
 
     pub fn list(&self) -> Result<Vec<UploadData>, ServiceError> {
-        self.service
-            .list()
-            .map(|items| {
-                items
-                    .into_iter()
-                    .map(|item| UploadData {
-                        id: item.id,
-                        file_id: item.file_id,
-                        name: item.name,
-                        state: format!("{:?}", item.state).to_lowercase(),
-                        attempts: item.attempts,
-                        last_error: item.last_error,
-                    })
-                    .collect()
+        let items = self.service.list().map_err(map_client_error)?;
+        let store = self.store.store.lock().map_err(|_| ServiceError::unavailable())?;
+        Ok(items
+            .into_iter()
+            .map(|item| UploadData {
+                progress: match item.state {
+                    TransferState::Succeeded => 1.0,
+                    _ => upload_progress(&store, item.id)
+                        .map_or(0.0, |(done, count)| f64::from(done) / f64::from(count.max(1))),
+                },
+                id: item.id,
+                file_id: item.file_id,
+                name: item.name,
+                state: format!("{:?}", item.state).to_lowercase(),
+                attempts: item.attempts,
+                last_error: item.last_error,
             })
-            .map_err(map_client_error)
+            .collect())
     }
 
     pub fn run_next(
@@ -183,6 +304,7 @@ impl UploadServiceHandle {
                     transfer_now_ms().map_err(map_client_error)?,
                 ))
                 .map_err(map_client_error)?;
+            report_progress(&self.service, id);
             completed = completed.saturating_add(1);
         }
         Ok(completed)
@@ -246,6 +368,51 @@ fn download_outcome(value: DownloadResult) -> DownloadOutcomeData {
     }
 }
 
+/// `kind`: "started", "progress" (with the chunks), "ready", "cancelled" or
+/// "hand_off" (too large for this process).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct DownloadEventData {
+    pub kind: String,
+    pub file_id: String,
+    pub chunks_done: u32,
+    pub chunk_count: u32,
+}
+
+impl From<DownloadEvent> for DownloadEventData {
+    fn from(value: DownloadEvent) -> Self {
+        let (kind, file_id, chunks_done, chunk_count) = match value {
+            DownloadEvent::Started { file_id } => ("started", file_id, 0, 0),
+            DownloadEvent::Progress {
+                file_id,
+                chunks_done,
+                chunk_count,
+            } => ("progress", file_id, chunks_done, chunk_count),
+            DownloadEvent::Ready { file_id, .. } => ("ready", file_id, 0, 0),
+            DownloadEvent::Cancelled { file_id } => ("cancelled", file_id, 0, 0),
+            DownloadEvent::HandOff { file_id, .. } => ("hand_off", file_id, 0, 0),
+        };
+        Self {
+            kind: kind.into(),
+            file_id,
+            chunks_done,
+            chunk_count,
+        }
+    }
+}
+
+#[derive(uniffi::Object)]
+pub struct DownloadEventStreamHandle {
+    runtime: ClientRuntime,
+    receiver: Mutex<Receiver<DownloadEvent>>,
+}
+
+#[uniffi::export]
+impl DownloadEventStreamHandle {
+    pub fn next(&self, timeout_ms: u64) -> Result<Option<DownloadEventData>, ServiceError> {
+        Ok(next_event(&self.runtime, &self.receiver, timeout_ms)?.map(Into::into))
+    }
+}
+
 #[derive(uniffi::Object)]
 pub struct DownloadServiceHandle {
     pub(crate) root: Arc<NativeClientHandle>,
@@ -263,6 +430,37 @@ impl DownloadServiceHandle {
             )
             .map(download_outcome)
             .map_err(map_client_error)
+    }
+
+    /// Downloads into `directory/name`, never into the preview cache.
+    pub fn save_to(
+        &self,
+        file: DownloadData,
+        directory: String,
+        name: String,
+    ) -> Result<DownloadOutcomeData, ServiceError> {
+        let directory = TrustedDirectory::open(std::path::Path::new(&directory))
+            .map_err(|_| ServiceError::new(ServiceErrorKind::Storage))?;
+        self.root
+            .runtime
+            .block_on(self.service.save_to(&file.into(), &directory, &name))
+            .map(download_outcome)
+            .map_err(map_client_error)
+    }
+
+    /// The plaintext bytes from `start` up to `end`, for a video player.
+    pub fn read_range(&self, file: DownloadData, start: u64, end: u64) -> Result<Vec<u8>, ServiceError> {
+        self.root
+            .runtime
+            .block_on(self.service.read_range(&file.into(), start..end))
+            .map_err(map_client_error)
+    }
+
+    pub fn events(&self) -> Arc<DownloadEventStreamHandle> {
+        Arc::new(DownloadEventStreamHandle {
+            runtime: self.root.runtime.clone(),
+            receiver: Mutex::new(self.service.observe()),
+        })
     }
 
     pub fn cancel(&self, file_id: String) -> Result<(), ServiceError> {
