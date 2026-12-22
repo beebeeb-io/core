@@ -552,7 +552,7 @@ fn every_public_call_asks_the_lock_or_is_listed_as_ungated() {
             "{file}: the public functions that do not ask the lock"
         );
     }
-    assert_eq!(gated, 117, "the public functions that ask the lock");
+    assert_eq!(gated, 118, "the public functions that ask the lock");
 }
 
 /// Every `pub fn` and `pub async fn` of one source file, free or in an `impl`, with its body.

@@ -630,6 +630,20 @@ impl ThumbnailServiceHandle {
             .map_err(map_client_error)
     }
 
+    /// The next thumbnail of this device's own uploads, never one to fetch; `None` when none is left.
+    /// Call it before the next upload, and `run_next` for the rest beside it.
+    pub fn run_next_own(&self, network: NetworkSignal) -> Result<Option<String>, ServiceError> {
+        self.root
+            .runtime
+            .block_on(
+                self.service
+                    .run_next_own(network.into(), transfer_now_ms().map_err(map_client_error)?),
+            )
+            .map(|path| path.map(|value| value.to_string_lossy().into_owned()))
+            .map_err(map_client_error)
+    }
+
+    /// The next thumbnail to make or to fetch, those of this device's own uploads first.
     pub fn run_next(&self, network: NetworkSignal) -> Result<Option<String>, ServiceError> {
         self.root
             .runtime

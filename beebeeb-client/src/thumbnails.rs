@@ -31,6 +31,7 @@ pub use beebeeb_core::encrypt::{
 pub use beebeeb_core::thumbnail::{ThumbnailConfig, ThumbnailVariant, resize_for_thumbnail};
 
 const THUMBNAIL_KIND: &str = "thumbnail-v1";
+const FETCH_KIND: &str = "thumbnail-fetch-v1";
 const MAX_ATTEMPTS: u32 = 4;
 const LEASE_MS: i64 = 5 * 60 * 1000;
 
@@ -225,26 +226,66 @@ impl ThumbnailService {
                 created_at_ms: candidate.created_at_ms,
                 wifi_only: true,
             };
-            let payload = serde_json::to_vec(&stored).map_err(|_| ThumbnailServiceError::State)?;
-            let id = self
-                .store
-                .lock()
-                .map_err(|_| ThumbnailServiceError::State)?
-                .enqueue_transfer("thumbnail-fetch-v1", &payload, MAX_ATTEMPTS, now_ms)
-                .map_err(|_| ThumbnailServiceError::State)?;
-            ids.push(id);
+            ids.push(self.enqueue_fetch(&stored, now_ms)?);
         }
         Ok(ids)
     }
 
+    /// Queues a fetch once: one that still waits is the same, and only takes over that a person asked
+    /// for it.
+    fn enqueue_fetch(&self, job: &StoredJob, now_ms: i64) -> Result<i64, ThumbnailServiceError> {
+        let payload = serde_json::to_vec(job).map_err(|_| ThumbnailServiceError::State)?;
+        let mut store = self.store.lock().map_err(|_| ThumbnailServiceError::State)?;
+        let waiting = store
+            .open_transfer_of_file(FETCH_KIND, &job.file_id, &job.variant)
+            .map_err(|_| ThumbnailServiceError::State)?;
+        let Some(id) = waiting else {
+            return store
+                .enqueue_transfer(FETCH_KIND, &payload, MAX_ATTEMPTS, now_ms)
+                .map_err(|_| ThumbnailServiceError::State);
+        };
+        if !job.wifi_only {
+            store
+                .update_transfer_payload(id, &payload, now_ms)
+                .map_err(|_| ThumbnailServiceError::State)?;
+        }
+        Ok(id)
+    }
+
+    /// Runs the next job: the thumbnails of this device's own uploads before those it fetches.
     pub async fn run_next(&self, network: NetworkKind, now_ms: i64) -> Result<Option<PathBuf>, ThumbnailServiceError> {
         self.client.work_call()?;
+        for kind in [THUMBNAIL_KIND, FETCH_KIND] {
+            if let Some(path) = self.run_next_of(kind, network, now_ms).await? {
+                return Ok(Some(path));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Runs the next thumbnail of this device's own uploads, never a fetch: for a host whose next
+    /// upload waits for it.
+    pub async fn run_next_own(
+        &self,
+        network: NetworkKind,
+        now_ms: i64,
+    ) -> Result<Option<PathBuf>, ThumbnailServiceError> {
+        self.client.work_call()?;
+        self.run_next_of(THUMBNAIL_KIND, network, now_ms).await
+    }
+
+    async fn run_next_of(
+        &self,
+        kind: &str,
+        network: NetworkKind,
+        now_ms: i64,
+    ) -> Result<Option<PathBuf>, ThumbnailServiceError> {
         let lease = now_ms.checked_add(LEASE_MS).ok_or(ThumbnailServiceError::State)?;
         let transfer = self
             .store
             .lock()
             .map_err(|_| ThumbnailServiceError::State)?
-            .claim_transfer_kinds(THUMBNAIL_KIND, "thumbnail-fetch-v1", now_ms, lease)
+            .claim_transfer_kind(kind, now_ms, lease)
             .map_err(|_| ThumbnailServiceError::State)?;
         let Some(transfer) = transfer else {
             return Ok(None);
@@ -358,21 +399,15 @@ impl ThumbnailService {
         variant: ThumbnailVariant,
         now_ms: i64,
     ) -> Result<(), ThumbnailServiceError> {
-        let payload = serde_json::to_vec(&StoredJob {
+        let job = StoredJob {
             file_id: file_id.to_owned(),
             name_encrypted: name_encrypted.to_owned(),
             source_path: PathBuf::new(),
             variant: variant.as_str().into(),
             created_at_ms: now_ms,
             wifi_only: false,
-        })
-        .map_err(|_| ThumbnailServiceError::State)?;
-        self.store
-            .lock()
-            .map_err(|_| ThumbnailServiceError::State)?
-            .enqueue_transfer("thumbnail-fetch-v1", &payload, MAX_ATTEMPTS, now_ms)
-            .map_err(|_| ThumbnailServiceError::State)?;
-        Ok(())
+        };
+        self.enqueue_fetch(&job, now_ms).map(|_| ())
     }
 
     pub fn clear(&self) -> Result<(), ThumbnailServiceError> {
@@ -395,7 +430,7 @@ impl ThumbnailService {
                 .transfers(None)
                 .map_err(|_| ThumbnailServiceError::State)?
                 .into_iter()
-                .filter(|transfer| matches!(transfer.kind.as_str(), THUMBNAIL_KIND | "thumbnail-fetch-v1"))
+                .filter(|transfer| matches!(transfer.kind.as_str(), THUMBNAIL_KIND | FETCH_KIND))
                 .map(|transfer| transfer.id)
                 .collect();
             for id in ids {

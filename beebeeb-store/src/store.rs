@@ -608,6 +608,22 @@ impl Store {
         Ok(self.conn().last_insert_rowid())
     }
 
+    /// The transfer of `kind` for this file and variant that still waits or runs. The payload of the
+    /// kind names both (`file_id`, `variant`).
+    pub fn open_transfer_of_file(&self, kind: &str, file_id: &str, variant: &str) -> Result<Option<i64>> {
+        self.conn()
+            .query_row(
+                "SELECT id FROM transfers WHERE state IN ('queued','running') AND kind=?1 \
+                 AND CASE WHEN json_valid(CAST(payload AS TEXT)) \
+                 THEN json_extract(CAST(payload AS TEXT),'$.file_id')=?2 \
+                 AND json_extract(CAST(payload AS TEXT),'$.variant')=?3 ELSE 0 END ORDER BY id LIMIT 1",
+                [kind, file_id, variant],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
     /// Atomically leases the oldest queued or expired transfer. One put off with
     /// [`Self::postpone_transfer`] is passed over until its time.
     pub fn claim_transfer(&mut self, now: i64, lease_until: i64) -> Result<Option<Transfer>> {
