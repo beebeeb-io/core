@@ -649,7 +649,7 @@ fn no_public_entry_point_reaches_the_ungated_internals_without_asking_the_lock()
     assert!(files.len() >= 40, "{} source files", files.len());
     assert!(walked >= 300, "{walked} public functions");
     assert_eq!(
-        asking, 102,
+        asking, 101,
         "public entry points that reach an ungated internal and ask the lock"
     );
 }

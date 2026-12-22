@@ -671,6 +671,14 @@ impl Store {
         )? != 0)
     }
 
+    /// [`Self::postpone_transfer`], with the reason kept as its `last_error`.
+    pub fn postpone_transfer_because(&mut self, id: i64, until: i64, reason: &str, now: i64) -> Result<bool> {
+        Ok(self.conn_mut().execute(
+            "UPDATE transfers SET state='queued',lease_until=?1,last_error=?2,updated_at=?3 WHERE id=?4 AND state='running'",
+            params![until, reason, now, id],
+        )? != 0)
+    }
+
     /// Extends the lease of a transfer whose work goes on; `false` when it no longer runs.
     pub fn renew_transfer_lease(&mut self, id: i64, lease_until: i64, now: i64) -> Result<bool> {
         Ok(self.conn_mut().execute(
@@ -736,8 +744,9 @@ impl Store {
         Ok(rows)
     }
 
+    /// Marks a transfer done. One that was paused while its last step was under way is done too.
     pub fn mark_transfer_succeeded(&mut self, id: i64, now: i64) -> Result<bool> {
-        Ok(self.conn_mut().execute("UPDATE transfers SET state='succeeded',lease_until=NULL,last_error=NULL,updated_at=?1 WHERE id=?2 AND state='running'", params![now, id])? != 0)
+        Ok(self.conn_mut().execute("UPDATE transfers SET state='succeeded',lease_until=NULL,last_error=NULL,updated_at=?1 WHERE id=?2 AND state IN ('queued','running','paused')", params![now, id])? != 0)
     }
 
     pub fn transfer(&self, id: i64) -> Result<Option<Transfer>> {

@@ -1,5 +1,19 @@
 use super::*;
 
+/// The smallest chunk of any plan: what a line that cannot carry a larger one in time gets.
+const SMALL_CHUNK_BYTES: u64 = 4 * 1024 * 1024;
+
+/// Whether the server's answer to `complete` means that this session can never be finished: it is
+/// gone, lacks a chunk, or the file changed under it. Not when it was finished a moment ago.
+fn refuses_to_finish(error: &beebeeb_api::ApiError) -> bool {
+    matches!(
+        error,
+        beebeeb_api::ApiError::Server(server)
+            if matches!(server.status, 404 | 409 | 413)
+                || (server.status == 400 && !server.message.contains("from status: completed"))
+    )
+}
+
 impl UploadService {
     pub(super) async fn initialize(
         &self,
@@ -65,6 +79,8 @@ impl UploadService {
             )
             .map_err(|_| UploadServiceError::Encryption)?
         };
+        // Any plan allows the smallest chunk.
+        let small_chunk = record.small_chunks.then_some(SMALL_CHUNK_BYTES);
         let request = InitRequest {
             file_id: Some(record.file_id.clone()),
             file_name: preliminary_name,
@@ -72,8 +88,8 @@ impl UploadService {
             parent_id: record.parent_id.clone(),
             profile: beebeeb_types::ChunkProfile::Mobile,
             preferred_region: None,
-            chunk_size_bytes: None,
-            chunk_count: None,
+            chunk_size_bytes: small_chunk,
+            chunk_count: small_chunk.map(|size| record.source_identity.size_bytes.div_ceil(size).max(1)),
             is_media: record
                 .mime_type
                 .as_deref()
@@ -99,9 +115,7 @@ impl UploadService {
             .await
         {
             Ok(response) => response,
-            Err(ClientError::Api(beebeeb_api::ApiError::Server(error)))
-                if error.is_code("quota_exceeded") || error.is_trial_cap() || error.status == 507 =>
-            {
+            Err(ClientError::Api(error)) if out_of_space(&error) => {
                 self.emit(UploadEvent::QuotaFull { id });
                 return Err(UploadServiceError::QuotaFull);
             }
@@ -113,7 +127,12 @@ impl UploadService {
             {
                 return Err(UploadServiceError::StaleBaseVersion);
             }
-            Err(error) => return Err(error.into()),
+            Err(error) => {
+                if run::already_in_progress(&error) {
+                    self.end_own_upload(id, record).await?;
+                }
+                return Err(error.into());
+            }
         };
         if !session_key.is_current(&self.client) {
             return Err(ClientError::StaleAccount.into());
@@ -318,7 +337,7 @@ impl UploadService {
             record.remote_completed = true;
             self.persist(id, record, now_ms)?;
             // The staging goes only once the completion is recorded.
-            let _ = std::fs::remove_dir(self.upload_directory(id));
+            let _ = std::fs::remove_dir_all(self.upload_directory(id));
         }
         if generation != self.client.generation() {
             return Err(ClientError::StaleAccount.into());
@@ -346,20 +365,158 @@ impl UploadService {
     }
 
     /// Record a failed completion: an upgrade stops the upload for good, a
-    /// restart for a changed source is no failure, anything else is one
-    /// attempt.
-    pub(super) fn completion_failed(
+    /// restart for a changed source is no failure, a session the server lost
+    /// or refuses to finish starts over, anything else is one attempt.
+    pub(super) async fn completion_failed(
         &self,
         id: i64,
+        record: &mut UploadRecord,
         error: &UploadServiceError,
         now_ms: i64,
     ) -> Result<(), UploadServiceError> {
+        const WHAT: &str = "upload completion failed";
+        // A restart that could not end the old session has recorded its own failure.
+        if record.restart_intent.is_some() {
+            return Ok(());
+        }
         match error {
             UploadServiceError::SourceChangedRestarted => Ok(()),
-            error if upload_upgrade_required(error) => self.mark_upgrade_required(id, now_ms),
-            UploadServiceError::Client(error) => self.attempt_failed(id, "upload completion failed", error, now_ms),
-            _ => self.record_attempt_failure(id, "upload completion failed", now_ms),
+            UploadServiceError::Client(error) => {
+                if let ClientError::Api(refusal) = error {
+                    if out_of_space(refusal) {
+                        self.emit(UploadEvent::QuotaFull { id });
+                        return self.fail(id, &format!("{WHAT}: {QUOTA_EXCEEDED}"), now_ms);
+                    }
+                    if refuses_to_finish(refusal) {
+                        if matches!(refusal, beebeeb_api::ApiError::Server(server) if server.is_code("file_changed_during_upload"))
+                        {
+                            self.take_current_name(record).await;
+                        }
+                        return self.restart_later(id, record, &run::refusal_reason(WHAT, error), now_ms);
+                    }
+                }
+                self.attempt_failed(id, WHAT, error, now_ms)
+            }
+            _ => self.record_attempt_failure(id, WHAT, now_ms),
         }
+    }
+
+    /// A new file renamed elsewhere while it was uploading keeps that name when it starts over. (A
+    /// new version reads the file's name each time it starts.)
+    async fn take_current_name(&self, record: &mut UploadRecord) {
+        if record.replacement.is_some() || record.backup_local_identifier.is_some() {
+            return;
+        }
+        if let Ok(session_key) = self.client.held_key()
+            && let Ok(row) = self.client.get_file_inner(&record.file_id).await
+            && let Some(sealed) = row.name_encrypted
+            && let Ok(current) = decrypt_file_metadata(session_key.master_key(), &record.file_id, &sealed)
+        {
+            record.name = current.name;
+            record.mime_type = current.mime_type;
+        }
+    }
+
+    /// The server lost the upload's session, refuses to finish it, or takes no chunk of it: the
+    /// next run ends that session and starts a fresh one from chunk 0. One try, counted here.
+    pub(super) fn restart_later(
+        &self,
+        id: i64,
+        record: &mut UploadRecord,
+        reason: &str,
+        now_ms: i64,
+    ) -> Result<(), UploadServiceError> {
+        record.restart_intent = Some(RestartIntent {
+            source_identity: source_identity(&record.source_path).unwrap_or_else(|_| record.source_identity.clone()),
+            file_id: record.file_id.clone(),
+            upload_session_id: record.session_id.clone().ok_or(UploadServiceError::State)?,
+            delete_files: staged_files(&self.upload_directory(id)),
+            counted: true,
+        });
+        record.waits = 0;
+        record.stuck = 0;
+        self.persist(id, record, now_ms)?;
+        if self.transfer(id)?.state == TransferState::Running {
+            self.record_attempt_failure(id, reason, now_ms)?;
+        }
+        Ok(())
+    }
+
+    /// Whether the server still holds the upload session (and keeps it a while longer).
+    pub(super) async fn session_lives(&self, session_id: &str) -> Result<bool, ClientError> {
+        match self
+            .client
+            .execute(&beebeeb_api::routes::uploads::heartbeat(session_id), &())
+            .await
+        {
+            Ok(_) => Ok(true),
+            Err(ClientError::Api(beebeeb_api::ApiError::Server(error))) if matches!(error.status, 404 | 409) => {
+                Ok(false)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Ends an upload session at the server; `None` when it has nothing left to end. The request
+    /// names the file, not the session, and another device may be sending a new version of that
+    /// file: for a `replacement` it goes out only while the server still holds this session.
+    pub(super) async fn abandon_session(
+        &self,
+        file_id: &str,
+        session_id: &str,
+        replacement: bool,
+    ) -> Result<Option<beebeeb_api::routes::uploads::AbandonResponse>, ClientError> {
+        if replacement && !self.session_lives(session_id).await? {
+            return Ok(None);
+        }
+        self.abandon(file_id).await
+    }
+
+    async fn abandon(
+        &self,
+        file_id: &str,
+    ) -> Result<Option<beebeeb_api::routes::uploads::AbandonResponse>, ClientError> {
+        match self
+            .client
+            .execute(&beebeeb_api::routes::uploads::abandon(file_id), &())
+            .await
+        {
+            Ok(answer) => Ok(Some(answer)),
+            Err(ClientError::Api(beebeeb_api::ApiError::Server(error))) if error.status == 404 => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// The server holds an unfinished upload of this file. Ends it when it is this device's own:
+    /// only this device knows the id of a new file, and of a new version it may be one that was
+    /// given up here while the server could not be told. Another device's is left alone.
+    async fn end_own_upload(&self, id: i64, record: &UploadRecord) -> Result<(), UploadServiceError> {
+        if record.replacement.is_none() {
+            let _ = self.abandon(&record.file_id).await;
+            return Ok(());
+        }
+        let given_up: Vec<String> = self
+            .store
+            .lock()
+            .map_err(|_| UploadServiceError::State)?
+            .transfers(Some(UPLOAD_KIND))
+            .map_err(|_| UploadServiceError::State)?
+            .into_iter()
+            .rev()
+            .filter(|transfer| {
+                transfer.id != id && matches!(transfer.state, TransferState::Cancelled | TransferState::Failed)
+            })
+            .filter_map(|transfer| decode_record(&transfer.payload).ok())
+            .filter(|other| other.file_id == record.file_id && !other.remote_completed)
+            .filter_map(|other| other.session_id)
+            .take(3)
+            .collect();
+        for session_id in given_up {
+            if !matches!(self.abandon_session(&record.file_id, &session_id, true).await, Ok(None)) {
+                break;
+            }
+        }
+        Ok(())
     }
 
     pub(super) async fn begin_restart(
@@ -375,6 +532,7 @@ impl UploadService {
             file_id: plan.file_id.clone(),
             upload_session_id: plan.upload_session_id.clone(),
             delete_files: plan.cleanup.delete_files.clone(),
+            counted: false,
         });
         self.persist(id, record, now_ms)?;
         self.finish_restart_intent(id, record, now_ms).await
@@ -387,28 +545,35 @@ impl UploadService {
         now_ms: i64,
     ) -> Result<(), UploadServiceError> {
         let intent = record.restart_intent.clone().ok_or(UploadServiceError::State)?;
-        let abandoned: Result<beebeeb_api::routes::uploads::AbandonResponse, ClientError> = self
-            .client
-            .execute(&beebeeb_api::routes::uploads::abandon(&intent.file_id), &())
-            .await;
-        // The server that no longer knows the upload has nothing left to abandon.
-        let gone = matches!(
-            &abandoned,
-            Err(ClientError::Api(beebeeb_api::ApiError::Server(error))) if error.status == 404
-        );
-        if let Err(error) = abandoned
-            && !gone
+        let abandoned = match self
+            .abandon_session(&intent.file_id, &intent.upload_session_id, record.replacement.is_some())
+            .await
         {
-            if client_upgrade_required(&error) {
-                self.mark_upgrade_required(id, now_ms)?;
-            } else {
+            Ok(abandoned) => abandoned,
+            Err(error) => {
                 self.attempt_failed(id, "upload restart abandon failed", &error, now_ms)?;
+                return Err(error.into());
             }
-            return Err(error.into());
-        }
-        for path in &intent.delete_files {
+        };
+        for path in intent
+            .delete_files
+            .iter()
+            .chain(&staged_files(&self.upload_directory(id)))
+        {
             let _ = std::fs::remove_file(path);
         }
+        // A new file that is whole at the server was published by the completion whose answer was
+        // lost: it is done, and never sent again.
+        if record.replacement.is_none()
+            && record.complete_name_encrypted.is_some()
+            && abandoned.is_some_and(|answer| answer.status == "not_uploading")
+        {
+            record.remote_completed = true;
+            record.restart_intent = None;
+            return self.persist(id, record, now_ms);
+        }
+        record.complete_name_encrypted = None;
+        record.session_token = false;
         record.source_identity = intent.source_identity;
         record.session_id = None;
         record.chunk_size = None;
@@ -469,10 +634,15 @@ impl UploadService {
     }
 
     pub(super) fn mark_upgrade_required(&self, id: i64, now_ms: i64) -> Result<(), UploadServiceError> {
+        self.fail(id, "client upgrade required (HTTP 426)", now_ms)
+    }
+
+    /// Fails the upload for good, whatever tries it had left.
+    pub(super) fn fail(&self, id: i64, reason: &str, now_ms: i64) -> Result<(), UploadServiceError> {
         self.store
             .lock()
             .map_err(|_| UploadServiceError::State)?
-            .mark_transfer_failed(id, "client upgrade required (HTTP 426)", now_ms)
+            .mark_transfer_failed(id, reason, now_ms)
             .map_err(|_| UploadServiceError::State)?;
         self.emit(UploadEvent::Changed {
             id,

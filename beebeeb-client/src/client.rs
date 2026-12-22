@@ -671,6 +671,18 @@ impl Client {
             .ok_or(ClientError::InvalidAuthentication)
     }
 
+    /// The token of the session of `generation`, for the chunks a host sends itself to a server
+    /// that gives out no upload tokens. Never stored: it goes only on the requests handed out.
+    #[cfg(all(feature = "uploads", feature = "store"))]
+    pub(crate) fn chunk_token(&self, generation: u64) -> Result<Zeroizing<String>, ClientError> {
+        let authentication = self.authentication.lock().map_err(|_| ClientError::State)?;
+        let authentication = authentication.as_ref().ok_or(ClientError::InvalidAuthentication)?;
+        if authentication.generation != generation {
+            return Err(ClientError::StaleAccount);
+        }
+        Ok(authentication.token.clone())
+    }
+
     pub fn account_id(&self) -> Result<String, ClientError> {
         self.authenticated_owner()
     }

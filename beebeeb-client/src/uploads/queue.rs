@@ -1,5 +1,8 @@
 use super::*;
 
+const SOURCE_UNAVAILABLE: &str = "upload source is unavailable";
+const SESSION_GONE: &str = "upload session is gone";
+
 impl UploadService {
     pub fn new(
         client: Arc<Client>,
@@ -163,6 +166,9 @@ impl UploadService {
             complete_name_encrypted: None,
             backup_outcome_applied: false,
             waits: 0,
+            stuck: 0,
+            session_token: false,
+            small_chunks: false,
         };
         let payload = encode_record(&record)?;
         let id = self
@@ -201,6 +207,22 @@ impl UploadService {
         let Some(transfer) = transfer else {
             return Ok(None);
         };
+        let id = transfer.id;
+        let prepared = self.prepare_transfers(transfer, limit, network, now_ms).await;
+        if prepared.is_err() {
+            // Whatever stopped it, nothing is under way: the lease would only hold it up.
+            self.release(id, now_ms)?;
+        }
+        prepared.map(|requests| Some((id, requests)))
+    }
+
+    async fn prepare_transfers(
+        &self,
+        transfer: beebeeb_store::Transfer,
+        limit: usize,
+        network: NetworkKind,
+        now_ms: i64,
+    ) -> Result<Vec<TransferRequest>, UploadServiceError> {
         let mut record = match decode_record(&transfer.payload) {
             Ok(record) => record,
             Err(error) => {
@@ -214,9 +236,21 @@ impl UploadService {
         .allows(network)
         {
             self.release(transfer.id, now_ms)?;
-            return Ok(Some((transfer.id, Vec::new())));
+            return Ok(Vec::new());
         }
 
+        if let Some(counted) = record.restart_intent.as_ref().map(|intent| intent.counted) {
+            if !counted && let Err(error) = source_identity(&record.source_path) {
+                self.record_attempt_failure(transfer.id, SOURCE_UNAVAILABLE, now_ms)?;
+                return Err(error);
+            }
+            self.finish_restart_intent(transfer.id, &mut record, now_ms).await?;
+            if !counted {
+                self.release(transfer.id, now_ms)?;
+                self.emit(UploadEvent::SourceChanged { id: transfer.id });
+                return Err(UploadServiceError::SourceChangedRestarted);
+            }
+        }
         // An upload whose completion was sent (or done) finishes from its
         // record alone: its staging may already be gone, and its source may
         // have changed since, but the server may have published it.
@@ -225,29 +259,16 @@ impl UploadService {
                 .finish_completed_upload(transfer.id, &mut record, None, now_ms)
                 .await
             {
-                self.completion_failed(transfer.id, &error, now_ms)?;
+                self.completion_failed(transfer.id, &mut record, &error, now_ms).await?;
                 return Err(error);
             }
-            return Ok(Some((transfer.id, Vec::new())));
-        }
-        if record.restart_intent.is_some() {
-            let _current_source = match source_identity(&record.source_path) {
-                Ok(source) => source,
-                Err(error) => {
-                    self.record_attempt_failure(transfer.id, "upload source is unavailable", now_ms)?;
-                    return Err(error);
-                }
-            };
-            self.finish_restart_intent(transfer.id, &mut record, now_ms).await?;
-            self.release(transfer.id, now_ms)?;
-            self.emit(UploadEvent::SourceChanged { id: transfer.id });
-            return Err(UploadServiceError::SourceChangedRestarted);
+            return Ok(Vec::new());
         }
         if record.planner.is_none() && record.session_id.is_some() {
             let current_source = match source_identity(&record.source_path) {
                 Ok(source) => source,
                 Err(error) => {
-                    self.record_attempt_failure(transfer.id, "upload source is unavailable", now_ms)?;
+                    self.record_attempt_failure(transfer.id, SOURCE_UNAVAILABLE, now_ms)?;
                     return Err(error);
                 }
             };
@@ -264,6 +285,29 @@ impl UploadService {
             self.release(transfer.id, now_ms)?;
             return Err(UploadServiceError::SourceChangedRestarted);
         }
+        // Nothing gets through: no chunk goes out before the server says it still holds the
+        // session, and one it holds but takes nothing for starts over.
+        if self.in_run()
+            && record.waits >= run::WAITS_BEFORE_ASKING
+            && let Some(session_id) = record.session_id.clone()
+        {
+            let lives = match self.session_lives(&session_id).await {
+                Ok(lives) => lives,
+                Err(error) => {
+                    self.attempt_failed(transfer.id, "upload failed", &error, now_ms)?;
+                    return Err(error.into());
+                }
+            };
+            if !lives || record.stuck >= run::MOST_STUCK {
+                let reason = if lives {
+                    transfer.last_error.as_deref().unwrap_or("upload failed")
+                } else {
+                    SESSION_GONE
+                };
+                self.restart_later(transfer.id, &mut record, reason, now_ms)?;
+                return Ok(Vec::new());
+            }
+        }
         let session_key = self.client.held_key()?;
         let mut planner = match record.planner.as_deref() {
             Some(bytes) => {
@@ -278,7 +322,7 @@ impl UploadService {
                 let restored = match restored {
                     Ok(restored) => restored,
                     Err(error) => {
-                        self.record_attempt_failure(transfer.id, "upload state is invalid", now_ms)?;
+                        self.restart_later(transfer.id, &mut record, "upload state is invalid", now_ms)?;
                         return Err(map_background(error));
                     }
                 };
@@ -314,33 +358,19 @@ impl UploadService {
             None => match self.initialize(transfer.id, &mut record, &session_key, now_ms).await {
                 Ok(planner) => planner,
                 Err(error) => {
-                    if upload_upgrade_required(&error) {
-                        self.mark_upgrade_required(transfer.id, now_ms)?;
-                    } else if matches!(error, UploadServiceError::StaleBaseVersion) {
-                        self.store
-                            .lock()
-                            .map_err(|_| UploadServiceError::State)?
-                            .mark_transfer_failed(transfer.id, STALE_BASE_VERSION, now_ms)
-                            .map_err(|_| UploadServiceError::State)?;
-                        self.emit(UploadEvent::Changed {
-                            id: transfer.id,
-                            state: TransferState::Failed,
-                        });
-                    } else if let UploadServiceError::Client(error) = &error {
-                        self.attempt_failed(transfer.id, "upload initialization failed", error, now_ms)?;
-                    } else if matches!(
-                        error,
-                        UploadServiceError::QuotaFull
-                            | UploadServiceError::HostileChunkPlan
-                            | UploadServiceError::Protected(_)
-                    ) {
-                        self.store
-                            .lock()
-                            .map_err(|_| UploadServiceError::State)?
-                            .mark_transfer_failed(transfer.id, "upload cannot be started", now_ms)
-                            .map_err(|_| UploadServiceError::State)?;
-                    } else {
-                        self.record_attempt_failure(transfer.id, "upload initialization failed", now_ms)?;
+                    match &error {
+                        UploadServiceError::StaleBaseVersion => self.fail(transfer.id, STALE_BASE_VERSION, now_ms)?,
+                        UploadServiceError::QuotaFull => self.fail(transfer.id, QUOTA_EXCEEDED, now_ms)?,
+                        UploadServiceError::HostileChunkPlan | UploadServiceError::Protected(_) => {
+                            self.fail(transfer.id, "upload cannot be started", now_ms)?;
+                        }
+                        UploadServiceError::Client(error) => {
+                            self.attempt_failed(transfer.id, "upload initialization failed", error, now_ms)?;
+                        }
+                        UploadServiceError::Source => {
+                            self.record_attempt_failure(transfer.id, SOURCE_UNAVAILABLE, now_ms)?;
+                        }
+                        _ => self.record_attempt_failure(transfer.id, "upload initialization failed", now_ms)?,
                     }
                     return Err(error);
                 }
@@ -374,37 +404,46 @@ impl UploadService {
                 .finish_completed_upload(transfer.id, &mut record, Some(&planner), now_ms)
                 .await
             {
-                self.completion_failed(transfer.id, &error, now_ms)?;
+                self.completion_failed(transfer.id, &mut record, &error, now_ms).await?;
                 return Err(error);
             }
-            return Ok(Some((transfer.id, Vec::new())));
+            return Ok(Vec::new());
         }
-        let token = match self
-            .client
-            .execute_for_generation(
-                &beebeeb_api::proposed::mint_upload_token(
-                    record.session_id.as_deref().ok_or(UploadServiceError::State)?,
-                ),
-                &(),
-                stage_generation,
-            )
-            .await
-        {
-            Ok(token) => token,
-            Err(error) => {
-                if client_upgrade_required(&error) {
-                    self.mark_upgrade_required(transfer.id, now_ms)?;
-                } else {
-                    self.attempt_failed(transfer.id, "upload token mint failed", &error, now_ms)?;
+        let mut token = None;
+        if !record.session_token {
+            let session_id = record.session_id.as_deref().ok_or(UploadServiceError::State)?;
+            match self
+                .client
+                .execute_for_generation(
+                    &beebeeb_api::proposed::mint_upload_token(session_id),
+                    &(),
+                    stage_generation,
+                )
+                .await
+            {
+                Ok(minted) if minted.upload_session_id == session_id => {
+                    token = Some(zeroize::Zeroizing::new(minted.token));
                 }
-                return Err(error.into());
+                Ok(_) => {
+                    self.record_attempt_failure(transfer.id, "upload token did not match its session", now_ms)?;
+                    return Err(UploadServiceError::HostileChunkPlan);
+                }
+                // No upload tokens on this server, or no such session: the chunks go with the
+                // session token, and the answer to the first one tells which of the two it was.
+                Err(ClientError::Api(beebeeb_api::ApiError::Server(error))) if error.status == 404 => {
+                    record.session_token = true;
+                }
+                Err(error) => {
+                    self.attempt_failed(transfer.id, "upload token mint failed", &error, now_ms)?;
+                    return Err(error.into());
+                }
             }
-        };
-        if token.upload_session_id != record.session_id.as_deref().ok_or(UploadServiceError::State)? {
-            self.record_attempt_failure(transfer.id, "upload token did not match its session", now_ms)?;
-            return Err(UploadServiceError::HostileChunkPlan);
         }
-        let mut requests = planner.next_transfers(limit, &token.token, u64::try_from(now_ms).unwrap_or(0));
+        let token = match token {
+            Some(token) => token,
+            None => self.client.chunk_token(stage_generation)?,
+        };
+        let mut requests = planner.next_transfers(limit, &token, u64::try_from(now_ms).unwrap_or(0));
         self.label_transfers(&mut requests);
         record.planner = Some(planner.to_bytes().map_err(map_background)?);
         self.persist(transfer.id, &record, now_ms)?;
@@ -420,7 +459,7 @@ impl UploadService {
                 state: TransferState::Running,
             });
         }
-        Ok(Some((transfer.id, requests)))
+        Ok(requests)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -450,19 +489,35 @@ impl UploadService {
                 return Err(UploadServiceError::SourceChangedRestarted);
             }
         };
+        // The server no longer knows the session (it rested past its lease): the upload starts over.
+        if status == 404
+            && let Some(index) = planner.take_back(ticket)
+        {
+            self.restart_later(id, &mut record, SESSION_GONE, now_ms)?;
+            return Ok(TransferFinished::RetryScheduled { index, after_ms: 0 });
+        }
         // In a run, a chunk that met no network, a busy server or a spent token is sent again
-        // later, however often that happens.
+        // later.
         if self.in_run()
             && (run::status_passes(status) || status == 401)
             && let Some(index) = planner.take_back(ticket)
         {
+            // The entry was last written when this chunk's turn came.
+            let slow = status == 0 && now_ms.saturating_sub(transfer.updated_at) >= run::SLOW_CHUNK_MS;
+            record.small_chunks |= slow;
+            if status == 401 {
+                // Asking for a token again also finds out whether the session token was refused.
+                record.session_token = false;
+            }
             record.planner = Some(planner.to_bytes().map_err(map_background)?);
             self.persist(id, &record, now_ms)?;
             if status == 401 {
                 self.emit(UploadEvent::TokenExpired { id });
             }
             let seconds = retry_after.and_then(beebeeb_core::retry::parse_retry_after);
-            let after_ms = self.wait_to_retry(id, seconds, now_ms)?;
+            let reason = run::status_reason("chunk upload failed", status);
+            let stuck = if slow { run::SLOW_CHUNK_WAITS } else { 1 };
+            let after_ms = self.wait_to_retry(id, &reason, seconds, stuck, now_ms)?;
             return Ok(TransferFinished::RetryScheduled { index, after_ms });
         }
         let result = planner.transfer_finished(
@@ -478,33 +533,33 @@ impl UploadService {
         }
         if matches!(result, TransferFinished::Committed { .. }) {
             record.waits = 0;
+            record.stuck = 0;
         }
         if matches!(result, TransferFinished::Failed { .. }) {
-            self.store
-                .lock()
-                .map_err(|_| UploadServiceError::State)?
-                .mark_transfer_failed(id, "upload failed", now_ms)
-                .map_err(|_| UploadServiceError::State)?;
-            self.emit(UploadEvent::Changed {
-                id,
-                state: TransferState::Failed,
-            });
+            if status == 413 {
+                self.emit(UploadEvent::QuotaFull { id });
+                self.fail(id, QUOTA_EXCEEDED, now_ms)?;
+            } else {
+                self.fail(id, &run::status_reason("upload failed", status), now_ms)?;
+            }
         } else if matches!(result, TransferFinished::Committed { .. })
             && planner.all_chunks_staged()
             && planner.remaining_chunks() == 0
         {
             record.planner = Some(planner.to_bytes().map_err(map_background)?);
             self.persist(id, &record, now_ms)?;
+            planner.delete_committed();
             if let Err(error) = self
                 .finish_completed_upload(id, &mut record, Some(&planner), now_ms)
                 .await
             {
-                self.completion_failed(id, &error, now_ms)?;
+                self.completion_failed(id, &mut record, &error, now_ms).await?;
                 return Err(error);
             }
         } else {
             record.planner = Some(planner.to_bytes().map_err(map_background)?);
             self.persist(id, &record, now_ms)?;
+            planner.delete_committed();
             if self.in_run() {
                 self.renew_lease(id, now_ms)?;
             } else {
@@ -583,10 +638,9 @@ impl UploadService {
             });
         }
         let _ = std::fs::remove_dir_all(self.upload_directory(id));
-        if record.session_id.is_some() && !record.remote_completed {
-            let _: Result<beebeeb_api::routes::uploads::AbandonResponse, _> = self
-                .client
-                .execute(&beebeeb_api::routes::uploads::abandon(&record.file_id), &())
+        if let Some(session_id) = record.session_id.as_deref().filter(|_| !record.remote_completed) {
+            let _ = self
+                .abandon_session(&record.file_id, session_id, record.replacement.is_some())
                 .await;
         }
         Ok(())
@@ -603,6 +657,8 @@ impl UploadService {
         }
         let mut record = decode_record(&transfer.payload)?;
         record.backup_outcome_applied = false;
+        record.waits = 0;
+        record.stuck = 0;
         if !record.remote_completed && record.complete_name_encrypted.is_none() && record.restart_intent.is_none() {
             record.planner = None;
             for path in staged_files(&self.upload_directory(id)) {

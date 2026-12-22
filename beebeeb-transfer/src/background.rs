@@ -235,6 +235,9 @@ pub struct BackgroundUploadPlanner {
     /// Runtime only, never serialized: chunks below this index were staged
     /// before the last `to_bytes` snapshot.
     persisted_through: u32,
+    /// Runtime only, never serialized: the ciphertext of committed chunks, which
+    /// the last persisted state may still name.
+    committed_files: Vec<PathBuf>,
 }
 
 impl fmt::Debug for BackgroundUploadPlanner {
@@ -296,6 +299,7 @@ impl BackgroundUploadPlanner {
                 failed: None,
             },
             persisted_through: 0,
+            committed_files: Vec::new(),
         })
     }
 
@@ -409,6 +413,7 @@ impl BackgroundUploadPlanner {
         }
         Ok(BackgroundRestore::Resumed(Self {
             persisted_through: state.next_encrypt_index,
+            committed_files: Vec::new(),
             state,
         }))
     }
@@ -421,6 +426,16 @@ impl BackgroundUploadPlanner {
         let bytes = serde_json::to_vec(&self.state).map_err(|_| BackgroundError::InvalidState)?;
         self.persisted_through = self.state.next_encrypt_index;
         Ok(bytes)
+    }
+
+    /// Deletes the ciphertext of the chunks committed so far. Only once the
+    /// state from [`Self::to_bytes`] is stored: the state before it still names
+    /// these files, and a restore refuses a state with a missing file. Without
+    /// this call the next restore deletes them.
+    pub fn delete_committed(&mut self) {
+        for path in self.committed_files.drain(..) {
+            let _ = fs::remove_file(path);
+        }
     }
 
     /// Extend the persisted hash chain through every plaintext chunk staged so
@@ -929,7 +944,7 @@ impl BackgroundUploadPlanner {
     fn mark_committed(&mut self, position: usize) -> TransferFinished {
         let chunk = self.state.chunks.remove(position);
         self.state.disk_used = self.state.disk_used.saturating_sub(chunk.len);
-        let _ = fs::remove_file(self.state.directory.join(chunk.file_name));
+        self.committed_files.push(self.state.directory.join(chunk.file_name));
         TransferFinished::Committed { index: chunk.index }
     }
 

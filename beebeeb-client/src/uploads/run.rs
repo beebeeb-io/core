@@ -3,7 +3,8 @@
 //!
 //! The upload stays leased for the whole run, so nothing else hands out its chunks; what an
 //! earlier run handed out and never reported is therefore free to be sent again. Trouble that
-//! passes (no network, a busy server) puts the upload off for a while and never counts as a try.
+//! passes (no network, a busy server) puts the upload off for a while and does not count as a try;
+//! an upload that gets nowhere while the server can be reached starts over once, as one try.
 
 use std::sync::atomic::Ordering;
 
@@ -12,10 +13,19 @@ use beebeeb_api::ApiError;
 use super::*;
 use crate::TransportError;
 
-/// Renewed after every chunk; what a run that died with its process leaves behind waits this long.
-pub(super) const RUN_LEASE_MS: i64 = 2 * 60 * 1000;
+/// Renewed after every chunk, and longer than one may take (a host stops it after 10 minutes);
+/// what a run that died with its process leaves behind waits this long.
+pub(super) const RUN_LEASE_MS: i64 = 11 * 60 * 1000;
 const FIRST_WAIT_MS: u64 = 2_000;
 const LONGEST_WAIT_MS: u64 = 60_000;
+/// From this many waits in a row the server is asked for the session before a chunk goes out.
+pub(super) const WAITS_BEFORE_ASKING: u32 = 3;
+/// So many waits that say something about the upload, and it starts over.
+pub(super) const MOST_STUCK: u32 = 20;
+/// A chunk cut off after this long may have sent all of its bytes for nothing, and weighs as
+/// many waits.
+pub(super) const SLOW_CHUNK_MS: i64 = 60_000;
+pub(super) const SLOW_CHUNK_WAITS: u32 = 5;
 
 /// The one run of an upload service. Ends when dropped.
 pub struct UploadRun<'a> {
@@ -32,7 +42,7 @@ impl UploadService {
     /// Starts a run, or `None` while another one goes on.
     pub fn begin_run(&self) -> Result<Option<UploadRun<'_>>, UploadServiceError> {
         self.client.work_call()?;
-        Ok((!self.running.swap(true, Ordering::AcqRel)).then_some(UploadRun { service: self }))
+        Ok((!self.running.swap(true, Ordering::AcqRel)).then(|| UploadRun { service: self }))
     }
 
     pub(super) fn in_run(&self) -> bool {
@@ -50,17 +60,26 @@ impl UploadService {
     }
 
     /// Puts the upload off without counting a try: for as long as the server asked, else for a
-    /// time that grows while no chunk gets through. How long, in milliseconds.
-    pub(super) fn wait_to_retry(&self, id: i64, seconds: Option<u64>, now_ms: i64) -> Result<u64, UploadServiceError> {
+    /// time that grows while no chunk gets through. `stuck` is what this wait says about the
+    /// upload itself. How long, in milliseconds.
+    pub(super) fn wait_to_retry(
+        &self,
+        id: i64,
+        reason: &str,
+        seconds: Option<u64>,
+        stuck: u32,
+        now_ms: i64,
+    ) -> Result<u64, UploadServiceError> {
         let mut record = decode_record(&self.transfer(id)?.payload)?;
         let after_ms = wait_ms(record.waits, seconds, FIRST_WAIT_MS, LONGEST_WAIT_MS);
         record.waits = record.waits.saturating_add(1);
+        record.stuck = record.stuck.saturating_add(stuck);
         self.persist(id, &record, now_ms)?;
         let postponed = self
             .store
             .lock()
             .map_err(|_| UploadServiceError::State)?
-            .postpone_transfer(id, later(now_ms, after_ms), now_ms)
+            .postpone_transfer_because(id, later(now_ms, after_ms), reason, now_ms)
             .map_err(|_| UploadServiceError::State)?;
         if postponed {
             self.emit(UploadEvent::Changed {
@@ -72,18 +91,38 @@ impl UploadService {
     }
 
     /// A try that ended in `error`: in a run, one that says nothing about the upload is put off
-    /// instead of counted.
+    /// instead of counted. The server's own trouble counts once it lasts; no answer never does.
     pub(super) fn attempt_failed(
         &self,
         id: i64,
-        message: &str,
+        what: &str,
         error: &ClientError,
         now_ms: i64,
     ) -> Result<(), UploadServiceError> {
-        match passing(error) {
-            Some(seconds) if self.in_run() => self.wait_to_retry(id, seconds, now_ms).map(|_| ()),
-            _ => self.record_attempt_failure(id, message, now_ms),
+        if client_upgrade_required(error) {
+            return self.mark_upgrade_required(id, now_ms);
         }
+        let taken = already_in_progress(error);
+        let reason = if taken {
+            format!("{what}: upload_in_progress")
+        } else {
+            refusal_reason(what, error)
+        };
+        if self.in_run()
+            && let Some(seconds) = passing(error).or(taken.then_some(None))
+        {
+            let answered = !matches!(error, ClientError::Transport(_));
+            let mut record = decode_record(&self.transfer(id)?.payload)?;
+            if !answered || record.stuck < MOST_STUCK {
+                return self
+                    .wait_to_retry(id, &reason, seconds, u32::from(answered), now_ms)
+                    .map(|_| ());
+            }
+            record.waits = 0;
+            record.stuck = 0;
+            self.persist(id, &record, now_ms)?;
+        }
+        self.record_attempt_failure(id, &reason, now_ms)
     }
 }
 
@@ -130,6 +169,44 @@ impl UploadRun<'_> {
         }
         self.service.publish_pending(now_ms).await
     }
+}
+
+/// What failed and why, for `last_error`: the server's code, or the HTTP status of an answer without
+/// one. Never the server's words, which may hold anything.
+pub(super) fn refusal_reason(what: &str, error: &ClientError) -> String {
+    match error {
+        ClientError::Transport(TransportError::Network) => status_reason(what, 0),
+        ClientError::Api(ApiError::Server(server)) => match server.code.as_deref() {
+            Some(code)
+                if (1..=64).contains(&code.len())
+                    && code
+                        .bytes()
+                        .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"._".contains(&byte)) =>
+            {
+                format!("{what}: {code}")
+            }
+            _ => status_reason(what, server.status),
+        },
+        _ => what.to_owned(),
+    }
+}
+
+/// [`refusal_reason`] of a bare HTTP status (0: no answer).
+pub(super) fn status_reason(what: &str, status: u16) -> String {
+    match status {
+        0 => format!("{what}: no_answer"),
+        status => format!("{what}: http_{status}"),
+    }
+}
+
+/// Whether the server refused to start because it holds an unfinished upload of the same file. The
+/// refusal has no code of its own; the words are the server's, for this only.
+pub(super) fn already_in_progress(error: &ClientError) -> bool {
+    matches!(
+        error,
+        ClientError::Api(ApiError::Server(server))
+            if server.status == 409 && server.message.contains("already in progress")
+    )
 }
 
 /// Trouble that passes on its own and says nothing about the request, with the seconds the

@@ -39,6 +39,9 @@ const LEASE_MS: i64 = 10 * 60 * 1000;
 /// `last_error` of an upload the server refused because the file has a newer version than the
 /// one it was made from ([`UploadServiceError::StaleBaseVersion`]).
 pub const STALE_BASE_VERSION: &str = "stale_base_version";
+/// `last_error` of an upload that does not fit in the account's storage; it ends the text when the
+/// refusal came at the completion.
+pub const QUOTA_EXCEEDED: &str = "quota_exceeded";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NetworkKind {
@@ -279,6 +282,15 @@ struct UploadRecord {
     /// How often in a row the upload was put off ([`run`]).
     #[serde(default)]
     waits: u32,
+    /// What those waits say about the upload itself: a server that cannot be reached adds nothing.
+    #[serde(default)]
+    stuck: u32,
+    /// The server gives out no upload tokens: this session's chunks carry the session token.
+    #[serde(default)]
+    session_token: bool,
+    /// A chunk was cut off after a long time: the next session asks for the smallest chunks.
+    #[serde(default)]
+    small_chunks: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -303,6 +315,10 @@ struct RestartIntent {
     file_id: String,
     upload_session_id: String,
     delete_files: Vec<PathBuf>,
+    /// The server lost or refused the session. Already counted as a try, and the run that ends
+    /// the old session goes on with the new one.
+    #[serde(default)]
+    counted: bool,
 }
 
 pub struct UploadService {
@@ -381,9 +397,15 @@ fn client_upgrade_required(error: &ClientError) -> bool {
     )
 }
 
-fn upload_upgrade_required(error: &UploadServiceError) -> bool {
-    matches!(error, UploadServiceError::Client(error) if client_upgrade_required(error))
+/// The account cannot take these bytes.
+fn out_of_space(error: &beebeeb_api::ApiError) -> bool {
+    matches!(
+        error,
+        beebeeb_api::ApiError::Server(server)
+            if server.is_code(QUOTA_EXCEEDED) || server.is_trial_cap() || server.status == 507
+    )
 }
+
 fn remove_planned_files(plan: &SignOutPlan) {
     for path in &plan.delete_files {
         let _ = std::fs::remove_file(path);
