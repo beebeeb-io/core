@@ -274,6 +274,7 @@ fn two_that_differ(f: &Fixture) -> (KeyEntry, KeyEntry) {
         v["urls"] = json!(["https://theirs.example"]);
         v["expires"] = json!("2030-01");
         v["title"] = json!("Renamed");
+        v["sections"][0]["fields"][0]["value"] = json!("9999");
     });
     (winner, loser)
 }
@@ -309,6 +310,22 @@ fn fold_loses_no_value_and_reports_two_different_ones() {
     ids.sort_unstable();
     ids.dedup();
     assert_eq!(ids.len(), n, "field ids are unique");
+
+    let mut section = two_that_differ(&f).1;
+    section.sections[0].fields[0].value = "1111".into();
+    fold(
+        &mut section,
+        &[Candidate {
+            vault: f.vault,
+            id: Uuid::from_u128(3),
+            entry: &loser,
+        }],
+        &f.ids,
+        5,
+    );
+    let in_section = &section.sections[0].fields;
+    assert_eq!(in_section.len(), 2);
+    assert_ne!(in_section[0].id, in_section[1].id);
 
     let again = fold(&mut winner, &candidate, &f.ids, 9);
     assert!(!again.changed && again.conflicts.is_empty(), "{again:?}");

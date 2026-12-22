@@ -161,7 +161,7 @@ pub fn fold(winner: &mut KeyEntry, losers: &[Candidate<'_>], ids: &FixedIds, now
             keep_field(winner, f, ids, &mut report);
         }
         for s in &l.sections {
-            keep_section(winner, s, &mut report);
+            keep_section(winner, s, ids, &mut report);
         }
         if l.title != KEY_ENTRY_TITLE && !l.title.is_empty() && l.title != winner.title {
             keep_text(winner, "Title", "text", &l.title, ids, &mut report);
@@ -241,7 +241,7 @@ pub fn fold(winner: &mut KeyEntry, losers: &[Candidate<'_>], ids: &FixedIds, now
     report
 }
 
-fn keep_section(winner: &mut KeyEntry, theirs: &super::Section, report: &mut FoldReport) {
+fn keep_section(winner: &mut KeyEntry, theirs: &super::Section, ids: &FixedIds, report: &mut FoldReport) {
     let Some(mine) = winner.sections.iter_mut().find(|s| s.id == theirs.id) else {
         winner.sections.push(theirs.clone());
         report.changed = true;
@@ -263,6 +263,9 @@ fn keep_section(winner: &mut KeyEntry, theirs: &super::Section, report: &mut Fol
             }
             field.name = format!("{} ({n})", f.name);
             report.conflicts.push(f.name.clone());
+        }
+        if mine.fields.iter().any(|m| m.id == field.id) {
+            field.id = ids.field_id(&format!("{}\0{}", theirs.id, field.name)).to_string();
         }
         mine.fields.push(field);
         report.changed = true;
