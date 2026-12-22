@@ -103,6 +103,16 @@ values. Replacing another locally stored account uses the explicit `*_replacing_
 the coordinator-issued replacement handle; the ordinary install methods return
 `AnotherAccountOnDevice` without consuming the accepted sign-in state.
 
+### Native Drive for iPhone (0.3.0)
+
+`NativeClientHandle.adopt_session(token, user_id, key)` takes over a session the host already holds,
+and `send` is the request door for the step flows. Before there is a session, `send_with_token(request,
+token)` reads `GET /api/v1/auth/me` (the user id) or logs that token out. `key_owner_check`,
+`key_owner_proof`, `key_owner_request` and `key_owner_verdict` say whose a stored key is, and
+`LockFlowHandle` is the two-level lock. Paged reads, bulk Trash, versions, sharing, file requests,
+`ReceivedLinkHandle`, the name, preview and thumbnail rules, `plan_answer`, `account_step` and the
+`linking_*` calls serve the app's screens. The host never states a rule of its own for any of these.
+
 ## Local seals (desktop only, no binding export)
 
 `beebeeb_core::local_seal` (recovery snapshot and per-session scratch stream, design note

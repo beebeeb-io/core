@@ -507,6 +507,21 @@ impl Client {
         flow.answer(answer).map_err(ClientError::Api)
     }
 
+    /// [`Client::send_flow`] with a token the host holds and no session does: who it belongs to,
+    /// before `adopt_session`, and its logout when the key never arrived.
+    pub async fn send_flow_with_token(&self, request: HttpRequest, token: &str) -> Result<HttpResponse, ClientError> {
+        if !crate::transport::is_api_path(&request.path) {
+            return Err(TransportError::Configuration.into());
+        }
+        let builder = self.request_builder().with_bearer(token);
+        let flow = FlowRequest::new(request);
+        let answer = self
+            .transport
+            .send(flow.build(builder)?, flow.max_response_bytes())
+            .await?;
+        flow.answer(answer).map_err(ClientError::Api)
+    }
+
     pub(crate) fn install_session(&self, session: &Session) -> Result<u64, ClientError> {
         let mut authentication = self.authentication.lock().map_err(|_| ClientError::State)?;
         Ok(self.put_session(&mut authentication, session))

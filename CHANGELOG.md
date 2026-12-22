@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (native Drive for iPhone)
+
+- Keys and session: `beebeeb_core` key owner rule (uniffi `key_owner_check`, `key_owner_proof`, `key_owner_request`, `key_owner_verdict`); `NativeClientHandle.adopt_session`, `send` and `send_with_token` (core's request door, the last with a token no session holds) and `beebeeb_client` `Client::send_flow_with_token`; `LockFlowHandle`, the first binding of the two-level lock.
+- Files and transfers: paged folder, Trash and search reads, delete forever and empty Trash, duplicate, versions, storage usage, conflict state, upload replacement and events, download `save_to`, `read_range` and events, and the name, preview and thumbnail rules (`keep_both_name`, `may_touch_folder`, `check_new_name`, `preview_kind`, `preview_limits`, `thumbnail_policy`). `FileServiceHandle.rename` and `move_entry` now take the file id.
+- Sharing: links, invites, folder shares and activity, file requests and `ReceivedLinkHandle` on `ShareServiceHandle`, with `LinkState`.
+- Plan, account step and device linking: `plan_answer`, `plan_refusal`, `account_step`, `linking_words`, `linking_key`, `linking_payload`, `parse_linking_payload`.
+- Swift, header and modulemap bindings regenerated (with `legacy-bindings`); Kotlin bindings are not.
+
 ### Added (key entry)
 
 - The key entry in the bindings: wasm `KeyEntryFlow` (`status`, `storeDraft`, `storeWords`, `reveal`, `resume`, `abandon`) with `WasmSignupCeremony.keyEntryDraft`, and uniffi `KeyEntryFlowHandle` with `SignupFlowHandle.key_entry_draft`; the host sends each request itself. Generated Swift and Kotlin bindings are not regenerated in this change.
