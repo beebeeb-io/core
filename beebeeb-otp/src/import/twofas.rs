@@ -98,23 +98,33 @@ fn unlock(sealed: &str, password: Option<&str>) -> Result<Zeroizing<Vec<u8>>, Ot
 
 fn collect(mut services: Vec<Service>, groups: &[Group]) -> Parsed {
     let mut parsed = Parsed::default();
-    let mut names = HashMap::new();
-    for group in groups {
+    // The place of each group, from 1, with its name.
+    let mut places: HashMap<String, (usize, &str)> = HashMap::new();
+    for (index, group) in groups.iter().enumerate() {
         parsed.group_order.push(group.name.as_str().to_owned());
-        names.insert(group.id.as_str().to_ascii_lowercase(), group.name.as_str());
+        places
+            .entry(group.id.as_str().to_ascii_lowercase())
+            .or_insert((index + 1, group.name.as_str()));
     }
-    // One without a position goes last; the others keep the order of the file when the positions are equal.
-    services.sort_by_key(|service| {
-        service
+    let place_of = |service: &Service| places.get(&service.group_id.as_str().to_ascii_lowercase()).copied();
+    // As 2FAS shows them: first the codes without a group, then group by group, because on the iPhone the positions
+    // start again in every group. One without a position goes last in its group; equal ones keep the order of the file.
+    services.sort_by_cached_key(|service| {
+        let position = service
             .order
             .as_ref()
             .and_then(|order| order.position.number::<i64>())
-            .unwrap_or(i64::MAX)
+            .unwrap_or(i64::MAX);
+        (place_of(service).map_or(0, |(place, _)| place), position)
     });
     for service in &services {
         let no_otp = Otp::default();
         let otp = service.otp.as_ref().unwrap_or(&no_otp);
-        let (name, issuer) = (service.name.as_str(), otp.issuer.as_str());
+        // The person can change the name; the issuer stays what the link said.
+        let (name, issuer) = match service.name.as_str() {
+            "" => (otp.issuer.as_str(), ""),
+            name => (name, otp.issuer.as_str()),
+        };
         // The label is that of the link, "Issuer:account", or the account alone.
         let label = otp.label.as_str();
         let account = match otp.account.as_str() {
@@ -122,11 +132,10 @@ fn collect(mut services: Vec<Service>, groups: &[Group]) -> Parsed {
             account => account,
         };
         FoundCode {
-            service: if name.is_empty() { issuer } else { name },
+            service: name,
+            issuer,
             account,
-            group: names
-                .get(&service.group_id.as_str().to_ascii_lowercase())
-                .map(|name| (*name).to_owned()),
+            group: place_of(service).map(|(_, name)| name.to_owned()),
             // The first versions had time-based codes only and did not write a kind.
             kind: match otp.token_type.as_str() {
                 "" => "totp",
@@ -136,7 +145,11 @@ fn collect(mut services: Vec<Service>, groups: &[Group]) -> Parsed {
             algorithm: otp.algorithm.as_str(),
             digits: otp.digits.as_str(),
             period: otp.period.as_str(),
-            counter: otp.counter.as_str(),
+            // 2FAS on Android writes no counter for a code that never got one, and shows the code of counter 1.
+            counter: match otp.counter.as_str() {
+                "" => "1",
+                counter => counter,
+            },
             ..FoundCode::default()
         }
         .add_to(&mut parsed);

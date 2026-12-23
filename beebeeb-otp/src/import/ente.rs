@@ -17,6 +17,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 use super::aegis::{Text, check_version, contains, from_base64, from_json, json_start, mentions};
 use super::{Parsed, ParsedCode, SkipReason, Skipped};
+use crate::item::{MAX_RECORDS, OtpAlgorithm};
 use crate::{OtpError, uri};
 
 const VERSION: u32 = 1;
@@ -85,7 +86,7 @@ pub(crate) fn read(bytes: &[u8], password: Option<&str>) -> Result<Parsed, OtpEr
 
 fn read_links(bytes: &[u8]) -> Result<Parsed, OtpError> {
     let text = std::str::from_utf8(bytes).map_err(|_| OtpError::Damaged)?;
-    let mut found: Vec<(i64, Result<ParsedCode, Skipped>)> = split_links(text).into_iter().map(read_link).collect();
+    let mut found: Vec<(i64, Result<ParsedCode, Skipped>)> = split_links(text)?.into_iter().map(read_link).collect();
     // The position is 0 for all until the person moves one; the order of the file then stays.
     found.sort_by_key(|(position, _)| *position);
 
@@ -102,21 +103,31 @@ fn read_links(bytes: &[u8]) -> Result<Parsed, OtpError> {
     Ok(parsed)
 }
 
-/// Older exports put commas between the links instead of line ends.
-fn split_links(text: &str) -> Vec<&str> {
+/// Older exports put commas between the links instead of line ends. `TooMany` for more than an account holds.
+fn split_links(text: &str) -> Result<Vec<&str>, OtpError> {
     let mut links = Vec::new();
+    let mut add = |link| {
+        let link = str::trim(link);
+        if link.is_empty() {
+            return Ok(());
+        }
+        if links.len() >= MAX_RECORDS {
+            return Err(OtpError::TooMany);
+        }
+        links.push(link);
+        Ok(())
+    };
     for line in text.split(['\r', '\n']) {
         let mut start = 0;
         for (comma, _) in line.match_indices(',') {
             if line[comma + 1..].trim_start().starts_with(LINK_START) {
-                links.push(line[start..comma].trim());
+                add(&line[start..comma])?;
                 start = comma + 1;
             }
         }
-        links.push(line[start..].trim());
+        add(&line[start..])?;
     }
-    links.retain(|link| !link.is_empty());
-    links
+    Ok(links)
 }
 
 /// The code with its position. A code has one group here, so of several tags the first counts.
@@ -132,6 +143,8 @@ fn read_link(link: &str) -> (i64, Result<ParsedCode, Skipped>) {
             };
             Err(Skipped::new(name, SkipReason::DeletedThere))
         }
+        // Ente makes a Steam code of everything with this issuer, whatever else the link says.
+        Ok(link) if is_steam(&link.service) => Err(Skipped::new(&link.service, SkipReason::SteamCode)),
         Ok(link) => Ok(ParsedCode {
             service: link.service,
             account: link.account,
@@ -149,12 +162,18 @@ fn read_link(link: &str) -> (i64, Result<ParsedCode, Skipped>) {
             ..ParsedCode::default()
         }),
         Err(failure) if trashed => Err(Skipped::new(&failure.name, SkipReason::DeletedThere)),
+        Err(failure) if is_steam(&failure.name) => Err(Skipped::new(&failure.name, SkipReason::SteamCode)),
         Err(failure) => Err(Skipped::new(&failure.name, failure.fault.skip_reason())),
     };
     (display.position.number().unwrap_or(0), result)
 }
 
-/// Takes `codeDisplay` out of the link: a long note would make the link longer than one may be.
+fn is_steam(service: &str) -> bool {
+    service.eq_ignore_ascii_case("steam")
+}
+
+/// Takes `codeDisplay` out of the link: a long note would make the link longer than one may be. Options that Ente
+/// itself cannot read go too.
 fn split_display(link: &str) -> (Zeroizing<String>, Display) {
     let (path, query) = link.split_once('?').unwrap_or((link, ""));
     // The full size up front, so that the text with the key in it never moves.
@@ -165,13 +184,32 @@ fn split_display(link: &str) -> (Zeroizing<String>, Display) {
     for pair in query.split('&') {
         if let Some(value) = pair.strip_prefix(DISPLAY_PARAMETER) {
             display = read_display(value);
-        } else {
+        } else if is_readable(pair) {
             bare.push(separator);
             bare.push_str(pair);
             separator = '&';
         }
     }
     (bare, display)
+}
+
+/// Ente once wrote "null" for the options that an export of 2FAS leaves out, and makes such codes with the usual
+/// ones. A number that we do not support stays, so that its code is told as skipped.
+fn is_readable(pair: &str) -> bool {
+    let Some((name, value)) = pair.split_once('=') else {
+        return true;
+    };
+    let is = |known: &str| name.eq_ignore_ascii_case(known);
+    if is("digits") || is("period") || is("counter") {
+        let value = decode(value);
+        let value = value.trim_ascii();
+        let number = value.strip_prefix(b"-").unwrap_or(value);
+        !number.is_empty() && number.iter().all(u8::is_ascii_digit)
+    } else if is("algorithm") {
+        OtpAlgorithm::from_name(&String::from_utf8_lossy(&decode(value))).is_some()
+    } else {
+        true
+    }
 }
 
 /// A code with unreadable extras is still a code, so this never fails.
@@ -245,12 +283,15 @@ impl KdfParams {
         let memory_kib = u32::try_from(memory / 1024).map_err(|_| OtpError::Damaged)?;
         let params = Params::new(memory_kib, passes, 1, Some(32)).map_err(|_| OtpError::Damaged)?;
 
+        if !phone_can_hold(memory) {
+            return Err(OtpError::internal("memory"));
+        }
         // Reserved by hand: a phone that cannot give this much must get an answer, not a crash.
         let count = params.block_count();
         let mut blocks: Zeroizing<Vec<Block>> = Zeroizing::new(Vec::new());
         blocks
             .try_reserve_exact(count)
-            .map_err(|_| OtpError::internal("not enough memory for this export"))?;
+            .map_err(|_| OtpError::internal("memory"))?;
         blocks.resize(count, Block::new());
 
         let mut key = Zeroizing::new([0u8; 32]);
@@ -259,6 +300,25 @@ impl KdfParams {
             .map_err(|_| OtpError::Damaged)?;
         Ok(key)
     }
+}
+
+/// Android promises memory it does not have and ends the app once it is used, so a reservation says nothing there.
+/// More than half of what the phone has is too much. When the phone does not say what it has, we try.
+#[cfg(target_os = "android")]
+fn phone_can_hold(bytes: u64) -> bool {
+    let Ok(text) = std::fs::read_to_string("/proc/meminfo") else {
+        return true;
+    };
+    let total_kib = text.lines().find_map(|line| {
+        let total = line.strip_prefix("MemTotal:")?.trim().strip_suffix("kB")?;
+        total.trim().parse::<u64>().ok()
+    });
+    total_kib.is_none_or(|kib| bytes / 1024 <= kib / 2)
+}
+
+#[cfg(not(target_os = "android"))]
+fn phone_can_hold(_bytes: u64) -> bool {
+    true
 }
 
 /// The first message of a `crypto_secretstream_xchacha20poly1305`, without associated data. As in libsodium:

@@ -33,6 +33,9 @@ const PASSWORD_SLOT: &str = "1";
 const MAX_SCRYPT_MEMORY: u64 = 128 * 1024 * 1024;
 const MAX_SCRYPT_WORK: u64 = 16 * 32_768 * 8;
 
+/// Far more than an export of as many codes as an account holds.
+const MAX_COMMAS: usize = 500_000;
+
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct Envelope {
@@ -230,6 +233,7 @@ fn collect(vault: Vault) -> Parsed {
         };
         FoundCode {
             service: entry.issuer.as_str(),
+            issuer: "",
             account: entry.name.as_str(),
             note: entry.note.as_str(),
             group,
@@ -252,6 +256,8 @@ fn collect(vault: Vault) -> Parsed {
 #[derive(Default)]
 pub(super) struct FoundCode<'a> {
     pub(super) service: &'a str,
+    /// Empty when the export says no more than the service.
+    pub(super) issuer: &'a str,
     pub(super) account: &'a str,
     pub(super) note: &'a str,
     pub(super) group: Option<String>,
@@ -270,6 +276,7 @@ impl FoundCode<'_> {
         match self.options().and_then(|options| Ok((options, self.key()?))) {
             Ok((options, secret)) => parsed.codes.push(ParsedCode {
                 service: self.service.to_owned(),
+                issuer: self.issuer.to_owned(),
                 account: self.account.to_owned(),
                 note: self.note.to_owned(),
                 group: self.group,
@@ -411,8 +418,12 @@ pub(super) fn check_version(version: &Text, known: u32) -> Result<(), OtpError> 
     }
 }
 
-/// The error of the parser can name a part of a key, so it is dropped here.
+/// The error of the parser can name a part of a key, so it is dropped here. Every element of a list after the first
+/// needs a comma, and an empty one takes far more memory than text, so the commas are counted first.
 pub(super) fn from_json<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, OtpError> {
+    if bytes.iter().filter(|byte| **byte == b',').count() > MAX_COMMAS {
+        return Err(OtpError::TooLarge);
+    }
     serde_json::from_slice(json_start(bytes)).map_err(|_| OtpError::Damaged)
 }
 
