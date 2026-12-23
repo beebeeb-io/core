@@ -227,13 +227,69 @@ is nothing to declare; it belongs to the web page that the link opens.
 
 `src/account_flows.rs`, all on `AccountFlowHandle` and all giving an `AccountFlowStep`
 
-- `AccountFlowFfiError::Failed { code: String, retry_after_secs: Option<u64> }`; `resume(status, body_text, retry_after_secs = None)`
+- `AccountFlowFfiError::Failed { code: String, retry_after_secs: Option<u64>, store: Option<String> }`; `store` is `apple` or `google_play`
+- `resume(status: u16, body_text: String, retry_after_secs: Option<u64> = None)`
 - `change_password_wrapped(current, new_password, master_key, account_id, sign_out_others, onboarding_status, onboarding_body, breach_check)`
 - `resend_email_code()`, `revoke_device(device_id)`, `cancel_subscription()`
-- `totp_confirm(code)` can be called again after `invalid_code`
+- `totp_confirm(code)` can be called again after a wrong code, a refusal or no answer
 - `delete_account_knowing_store_renewal(password, code)` after the code `store_renewal_unconfirmed`; `delete_resend()`, `deletion_state()`,
   `delete_link_info(link_token)`
 - `erase_request(password, confirm_count: u64)`, `erase_status()`, `erase_cancel()`
+
+New fields of `AccountFlowOutcome`, all default none, by `kind`:
+
+| `kind` | From | Fields |
+|---|---|---|
+| `password_changed` | both password changes | `session_token`, `others_ended: Option<bool>` |
+| `email_changed` | `change_email`, `resend_email_code` | `email`, the new address |
+| `revoked` | `revoke_device` | `revoked`, how many sessions ended |
+| `deletion_none` | `deletion_state` | none |
+| `deletion_requested` | `delete_account`, `delete_resend`, `deletion_state` | `link_expires_at` |
+| `deletion_scheduled` | `delete_confirm`, `deletion_state` | `shred_after`, `cancel_until`, `store_subscription_active: Option<bool>` |
+| `delete_link` | `delete_link_info` | `link_valid: Option<bool>`, `link_state: Option<String>`, `scheduled: Option<bool>`, `store_subscription_active`, `email_masked: Option<String>` |
+| `erase_status` | the three erase calls | `live_items: Option<u64>`, `verified: Option<bool>`, `due_at: Option<String>`, `cancellable: Option<bool>` |
+| `subscription_cancelled` | `cancel_subscription` | `cancel_at: Option<String>`, none when it ended at once |
+
+New codes: `password_locked`, `managed_by_apple`, `managed_by_google`, `delete_subscription_active`, `delete_already_scheduled`,
+`delete_email_failed`, `delete_not_scheduled`, `nothing_to_cancel`, `current_device`, `device_not_found`, `no_email_change`, and for erasing
+`nothing_to_erase`, `count_mismatch`, `erase_request_in_progress`, `erase_notice_failed`, `no_pending_erase_request`, `erase_already_started`.
+
+How an app uses them. Send each step, give the answer to `resume` with the seconds of its `Retry-After` header, until `done`. One handle runs one flow
+at a time. The steps that prove the password are slow (the answer to `/api/v1/auth/confirm-opaque-start`), so call `resume` off the main thread. Never
+keep a `body_json` or a `confirm_token`.
+
+- `Failed`: `retry_after_secs` comes with `rate_limited` and `password_locked`, from the header or the body; none is "not said". `password_locked`
+  only when the server says so; until then a lock is `wrong_password`. A 401 in a flow with a password can also be a session that ended.
+- `change_password_wrapped`: read `GET /api/v1/onboarding` first, and answer a `BreachCheckHandle` when that asks for one. The step before the last request
+  seals the copy and is slow. Store `session_token` at once: the old session is over. Without an answer to the last request, sign in with the new
+  password to know. `others_ended` none: say something that holds in both cases.
+- `resend_email_code`: only while an email change waits; the code before it stops working. `rate_limited` without a time: sent as often as allowed, start
+  the change again. So does `no_email_change`. The password is not needed, so do not keep it.
+- `revoke_device`: with an `id` of `GET /api/v1/account/devices` (`hw-…` or `s-…`). `device_not_found`: signed out already. `current_device`: this
+  device, use the sign-out. An app whose session is over is in `GET /api/v1/devices` and needs the password: `StepUpFlow`, then
+  `attach_confirm_token_to("DELETE", "/api/v1/devices/<device_id>", none)`.
+- `totp_confirm`: after `totp_setup`, on the same handle, which keeps the setup until it succeeds or `abandon`. When an answer got lost, two-factor can
+  be on already and every code is `invalid_code`: then read whether it is on, `abandon`, and take new backup codes with `regenerate_backup_codes`.
+- `delete_account`, then on `store_renewal_unconfirmed` say that only the person can stop the plan in `store`, and when they go on
+  `delete_account_knowing_store_renewal`, also for the tries after it (with the code after `second_factor_required`). `managed_by_apple` and
+  `managed_by_google`: the server does not let them go on, the plan is cancelled in the store first. `delete_subscription_active`: a plan that is paid
+  on the web, `cancel_subscription` first. Without an answer to the last request the email can be on its way: read `deletion_state`.
+- `delete_resend`: at most once a minute. The old link stops working, the end stays the same. `link_invalid`: there is no open request.
+- `deletion_state`: when the page opens and when the app comes back. An error, a 404 too, is "not known", never "none".
+- `delete_link_info`: when the link opens, also without a session; the link still works after it. `link_invalid`: it does not work any more. Compare
+  `email_masked` with nothing: show it. Do not keep the link.
+- `erase_status` first: `live_items` is the number the person types. Then `erase_request`; its `live_items` is the number that was confirmed. There is a
+  request when `verified` or `cancellable`. `count_mismatch`: read `erase_status` again and ask again. It can be `rate_limited` for hours. `erase_cancel`
+  works until the files start to move; its outcome has no `live_items`.
+- `cancel_subscription`: ask the person first, core does not. The plan works until `cancel_at`. Without an answer, a second try can say
+  `nothing_to_cancel`: read the plan. `managed_by_apple` and `managed_by_google`: open the store's page.
+
+Not made, and why:
+
+- `delete_account(password, code, store_renewal_known)`: the two names above do the same, and other apps use them.
+- A code for a wait after each 429: none is made up. Count the app's own 60 seconds when there is no time.
+- `delete_not_scheduled` comes from the undo with the session, and that is not a flow: `StepUpFlow`, then
+  `attach_confirm_token("/api/v1/auth/account/delete-cancel", "{}")`, and the app reads the code of that answer.
 
 ## Answers and plans (A 22; P 14, 28, 37)
 
@@ -318,6 +374,15 @@ Other devices:
 - `GET /api/v1/auth/cli-pubkey`: `request.unusual_place` and `request.same_network` (true or false), beside `request.ip` and `request.country`.
 - The last frame on the socket `/api/v1/auth/cli`: `approved_by` (a text, the name of the approving device), at the top beside `nonce_b64`,
   `encrypted_payload_b64` and `browser_ecdh_public_b64`.
+
+Account settings and deleting, all at the top of the body unless it says otherwise:
+
+- `POST /api/v1/auth/change-password-finish`: `others_ended` (true or false).
+- `POST /api/v1/auth/account/delete-check`: `email_masked` (a text), and `state` (`requested` or `scheduled`; without it core takes it from `scheduled`).
+- `POST /api/v1/auth/account/delete-request`: 409 with `managed_by_google` in `error` or `code`, and `can_continue: true` when the person may go on.
+- `POST /api/v1/billing/cancel`: 409 with `managed_by_google` in `error` or `code`. The `managed_by_store` of today is read as Google Play too.
+- Any answer of a flow: `password_locked` or `account_locked` in `error` or `code`, with the header `Retry-After`, or `retry_after` or
+  `retry_after_secs` (whole seconds) beside it. The two fields are read on every 429 as well.
 
 The live connection: none.
 

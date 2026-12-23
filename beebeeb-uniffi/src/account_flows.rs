@@ -236,7 +236,7 @@ impl AccountFlowHandle {
                     check.as_deref(),
                 )
             })
-            .map_err(|_| failed("wrong_state"))?;
+            .map_err(|_| af::AccountFlowError::OutOfOrder)?;
         self.begin(flow)
     }
 
