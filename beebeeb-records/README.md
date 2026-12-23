@@ -20,8 +20,9 @@ transaction. The rules are here, once, for iPhone, Mac, Android and web.
    | `sync` | bytes that belong to this crate; empty for a new row. Store what you are given, never change it. |
 
 2. **State**: one blob per account and product; absent before the first run.
-3. Nothing else for this crate. There is no "changed" flag: this crate compares `body` with what the account has. So keep the exact bytes of `body` until a
-   person changes something. Do not write them again in another order, or two versions of the app keep sending each other the same record.
+3. Nothing else for this crate. There is no "changed" flag: this crate compares `body` with what the account has. So keep the exact bytes of
+   `body` until a person changes something. Do not write them again in another order, or two versions of the app keep sending each other the
+   same record.
 
 A local edit is: write the new `body`. A local delete is: set `body` to `NULL` (keep the row and its `sync`). A new record is: a new row with
 an empty `sync`. This may happen at any time, also in the middle of a run, also in another process. Then start a run.
@@ -44,8 +45,11 @@ loop:
 ```
 
 A run can be dropped at any moment, also by a crash: nothing is lost, the next one goes on. Rows that `ids` names and that do not exist are
-left out of `rows`. The first step is always a `Store` of all rows. `commit` throws `Superseded` when the stored state is no longer the one of this run (another process ran, sync was turned
-off, another account signed in): roll the transaction back, drop the run, start a new one if still wanted.
+left out of `rows`. The first step is always a `Store` of all rows. `commit` throws `Superseded` when the stored state is no longer the one of
+this run (another process ran, sync was turned off, another account signed in): roll the transaction back, drop the run, start a new one if
+still wanted. The same edit is never lost in this way: a run never stores a change it did not read in the same transaction.
+
+State and rows go together. Throw the state away only with `records_start_over`; with no state, every `sync` counts as empty.
 
 `commit.gone` are records that were deleted on the account and not on this device, with their last body. A delete carries no proof, so nothing goes
 for good on the word of the server: the product keeps such a body for 30 days in the Trash of this device and does not send it, unless it was in the
@@ -54,6 +58,10 @@ deleted here, or asked to remove here too.
 
 Start a run when the app opens, when the network returns, after a local change, and when `records.changed` arrives with a revision for
 which `records_behind(state, revision)` is true.
+
+`Trouble` codes: `server` (an answer that makes no sense, or it keeps failing), `resync` (told to read everything again more than three times),
+`rate_limited`, `too_much` (more than an account can hold), `invalid` (one record was refused, the rest went), `bad_request`, `old_key` (see "A new
+master key"). All of them: nothing is lost, run again later.
 
 ## Swift and Kotlin
 
