@@ -52,7 +52,7 @@ struct OtpCode { id: String, code: String, next: Option<String>, valid_from_ms: 
 
 ```rust
 fn otp_new_vault_key() -> Vec<u8>                       // 32 random bytes, for the Keychain or the Keystore
-fn otp_new_device_id() -> String                        // a random UUID, kept next to the key
+fn otp_new_device_id() -> String                        // a random UUID; where it is kept: "The id of this phone"
 fn otp_default_options() -> OtpOptions
 fn otp_spaced(code: String) -> String                   // "482916" -> "482 916", "48291673" -> "4829 1673", 7 digits "482 9167"
 fn otp_import_sources() -> Vec<OtpSource>               // the order of the import screen
@@ -170,12 +170,18 @@ object OtpVault {
     fn sync_state() -> OtpSyncState
     fn sync_on(user_id: String) -> Result<(), OtpError>       // when sync_state().user_id is another account the app asks first
     fn sync_off() -> Result<(), OtpError>                                         // the codes stay on this phone and on the account
+        // What this phone knows of the account stays too: on again for the same account goes on where it was, so what another phone deleted in
+        // between is not sent again. On for another account forgets it and sends everything of this phone.
     fn sync_run(user_id: String, master_key: Arc<MasterKeyHandle>) -> Result<Arc<OtpSyncRun>, OtpError>
         // SyncOff when sync is off or on for another user_id: nothing is sent
     fn keep_after_emptied(keep: bool) -> Result<(), OtpError>                      // the answer to SyncOutcome::EmptiedElsewhere; true turns sync off
-    fn remove_from_account_request(confirm_token: String) -> AuthHttpRequest       // DELETE /api/v1/records/twofa
-    fn removed_from_account(response: AuthHttpResponse, send_again: bool) -> Result<(), OtpError>
-        // send_again false: sync goes off, the codes stay here. true (606): everything on this phone is sent again
+    fn remove_from_account_request(confirm_token: String, send_again: bool) -> Result<AuthHttpRequest, OtpError>
+        // DELETE /api/v1/records/twofa. Saves in the vault file first what this phone is about to do, so an answer that gets lost is found out
+        // by the next run. SyncFirst: this phone has not read the account to the end yet
+    fn removed_from_account(master_key: Arc<MasterKeyHandle>, response: AuthHttpResponse, send_again: bool) -> Result<(), OtpError>
+        // the same send_again. false: sync goes off, the codes stay here. true (606): everything on this phone is sent again with the next run
+        // SyncFirst: another phone changed the account since this one read it, and nothing was removed. Do a run and then the request again; the
+        // same confirm token still works. With send_again true only when that run ends in KeyChanged again. Three times at most
 }
 struct OtpSetupKey { key: String /* base32 in groups of four */, link: String /* otpauth://, for the QR code */ }
 struct OtpBackupState { last_saved_ms: Option<i64>, changed_since: u32, codes: u32 }
@@ -189,6 +195,9 @@ enum OtpAccountRisk { None, NoOtherCopy { id: String } }
 Contract with the server: `contracts/records.yaml` in the server repository, product `twofa`. Sealing is done by the crate `beebeeb-records`.
 The run makes the requests, the app only sends them (`AccountClient.send` on Android, the account kit on iPhone).
 
+What to read, send and store is decided by `beebeeb_records::Run`. This crate adds what is about codes: merging two versions of one, the 30 days in the
+Trash, one code that was added on two phones, and what the person is asked. What a step stores goes into the vault file in one write.
+
 ```rust
 object OtpSyncRun { fn next(response: Option<AuthHttpResponse>) -> OtpSyncStep }     // first call with None
 enum OtpSyncStep { Send { request: AuthHttpRequest }, Wait { seconds: u32 }, Done { report: OtpSyncReport } }
@@ -197,6 +206,8 @@ struct OtpSyncReport { outcome: OtpSyncOutcome, added: u32, changed: u32, remove
 enum OtpSyncOutcome { UpToDate, ReadOnly { reason: String }, NotEnabled, SignedOut, EmptiedElsewhere, LimitReached, KeyChanged, Trouble { code: String } }
     // KeyChanged: not one record on the account opens with this key. The 12 words give the same key, so recovery does not cause it.
     // When only some do not open it is not KeyChanged: they are left alone and nothing is wiped.
+    // SignedOut: also when the account has a new key and this phone still holds the old one; signing in again gives it.
+    // This phone took its codes off the account and the answer got lost: UpToDate, and sync is off afterwards. Nothing is asked.
 struct OtpSyncState { on: bool, user_id: Option<String>, last_synced_ms: Option<i64>, waiting: u32, outcome: Option<OtpSyncOutcome> }
     // user_id: the account these codes last synced with; stays after sync_off and signing out, gone after erase_all
 ```
@@ -213,10 +224,20 @@ enum OtpError {
     Damaged, NewerVersion, Storage { detail: String },
     NeedsPassword, WrongPassword, WeakPassword, NotRecognized, TooLarge, NothingFound,
     TooMany,                  // 5,000 records is the most an account holds
-    SyncBusy, SyncOff,
+    SyncBusy, SyncOff, SyncFirst,
     Internal { detail: String },   // never holds a secret
 }
 ```
+
+## The id of this phone
+
+Sync tells two phones apart by it. Two phones with the same id, or one phone that went back to an older vault file and kept its id, take an edit they
+have not seen for their own and lose it. So the id is kept where no backup and no move to another phone brings it along:
+
+- iPhone: a small file next to the vault file with `isExcludedFromBackup`, never in the Keychain. The Keychain comes back from a backup of the same
+  phone, together with the older vault file. Android: a file in the app's own folder; the whole app is kept out of backups.
+- No file: make a new id. A new vault key: remove the file first, so there is a new id too.
+- A new id costs nothing. Nothing is read again or sent again for it: the phone counts as one that was offline since its vault file was written.
 
 ## How two phones stay equal
 
