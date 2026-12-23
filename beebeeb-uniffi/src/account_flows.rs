@@ -233,6 +233,8 @@ impl AccountFlowHandle {
 
     /// `delete_account` for a person who was told that their plan renews through a store and goes
     /// on, after the error code `store_renewal_unconfirmed`.
+    /// This gets past that refusal; others can follow. When the code is asked for after it, call
+    /// this again with the code: it does a new step-up.
     pub fn delete_account_knowing_store_renewal(
         &self,
         password: String,

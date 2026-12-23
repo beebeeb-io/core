@@ -1,6 +1,8 @@
 //! Account deletion: the emailed-link request and the direct delete, both gated by a step-up token.
 //! Rule: this crate only drives core flows over `AccountHttp`; no crypto here.
 
+use beebeeb_core::api_error::ServerError;
+
 use crate::{AccountError, AccountHttp};
 
 const DELETE_PATH: &str = "/v1/auth/account/delete-request";
@@ -39,21 +41,14 @@ fn refusal(body: &str) -> Option<&'static str> {
     }
 }
 
-/// True when a store-billed plan is the only thing in the way and the server says the person may go on:
-/// it then takes the same request with `store_renewal_known`. A server that does not say so means no.
-fn can_continue(code: &str, body: &str) -> bool {
-    code == "managed_by_apple"
-        && serde_json::from_str::<serde_json::Value>(body)
-            .is_ok_and(|v| v.get("can_continue").and_then(|b| b.as_bool()) == Some(true))
-}
-
 /// What goes with a delete request beside the step-up token. The default sends nothing extra.
 #[derive(Clone, Copy, Default)]
 pub struct DeleteOptions<'a> {
     /// The authenticator or backup code of an account with two-step sign-in.
     pub code: Option<&'a str>,
     /// The person was told that their plan renews through a store and that deleting the account does not
-    /// stop it, and goes on. Set it only after a refusal with [`DeleteRefused::can_continue`].
+    /// stop it, and goes on. Set it only after a refusal with [`DeleteRefused::can_continue`],
+    /// and keep it set when a later try adds the code.
     pub store_renewal_known: bool,
 }
 
@@ -63,8 +58,11 @@ pub struct DeleteOptions<'a> {
 pub struct DeleteRefused {
     /// The refusal by the server's code, or the failure.
     pub error: AccountError,
-    /// Only with `managed_by_apple`: the same request with [`DeleteOptions::store_renewal_known`] goes
-    /// through. The step-up token of the refused request was not used and still works until it expires.
+    /// Only with `managed_by_apple`: the same request with [`DeleteOptions::store_renewal_known`] gets
+    /// past this refusal. Its step-up token was not used and still works until it expires. The server asks
+    /// this first, so other refusals can follow (a missing second factor, a plan paid on the web, a
+    /// deletion already scheduled, a link sent a moment ago): the try after such a one needs a new step-up
+    /// and still `store_renewal_known`. False when the server does not say the person may go on.
     pub can_continue: bool,
 }
 
@@ -104,11 +102,14 @@ async fn post<H: AccountHttp>(http: &H, token: &str, options: DeleteOptions<'_>)
     if (200..300).contains(&status) {
         return Ok(text);
     }
+    if ServerError::parse_body(status, &text).is_store_renewal_unconfirmed() {
+        return Err(DeleteRefused {
+            error: AccountError::Auth("managed_by_apple".into()),
+            can_continue: true,
+        });
+    }
     Err(match refusal(&text) {
-        Some(c) => DeleteRefused {
-            error: AccountError::Auth(c.to_string()),
-            can_continue: can_continue(c, &text),
-        },
+        Some(c) => AccountError::Auth(c.to_string()).into(),
         None => AccountError::Http { status, body: text }.into(),
     })
 }

@@ -644,6 +644,8 @@ public protocol AccountFlowHandleProtocol: AnyObject, Sendable {
     /**
      * `delete_account` for a person who was told that their plan renews through a store and goes
      * on, after the error code `store_renewal_unconfirmed`.
+     * This gets past that refusal; others can follow. When the code is asked for after it, call
+     * this again with the code: it does a new step-up.
      */
     func deleteAccountKnowingStoreRenewal(password: String, code: String?) throws  -> AccountFlowStep
     
@@ -804,6 +806,8 @@ open func deleteAccount(password: String, code: String?)throws  -> AccountFlowSt
     /**
      * `delete_account` for a person who was told that their plan renews through a store and goes
      * on, after the error code `store_renewal_unconfirmed`.
+     * This gets past that refusal; others can follow. When the code is asked for after it, call
+     * this again with the code: it does a new step-up.
      */
 open func deleteAccountKnowingStoreRenewal(password: String, code: String?)throws  -> AccountFlowStep  {
     return try  FfiConverterTypeAccountFlowStep_lift(try rustCallWithError(FfiConverterTypeAccountFlowFfiError_lift) {
@@ -1808,6 +1812,8 @@ public protocol AuthServiceHandleProtocol: AnyObject, Sendable {
     /**
      * `request_account_deletion` for a person who was told that their plan renews through a store
      * and goes on, after `ServiceError::StoreRenewalUnconfirmed`.
+     * This gets past that refusal; others can follow. When the code is asked for after it, call
+     * this again with the code: it does a new step-up.
      */
     func requestAccountDeletionKnowingStoreRenewal(password: String, authenticatorCode: String?) throws 
     
@@ -1990,6 +1996,8 @@ open func requestAccountDeletion(password: String, authenticatorCode: String?)th
     /**
      * `request_account_deletion` for a person who was told that their plan renews through a store
      * and goes on, after `ServiceError::StoreRenewalUnconfirmed`.
+     * This gets past that refusal; others can follow. When the code is asked for after it, call
+     * this again with the code: it does a new step-up.
      */
 open func requestAccountDeletionKnowingStoreRenewal(password: String, authenticatorCode: String?)throws   {try rustCallWithError(FfiConverterTypeServiceError_lift) {
     uniffi_beebeeb_uniffi_fn_method_authservicehandle_request_account_deletion_knowing_store_renewal(
@@ -28243,7 +28251,8 @@ public enum ServiceError: Swift.Error, Equatable, Hashable, Foundation.Localized
     /**
      * The delete request was refused because the plan renews through a store, and deleting the
      * account does not stop that. Nothing was sent. Tell the person; when they go on, call the
-     * `..._knowing_store_renewal` version. Only when the server lets them go on.
+     * `..._knowing_store_renewal` version. That gets past this refusal; others can follow, such
+     * as `SecondFactorRequired`. Only when the server lets them go on.
      */
     case StoreRenewalUnconfirmed
 
@@ -35279,7 +35288,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_account() != 7761) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_account_knowing_store_renewal() != 19432) {
+    if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_account_knowing_store_renewal() != 26801) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_cancel() != 12469) {
@@ -35624,7 +35633,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_authservicehandle_request_account_deletion() != 54196) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_method_authservicehandle_request_account_deletion_knowing_store_renewal() != 51238) {
+    if (uniffi_beebeeb_uniffi_checksum_method_authservicehandle_request_account_deletion_knowing_store_renewal() != 34770) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_authservicehandle_setup_authenticator() != 21669) {

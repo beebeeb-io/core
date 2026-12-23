@@ -560,7 +560,7 @@ fn refused_delete(mut flow: AccountFlow, refusal: Value) -> (Value, AccountFlowE
 
 #[test]
 fn a_store_plan_is_told_once_and_then_known() {
-    let asks = json!({ "error": "managed_by_apple", "code": "managed_by_apple", "store_subscription_active": true, "can_continue": true });
+    let asks = json!({ "error": "managed_by_apple", "code": "delete_subscription_active", "store_subscription_active": true, "can_continue": true });
     let (body, error) = refused_delete(AccountFlow::delete_account(OLD, None).unwrap(), asks);
     assert_eq!(body, json!({}));
     assert_eq!(error, AccountFlowError::StoreRenewalUnconfirmed);
@@ -572,6 +572,11 @@ fn a_store_plan_is_told_once_and_then_known() {
         json!({ "error": "managed_by_apple", "store_subscription_active": true }),
     );
     assert_eq!(body, json!({ "code": "123456", "store_renewal_known": true }));
+    assert_eq!(error, AccountFlowError::Server(409));
+    let (_, error) = refused_delete(
+        AccountFlow::delete_account(OLD, None).unwrap(),
+        json!({ "error": "text", "code": "delete_subscription_active" }),
+    );
     assert_eq!(error, AccountFlowError::Server(409));
 }
 

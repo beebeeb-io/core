@@ -53,7 +53,8 @@ impl Client {
 
     /// [`Self::request_account_deletion`]; `store_renewal_known` says the person was told that
     /// their plan renews through a store and goes on. The refusal that asks for it is a
-    /// `ServerError` with `is_store_renewal_unconfirmed`.
+    /// `ServerError` with `is_store_renewal_unconfirmed`. Other refusals can follow, such as a
+    /// missing second factor: call this again with the code and `store_renewal_known` still true.
     pub async fn request_account_deletion_with(
         &self,
         password: Zeroizing<String>,

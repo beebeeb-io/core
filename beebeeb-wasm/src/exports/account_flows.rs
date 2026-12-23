@@ -137,6 +137,8 @@ impl AccountFlowJs {
 
     /// `storeRenewalKnown`: true after the error `store_renewal_unconfirmed`, when the person was
     /// told that their plan renews through a store and goes on. Leave it out otherwise.
+    /// It gets past that refusal; others can follow. When the code is asked for after it, call
+    /// this again with the code and still true.
     #[wasm_bindgen(js_name = deleteAccount)]
     pub fn delete_account(
         &mut self,

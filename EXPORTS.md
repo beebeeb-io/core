@@ -875,9 +875,10 @@ Additive: removed 0, changed 0 signatures. `retryDecide` keeps its signature; it
 ## Deleting an account whose plan renews through a store
 
 Additive in the bindings: removed 0, changed 0 calls. One new error case and code, sent only when the server answers
-`managed_by_apple` with `can_continue: true`: UniFFI `ServiceError.StoreRenewalUnconfirmed`, and the flow code
+`can_continue: true` with `managed_by_apple` in `error` or `code`: UniFFI `ServiceError.StoreRenewalUnconfirmed`, and the flow code
 `store_renewal_unconfirmed` (UniFFI `AccountFlowFfiError.Failed`, WASM thrown string). It means: tell the person, and
-when they go on send the request again with the store renewal known.
+when they go on send the request again with the store renewal known. That gets past this refusal; others can follow
+(a missing second factor, a deletion already scheduled), so keep the store renewal known on the tries after it.
 
 | Surface | Call |
 |---|---|

@@ -542,7 +542,7 @@ async fn a_store_plan_refusal_is_told_and_going_on_says_so() {
     let refusal = serde_json::json!({
         "error": "managed_by_apple",
         "message": "m",
-        "code": "managed_by_apple",
+        "code": "delete_subscription_active",
         "store_subscription_active": true,
         "can_continue": true,
     });

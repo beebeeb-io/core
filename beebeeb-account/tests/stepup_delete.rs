@@ -110,7 +110,7 @@ fn refusals_read_by_code() {
     );
 }
 
-const STORE_RENEWS: &str = r#"{"error":"managed_by_apple","message":"m","code":"managed_by_apple","store_subscription_active":true,"can_continue":true,"manage_url":"https://apps.apple.com/account/subscriptions"}"#;
+const STORE_RENEWS: &str = r#"{"error":"managed_by_apple","message":"m","code":"delete_subscription_active","store_subscription_active":true,"can_continue":true,"manage_url":"https://apps.apple.com/account/subscriptions"}"#;
 
 #[test]
 fn a_store_plan_refusal_says_when_going_on_is_possible() {
@@ -129,6 +129,8 @@ fn a_store_plan_refusal_says_when_going_on_is_possible() {
         r#"{"error":"managed_by_apple","store_subscription_active":true}"#,
         r#"{"error":"managed_by_apple","can_continue":false}"#,
         r#"{"error":"managed_by_apple","can_continue":"true"}"#,
+        r#"{"error":"managed_by_apple","code":"delete_subscription_active","store_subscription_active":true}"#,
+        r#"{"error":"text","code":"delete_subscription_active"}"#,
         r#"{"error":"delete_already_scheduled","can_continue":true}"#,
         r#"{"error":"something_else","can_continue":true}"#,
     ] {

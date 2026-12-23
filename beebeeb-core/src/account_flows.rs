@@ -270,7 +270,8 @@ pub enum AccountFlowError {
     ConfirmationRequired,
     /// The plan renews through a store and deleting the account does not stop it. Tell the
     /// person; when they go on, start [`AccountFlow::delete_account_with`] with
-    /// `store_renewal_known`. Only when the server lets them go on.
+    /// `store_renewal_known`: that gets past this refusal, but others can follow. Only when the
+    /// server lets them go on.
     #[error("the plan renews through a store")]
     StoreRenewalUnconfirmed,
 }
@@ -601,9 +602,7 @@ fn delete_request_error(resp: &ApiResponse, sent_code: bool) -> AccountFlowError
     let code = resp.error_code().unwrap_or_default();
     match resp.status {
         403 if code == "second_factor_required" => AccountFlowError::SecondFactorRequired,
-        409 if code == "managed_by_apple" && resp.body.get("can_continue").and_then(Value::as_bool) == Some(true) => {
-            AccountFlowError::StoreRenewalUnconfirmed
-        }
+        409 if crate::api_error::store_renewal_unconfirmed(&resp.body) => AccountFlowError::StoreRenewalUnconfirmed,
         400 | 401 | 422 if sent_code && code != "unauthorized" => AccountFlowError::InvalidCode,
         _ => generic_error(resp),
     }
@@ -799,6 +798,8 @@ impl AccountFlow {
 
     /// [`Self::delete_account`]; `store_renewal_known` says the person was told that their plan
     /// renews through a store and goes on (after [`AccountFlowError::StoreRenewalUnconfirmed`]).
+    /// Other refusals can follow, such as a missing second factor: start again with the code
+    /// and `store_renewal_known` still true.
     pub fn delete_account_with(
         password: &str,
         code: Option<&str>,
