@@ -29,6 +29,7 @@ bash scripts/check-core-pins-documented.sh
   `backup` rules.
 - `beebeeb-account`: account flows (offers, sign-up, recovery, step-up, delete, plan state) over `AccountHttp`; no crypto, wasm-safe.
 - `beebeeb-records`: small encrypted records that stay the same on every device; sealing and a sync engine without network, storage or clock. Its `README.md` is the contract with the apps.
+- `beebeeb-otp`: two-factor codes for the 2FA app: making them, importing, the encrypted vault, backup files and sync on `beebeeb-records`. Its `README.md` is the contract with the apps; `beebeeb-uniffi/src/otp/` exports it behind the feature `otp` (off by default) and holds no rule.
 - `beebeeb-wasm` and `beebeeb-uniffi`: web, Swift, and Kotlin bindings.
 - `beebeeb-upload` and `beebeeb-sync`: legacy compatibility crates; do not build new products on them.
 

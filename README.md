@@ -25,6 +25,7 @@ and some trust decisions are first-use. The current boundaries are documented in
 | `beebeeb-store` | Native SQLite account state, durable queues, and cache metadata |
 | `beebeeb-transfer` | Transport-independent upload and download drivers |
 | `beebeeb-records` | Small encrypted records that stay the same on every device: sealing and a sync engine without network or storage |
+| `beebeeb-otp` | Two-factor codes: making them, reading the exports of other apps, the encrypted vault, backup files and sync |
 | `beebeeb-wasm` | WebAssembly bindings |
 | `beebeeb-uniffi` | Swift and Kotlin bindings |
 | `beebeeb-upload` | Legacy upload client, retained for compatibility |

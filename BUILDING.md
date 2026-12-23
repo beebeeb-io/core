@@ -23,6 +23,7 @@ desktop), to WebAssembly (web), and to native mobile bindings (iOS, Android).
 | `beebeeb-client` | Native transport, sessions, and authentication, file, sync, transfer, sharing, local-data, backup, and platform services. |
 | `beebeeb-store` | Native SQLite state, transfer queues, and cache metadata. |
 | `beebeeb-records` | Small encrypted records that stay the same on every device: sealing and a sync engine without network or storage. |
+| `beebeeb-otp` | Two-factor codes for the Beebeeb 2FA app: making them, the exports of other apps, the encrypted vault, backup files and sync. |
 | `beebeeb-transfer` | Transport-independent upload and download drivers. |
 | `beebeeb-sync` | Legacy desktop sync prototype; do not use it for a new product. |
 | `beebeeb-upload` | Legacy token-based upload client retained for compatibility. |
@@ -96,6 +97,18 @@ BEEBEEB_LEGACY_BINDINGS=1 ./build-android.sh
 
 Do not enable `legacy-bindings` for a new app. After regeneration, grep the
 generated header for the expected symbols before shipping.
+
+The two-factor codes (`beebeeb-otp`) are left out too, so that other apps do not
+carry them. The Beebeeb 2FA app builds with the feature `otp`:
+
+```sh
+BEEBEEB_OTP=1 ./build-ios.sh
+BEEBEEB_OTP=1 ./build-android.sh
+```
+
+Both variables can be set at once. The committed bindings are those of the
+default surface: do not commit what a build with one of these variables wrote
+over them.
 
 `beebeeb-client` currently selects reqwest's `native-tls` transport. Apple
 targets use Security.framework and are expected to cross-compile with Xcode.
