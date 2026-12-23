@@ -3,6 +3,7 @@
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -388,7 +389,7 @@ impl Device {
                 account_id: ACCOUNT.into(),
                 product: product(),
                 device_id: self.id,
-                key: key(self.master),
+                key: Arc::new(key(self.master)),
             },
             self.state.as_deref(),
         )
@@ -997,7 +998,7 @@ fn another_account_or_product_is_refused_and_gets_nothing_of_the_old_marks() {
         account_id: account.into(),
         product: product.clone(),
         device_id: a.id,
-        key,
+        key: Arc::new(key),
     };
     let run = Run::new(config("account-2", &product(), key(7)), a.state.as_deref());
     assert_eq!(run.err(), Some(RecordsError::OtherAccount));

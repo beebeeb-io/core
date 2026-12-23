@@ -4,13 +4,13 @@
 //! other bytes under these. Must not: explain why something does not open, or keep a key or a plaintext unwiped.
 
 use beebeeb_core::kdf::MasterKey;
-use beebeeb_core::product_keys::{ProductKey, RECORDS_AAD_DOMAIN, derive_records_key, is_product_slug};
+use beebeeb_core::product_keys::{RECORDS_AAD_DOMAIN, derive_records_key, is_product_slug};
 use chacha20poly1305::aead::AeadInPlace;
 use chacha20poly1305::{KeyInit, Tag, XChaCha20Poly1305, XNonce};
 use rand::RngCore;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::RecordsError;
 
@@ -47,7 +47,7 @@ impl Product {
 
 /// The key of one product's records. Wiped on drop, not `Clone`, never handed out.
 pub struct RecordsKey {
-    key: ProductKey,
+    key: Zeroizing<[u8; 32]>,
     product: Product,
 }
 
@@ -59,10 +59,20 @@ impl std::fmt::Debug for RecordsKey {
 
 impl RecordsKey {
     pub fn derive(master_key: &MasterKey, product: &Product) -> Result<Self, RecordsError> {
-        Ok(Self {
-            key: derive_records_key(master_key, product.as_str()).map_err(|_| RecordsError::BadInput)?,
+        let key = derive_records_key(master_key, product.as_str()).map_err(|_| RecordsError::BadInput)?;
+        Ok(Self::from_bytes(*key.as_bytes(), product))
+    }
+
+    /// For code that never gets the master key: the 32 bytes that `derive_records_key` of `beebeeb-core` gave for this
+    /// product and account. This copy of `bytes` is wiped; the caller wipes its own. Nobody can tell wrong bytes from
+    /// right ones here, and on an account without records a run seals with what it was given.
+    pub fn from_bytes(mut bytes: [u8; 32], product: &Product) -> Self {
+        let key = Self {
+            key: Zeroizing::new(bytes),
             product: product.clone(),
-        })
+        };
+        bytes.zeroize();
+        key
     }
 
     pub(crate) fn product(&self) -> &Product {
@@ -74,13 +84,13 @@ impl RecordsKey {
     pub(crate) fn check(&self) -> String {
         let mut hash = Sha256::new();
         hash.update(b"records key check v1");
-        hash.update(self.key.as_bytes());
+        hash.update(self.key.as_slice());
         let digest = hash.finalize();
         digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
     }
 
     fn cipher(&self) -> Result<XChaCha20Poly1305, RecordsError> {
-        XChaCha20Poly1305::new_from_slice(self.key.as_bytes()).map_err(|_| RecordsError::Trouble)
+        XChaCha20Poly1305::new_from_slice(self.key.as_slice()).map_err(|_| RecordsError::Trouble)
     }
 }
 
@@ -424,6 +434,20 @@ mod tests {
         other[2] = b't';
         assert_eq!(sealed(&other), Err(OpenError::Unreadable));
         assert_eq!(sealed(&[0; PAD]), Err(OpenError::Unreadable));
+    }
+
+    #[test]
+    fn a_key_from_its_bytes_is_the_derived_key() {
+        let product = Product::new("twofa").unwrap();
+        let bytes = *derive_records_key(&MasterKey::from_bytes([7; 32]), "twofa")
+            .unwrap()
+            .as_bytes();
+        let from_bytes = RecordsKey::from_bytes(bytes, &product);
+        assert_eq!(from_bytes.check(), key("twofa").check());
+        assert_eq!(from_bytes.product(), &product);
+        let id = Uuid::from_bytes([1; 16]);
+        let sealed = seal(&from_bytes, id, &edit(1, b"x")).unwrap();
+        assert_eq!(open(&key("twofa"), id, &sealed).unwrap(), edit(1, b"x"));
     }
 
     #[test]

@@ -13,6 +13,10 @@ short time; call from a background thread.
 What a product writes itself: the format of `body`, the merge of two bodies, the storage, and sending. An app calls `RecordsRun` of the bindings and a
 product crate gives it the body and the merge; a product crate that is Rust all the way drives `Run` itself. Both do the same.
 
+**The key.** Records are sealed with a key of their own per product, made from the account master key. `RecordsRun` of the bindings takes the master key
+and makes it. A product crate that drives `Run` itself never needs the master key: it takes the ready key (`RecordsKey`) from whoever holds the session,
+on a phone or a Mac from the native client of the bindings, on the web from the page. The section of each language below says how.
+
 ## The three things an app stores
 
 1. **Rows**: one per record, with three columns.
@@ -83,6 +87,9 @@ master key"), and in Swift and Kotlin `trouble` (a call broke off inside the run
 local transaction and give a `commit` to write in it. A run that is busy meanwhile ends with `superseded`. Start a run afterwards, unless sync is off now.
 
 ## Swift and Kotlin
+
+A product crate behind its own Swift or Kotlin functions takes a `NativeClientHandle` and asks it for the key: see "The key in a product crate" in the
+section for Rust. No key of a product or of its records ever reaches Swift or Kotlin.
 
 In the generated `beebeeb_uniffi`. Swift and Kotlin names are the usual camelCase forms (`records_new_id` is `recordsNewId`,
 `retry_after_secs` is `retryAfterSecs`; an error type ends in `Exception` in Kotlin). `AuthHttpRequest`, `AuthHttpResponse` and `MasterKeyHandle` are
@@ -204,6 +211,19 @@ function recordsAfterWipe(accountId: string, product: string, masterKey: Uint8Ar
                           status: number, body: string, sendAgain: boolean): RecordsCommit;
 ```
 
+A product with its own wasm module drives the run there. The page gives that module the key of its records and never the master key; the module makes a
+`RecordsKey::from_bytes` of it.
+
+```ts
+function deriveRecordsKey(masterKey: Uint8Array, slug: string): Uint8Array;   // 32 bytes, for this product only
+
+const key = deriveRecordsKey(masterKey, 'twofa');
+try { engine.open(key); } finally { key.fill(0); }                            // `engine`: the product's own module
+```
+
+wasm-bindgen copies an argument into the memory of the module that takes it. `beebeeb-wasm` wipes such a copy when it is freed; a product's module does the
+same with its own allocator, or takes the bytes as a `Vec<u8>` and wipes that.
+
 Errors are thrown as an `Error` whose message is the code. A merge function that throws, or gives anything that is no `Uint8Array`, counts as "cannot".
 A row has all three fields: `body: null` is a delete, a `body` that is missing is `bad_input`. `recordsBehind` throws `bad_input` for a revision that is no
 whole number from 0 to 2^53 - 1. The confirm token comes from `AuthStepUp` without a purpose. A run has no clock and no promise in it: `await` between the calls, never inside the
@@ -213,18 +233,20 @@ IndexedDB transaction between reading the rows and writing the commit.
 
 ```toml
 beebeeb-records = { path = "../beebeeb-records" }
-beebeeb-core = { path = "../beebeeb-core", default-features = false }   # MasterKey
+beebeeb-uniffi = { path = "../beebeeb-uniffi" }                         # NativeClientHandle; not on the web
+beebeeb-core = { path = "../beebeeb-core", default-features = false }   # MasterKey, only for `RecordsKey::derive`
 uuid = { version = "1", features = ["v4"] }
 ```
 
 On the web the crate that is built for `wasm32-unknown-unknown` turns on the randomness, as `beebeeb-wasm` does (`uuid` with `js`, `getrandom` 0.2 with `js`).
 
 ```rust
+use std::sync::Arc;
 use beebeeb_records::{Run, RunConfig, Step, Row, Commit, Merge, Request, Answer, Report, Outcome, Wipe, RecordsError, Product, RecordsKey};
 
 let product = Product::new("twofa")?;
-let key = RecordsKey::derive(&master_key, &product)?;                              // &beebeeb_core::kdf::MasterKey; wiped on drop
-let mut run = Run::new(RunConfig { account_id: String, product, device_id: uuid::Uuid, key }, state /* Option<&[u8]> */)?;
+let key: Arc<RecordsKey> = account.records_key(&product)?.into();                  // see "The key in a product crate"; wiped with the last Arc
+let mut run = Run::new(RunConfig { account_id: String, product, device_id: uuid::Uuid, key: key.clone() }, state /* Option<&[u8]> */)?;
 
 run.next() -> Step                         // Step::Send(Request) | Step::Store { ids: Option<Vec<Uuid>> } | Step::Wait { seconds: u32 } | Step::Done(Report)
 run.answer(&Answer) -> Result<(), RecordsError>
@@ -252,6 +274,24 @@ fn after_wipe(account_id: &str, &Product, &RecordsKey, Option<&[u8]>, Vec<Row>, 
 too. `Run` can move to another thread. `Row` wipes itself, so its fields cannot be moved out: `row.body.take()`. `Row::sync` may live inside the product's
 own file; `RecordsError::code()` gives the codes above. `seal`, `open`, `Edit` and `OpenError` are there for a tool that works on one envelope; a
 product that uses `Run` needs none of them.
+
+**The key in a product crate.** Three ways, the same key:
+
+```rust
+impl NativeClientHandle {                                                           // beebeeb-uniffi, for Rust only
+    fn records_key(&self, product: &Product) -> Result<RecordsKey, ServiceError>;   // SessionRequired, ScreenLocked or VaultClosed: no key
+}
+impl RecordsKey {
+    fn from_bytes(bytes: [u8; 32], product: &Product) -> RecordsKey;                // the web: the bytes of `deriveRecordsKey`; this copy is wiped
+    fn derive(master_key: &MasterKey, product: &Product) -> Result<RecordsKey, RecordsError>;   // code that holds the master key anyway, and tests
+}
+```
+
+`RunConfig.key` is an `Arc`: keep one while the account is open and give every run a clone (from a `RecordsKey`: `.into()`). Drop it when the person signs
+out, when the vault closes and when another account signs in.
+
+The key, `account_id` and the rows have to be of one account. Read `account.generation()` first, then `account.client().account_id()` and the key, and compare the generation
+again before the run starts and in every transaction that stores a `commit`: when it changed, drop the key and the run and begin again.
 
 The whole loop, with a `db` and a `http` of the product:
 
@@ -319,17 +359,18 @@ open. A record that was on no device any more is gone with the old key. When onl
 nothing should be wiped.
 
 A device that still has the old key gets `Trouble { "old_key" }`: this key opened the account before and opens nothing now. Sign in again; never empty
-the account on it.
+the account on it. A product crate that keeps a `RecordsKey` first asks for a new one: the device may have signed in again meanwhile.
 
 ## Another account
 
 A state belongs to one account; `RecordsRun` refuses another (`other_account`) before anything is sent. `account_id` is the user id the server gives at
-sign-in, always in the same spelling: it is compared as text. Signing out: remove rows and state, or
+sign-in, always in the same spelling: it is compared as text. Signing out: drop the key, and remove rows and state, or
 `records_start_over` when the product keeps its data on the device. Bodies then go to the next account only when the person turns sync on there.
 
 ## Sealing
 
-- key: `HKDF-SHA256(ikm = account master key, no salt, info = "beebeeb/records/v1/" || product)`, 32 bytes
+- key: `HKDF-SHA256(ikm = account master key, no salt, info = "beebeeb/records/v1/" || product)`, 32 bytes; `derive_records_key` in
+  `beebeeb_core::product_keys`. It is not the key of the product itself (`derive_product_key_for`): that one seals no record
 - envelope: `0x01 || nonce (24 random bytes) || XChaCha20-Poly1305 ciphertext and tag`
 - associated data: `"beebeeb/records/v1" || 0x00 || product || 0x00 || id (16 bytes) || 0x01`
 - plaintext: CBOR `{ "s": edit counter, "d": device id (16 bytes), "b": the body }`, in this order and in the shortest form, then `0x80` and

@@ -341,7 +341,7 @@ impl RecordsRun {
                 account_id,
                 product,
                 device_id,
-                key,
+                key: key.into(),
             },
             state.as_deref(),
         )?;

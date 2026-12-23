@@ -10,6 +10,7 @@
 //!   account before it stores or sends anything more.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::Arc;
 
 use uuid::Uuid;
 
@@ -44,7 +45,8 @@ pub struct RunConfig {
     pub product: Product,
     /// A random id, made and kept on this device.
     pub device_id: Uuid,
-    pub key: RecordsKey,
+    /// Shared, so that a product that runs often keeps one key and derives it once.
+    pub key: Arc<RecordsKey>,
 }
 
 impl std::fmt::Debug for RunConfig {
@@ -263,7 +265,7 @@ enum Next {
 pub struct Run {
     product: Product,
     device_id: Uuid,
-    key: RecordsKey,
+    key: Arc<RecordsKey>,
     progress: Progress,
     at: At,
     pending: Option<(Progress, Next)>,
