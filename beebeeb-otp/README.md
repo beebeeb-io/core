@@ -153,7 +153,7 @@ object OtpVault {
     fn set_group(ids: Vec<String>, group_id: Option<String>) -> Result<(), OtpError>
 
     fn move_to_trash(ids: Vec<String>) -> Result<(), OtpError>
-    fn restore(ids: Vec<String>) -> Result<(), OtpError>
+    fn restore(ids: Vec<String>) -> Result<(), OtpError>                          // TooMany when copies that only this phone keeps do not fit
     fn delete_forever(ids: Vec<String>) -> Result<(), OtpError>                   // only what is in the Trash
     fn empty_trash() -> Result<(), OtpError>
     fn clean_trash() -> Result<u32, OtpError>                                     // removes what is older than 30 days; call when the app opens
@@ -203,11 +203,16 @@ object OtpSyncRun { fn next(response: Option<AuthHttpResponse>) -> OtpSyncStep }
 enum OtpSyncStep { Send { request: AuthHttpRequest }, Wait { seconds: u32 }, Done { report: OtpSyncReport } }
     // After Wait, call next(None). When sending fails (no internet), drop the run: nothing is lost, start a new one later.
 struct OtpSyncReport { outcome: OtpSyncOutcome, added: u32, changed: u32, removed: u32, sent: u32, waiting: u32 }
+    // added, changed and removed are codes on this phone; removed: to the Trash, because the account says they are deleted.
+    // sent and waiting are changes and deletes, those of groups too.
 enum OtpSyncOutcome { UpToDate, ReadOnly { reason: String }, NotEnabled, SignedOut, EmptiedElsewhere, LimitReached, KeyChanged, Trouble { code: String } }
     // KeyChanged: not one record on the account opens with this key. The 12 words give the same key, so recovery does not cause it.
     // When only some do not open it is not KeyChanged: they are left alone and nothing is wiped.
     // SignedOut: also when the account has a new key and this phone still holds the old one; signing in again gives it.
     // This phone took its codes off the account and the answer got lost: UpToDate, and sync is off afterwards. Nothing is asked.
+    // Trouble: nothing is lost, run again later. The codes of beebeeb-records, "offline" (it gave up after several tries), "storage" (the vault
+    // file could not be written), and "vault", "bad_state" and "internal" for faults of our own.
+    // A run that is overtaken (sync was turned off, or another process ran one) stops by itself and gives the outcome that stands in sync_state.
 struct OtpSyncState { on: bool, user_id: Option<String>, last_synced_ms: Option<i64>, waiting: u32, outcome: Option<OtpSyncOutcome> }
     // user_id: the account these codes last synced with; stays after sync_off and signing out, gone after erase_all
 ```
@@ -256,7 +261,12 @@ have not seen for their own and lose it. So the id is kept where no backup and n
 - The same code was added on both phones before they met: it becomes one code (the oldest stays), when key, service and account
   are equal and the options too, except the counter of a Hotp code: that is not compared and the higher one stays. `AlreadyHere` in `add` and
   `import` uses the same rule; an import never lowers a counter.
-- A field a newer version of the app wrote is kept, also when an older version changes the record.
+- Of such a pair both phones choose the same one. The other one is deleted on the account only once the one that stays is there, so there is no moment
+  in which the account has neither. The same goes for a group that both phones made; its codes come along.
+- A field a newer version of the app wrote is kept, also when an older version changes the record. A record this version cannot read at all stays as
+  it is, here and on the account, and is not shown until the app can read it.
+- What nobody changes here keeps the exact bytes it came with, in the vault file too. So two versions of the app that write their JSON in another way
+  never send each other the same record.
 
 ## Files
 
