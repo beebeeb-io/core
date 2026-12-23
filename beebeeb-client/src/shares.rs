@@ -25,7 +25,7 @@ use beebeeb_core::{
 };
 use serde_json::Value;
 
-use crate::contacts::{ContactServiceError, PinnedPeer};
+use crate::contacts::{ContactServiceError, ContactTrust, PinnedPeer, observe_address_key};
 use crate::{Client, ClientError};
 
 /// The expiry a file request gets when its caller sets none. A link has no default: one created
@@ -203,14 +203,17 @@ impl Client {
         peer_key: PeerKeyExpectation,
     ) -> Result<InviteOutcome, ShareServiceError> {
         self.person_call(crate::LockedAction::ShareFiles)?;
-        self.create_invite_inner(file_id, email, peer_key).await
+        self.create_invite_inner(file_id, email, peer_key, |_| Ok(ContactTrust::Trusted))
+            .await
     }
 
+    /// `remember` gets the key an approval is sealed for before that approval is sent.
     pub(crate) async fn create_invite_inner(
         &self,
         file_id: &str,
         email: &str,
         peer_key: PeerKeyExpectation,
+        remember: impl Fn(&[u8; 32]) -> Result<ContactTrust, ContactServiceError>,
     ) -> Result<InviteOutcome, ShareServiceError> {
         let session_key = self.held_key()?;
         self.require_own_key(session_key.generation(), file_id).await?;
@@ -223,6 +226,9 @@ impl Client {
             MemberInvite::start(&target, email, session_key.master_key(), &file_key, peer_key)?
         };
         loop {
+            if let Some(changed) = refused_key(flow.approving(), &remember)? {
+                return Ok(changed);
+            }
             let response = self.execute_share_flow(request, session_key.generation()).await?;
             match flow.on_response(response)? {
                 InviteStep::Send(next) => request = next,
@@ -251,7 +257,7 @@ impl Client {
         if trust == crate::contacts::ContactTrust::KeyChanged {
             return Err(ShareServiceError::ContactKeyChanged);
         }
-        self.create_invite_inner(file_id, email, PeerKeyExpectation::Compared(fingerprint))
+        self.create_invite_inner(file_id, email, PeerKeyExpectation::Compared(fingerprint), |_| Ok(trust))
             .await
     }
 
@@ -270,7 +276,9 @@ impl Client {
             PinnedPeer::Seal { contact_id, peer_key } => (contact_id, peer_key),
             PinnedPeer::KeyChanged { contact_id, public_key } => return Ok(key_changed(contact_id, public_key)),
         };
-        let outcome = self.create_invite_inner(file_id, &email, peer_key).await?;
+        let outcome = self
+            .create_invite_inner(file_id, &email, peer_key, |key| observe_address_key(store, &email, key))
+            .await?;
         self.settle_invite(store, &email, outcome, contact_id, 0).await
     }
 
@@ -295,8 +303,9 @@ impl Client {
         }
     }
 
-    /// After a key was sealed for someone who was no contact yet: remembers it, so a later change
-    /// warns. `Some` when this device remembers another key for them: the invite is taken back.
+    /// After a key was sealed for someone who was no contact yet, and remembered for their address:
+    /// remembers it for the contact they are now, so a later change warns. `Some` when this device
+    /// remembers another key for them: the invite is taken back.
     async fn pin_first_key(
         &self,
         store: &std::sync::Mutex<beebeeb_store::Store>,
@@ -375,7 +384,13 @@ impl Client {
         let (mut flow, step) = FolderShare::invite(input, session_key.master_key())?;
         flow.take_only(rows);
         match self
-            .run_folder_share(&mut flow, step, session_key.generation(), &mut record_custody_seen)
+            .run_folder_share(
+                &mut flow,
+                step,
+                session_key.generation(),
+                &mut record_custody_seen,
+                |key| observe_address_key(store, &email, key),
+            )
             .await?
         {
             FolderStep::Done(outcome) => {
@@ -491,8 +506,17 @@ impl Client {
             PinnedPeer::Seal { contact_id, peer_key } => (contact_id, peer_key),
             PinnedPeer::KeyChanged { contact_id, public_key } => return Ok(key_changed(contact_id, public_key)),
         };
+        let listed = field("recipient_public_key")?;
+        let public_key = base64::engine::general_purpose::STANDARD
+            .decode(listed.trim())
+            .map_err(|_| ShareFlowError::Protocol("claim"))?;
+        // Only a key that can be sealed for is remembered, and before the approval is sent.
+        key_fingerprint(&public_key)?;
+        if observe_address_key(store, &email, &public_key)? == ContactTrust::KeyChanged {
+            return Ok(InviteAnswer::ContactKeyChanged { contact_id, public_key });
+        }
         match self
-            .approve_invite(invite_id, field("file_id")?, field("recipient_public_key")?, peer_key)
+            .approve_invite(invite_id, field("file_id")?, listed, peer_key)
             .await
         {
             Ok(key) => {
@@ -504,9 +528,6 @@ impl Client {
                 Ok(stored(LinkState::Approved))
             }
             Err(ShareServiceError::Flow(ShareFlowError::PeerKeyChanged)) => {
-                let public_key = base64::engine::general_purpose::STANDARD
-                    .decode(field("recipient_public_key")?)
-                    .map_err(|_| ShareFlowError::Protocol("claim"))?;
                 Ok(InviteAnswer::ContactKeyChanged { contact_id, public_key })
             }
             Err(error) => Err(error),
@@ -588,7 +609,14 @@ impl Client {
         let (mut flow, step) = FolderShare::link(input, session_key.master_key())?;
         flow.take_only(rows);
         match self
-            .run_folder_share(&mut flow, step, session_key.generation(), &mut record_custody_seen)
+            .run_folder_share(
+                &mut flow,
+                step,
+                session_key.generation(),
+                &mut record_custody_seen,
+                // A link is sealed for nobody.
+                |_| Ok(ContactTrust::Trusted),
+            )
             .await?
         {
             FolderStep::LinkCreated(created) => Ok((created, left_out(&flow))),
@@ -597,13 +625,14 @@ impl Client {
         }
     }
 
-    /// Sends a folder flow's requests until it ends.
+    /// Sends a folder flow's requests until it ends; `remember` as for [`Self::create_invite_inner`].
     async fn run_folder_share(
         &self,
         flow: &mut FolderShare,
         mut step: FolderStep,
         generation: u64,
         record_custody_seen: &mut impl FnMut(&str) -> Result<(), ShareServiceError>,
+        remember: impl Fn(&[u8; 32]) -> Result<ContactTrust, ContactServiceError>,
     ) -> Result<FolderStep, ShareServiceError> {
         loop {
             let FolderStep::Send(FolderSend {
@@ -613,6 +642,9 @@ impl Client {
             else {
                 return Ok(step);
             };
+            if let Some(changed) = refused_key(flow.approving(), &remember)? {
+                return Ok(FolderStep::Done(changed));
+            }
             if let Some(folder_id) = mark_custody_seen {
                 record_custody_seen(&folder_id)?;
             }
@@ -811,6 +843,23 @@ pub fn share_request(method: Method, path: String) -> HttpRequest {
     request.method = method;
     request.body = None;
     request
+}
+
+/// What an invite ends in when the key its approval is sealed for is not the remembered one; `None`
+/// when there is no approval to send, or its key is remembered now and the approval may go.
+fn refused_key(
+    approving: Option<(&str, &[u8; 32])>,
+    remember: impl Fn(&[u8; 32]) -> Result<ContactTrust, ContactServiceError>,
+) -> Result<Option<InviteOutcome>, ShareServiceError> {
+    let Some((invite_id, key)) = approving else {
+        return Ok(None);
+    };
+    Ok(
+        (remember(key)? == ContactTrust::KeyChanged).then(|| InviteOutcome::PeerKeyChanged {
+            invite_id: invite_id.to_owned(),
+            recipient_public_key: *key,
+        }),
+    )
 }
 
 fn key_changed(contact_id: String, public_key: Vec<u8>) -> InviteAnswer {

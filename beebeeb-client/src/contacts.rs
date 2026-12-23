@@ -69,6 +69,19 @@ fn address_pin(email: &str) -> String {
     format!("email:{}", beebeeb_core::contact_keys::normalize_email(email))
 }
 
+/// [`observe_contact_key`] for an address alone, before a share is sealed or sent under `public_key`:
+/// one that cannot be remembered is an error, and then nothing goes out.
+#[cfg(feature = "shares")]
+pub(crate) fn observe_address_key(
+    store: &std::sync::Mutex<beebeeb_store::Store>,
+    email: &str,
+    public_key: &[u8],
+) -> Result<ContactTrust, ContactServiceError> {
+    let mut store = store.lock().map_err(|_| ClientError::State)?;
+    let now = chrono::Utc::now().timestamp();
+    Ok(observe_contact_key(&mut store, &address_pin(email), public_key, now)?)
+}
+
 /// Persist a key change only after the app has shown the warning and the
 /// person explicitly accepts the new identity.
 pub fn accept_contact_key(

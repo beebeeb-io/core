@@ -258,6 +258,18 @@ impl FolderShare {
         })
     }
 
+    /// The invite and the key its approval was sealed for, while that approval waits to be sent or
+    /// answered. A host remembers the key before it sends the request.
+    pub fn approving(&self) -> Option<(&str, &[u8; 32])> {
+        match &self.stage {
+            Stage::AwaitApprove {
+                invite_id,
+                recipient_public_key,
+            } => Some((invite_id, recipient_public_key)),
+            _ => None,
+        }
+    }
+
     /// Says which rows get a key, right after the start. One that is left out is not looked into.
     /// When the server lists rows and this device shows none of them, the flow ends in
     /// [`ShareFlowError::Protocol`] and nothing is shared.

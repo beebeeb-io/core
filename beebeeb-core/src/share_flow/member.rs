@@ -251,6 +251,18 @@ impl MemberInvite {
         ))
     }
 
+    /// The invite and the key its approval was sealed for, while that approval waits to be sent or
+    /// answered. A host remembers the key before it sends the request.
+    pub fn approving(&self) -> Option<(&str, &[u8; 32])> {
+        match &self.stage {
+            Stage::AwaitApprove {
+                invite_id,
+                recipient_public_key,
+            } => Some((invite_id, recipient_public_key)),
+            _ => None,
+        }
+    }
+
     pub fn on_response(&mut self, resp: HttpResponse) -> Result<InviteStep, ShareFlowError> {
         match std::mem::replace(&mut self.stage, Stage::Done) {
             Stage::AwaitInvite => {
