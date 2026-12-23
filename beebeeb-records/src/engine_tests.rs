@@ -2,7 +2,7 @@
 //! happens when", and a crash, a lost answer and a failed transaction at every step.
 
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use base64::Engine;
@@ -38,6 +38,7 @@ struct Server {
     page: usize,
     limit: usize,
     read_only: bool,
+    frozen: bool,
     down: bool,
     /// So many requests are told to wait.
     busy: u32,
@@ -57,6 +58,7 @@ impl Server {
             page: 200,
             limit: 5_000,
             read_only: false,
+            frozen: false,
             down: false,
             busy: 0,
             batches: 0,
@@ -136,6 +138,9 @@ impl Server {
         let puts = entries.iter().filter(|entry| entry.get("ciphertext").is_some()).count();
         // The promise of this crate: deletes are in a batch of their own.
         assert!(puts == 0 || puts == entries.len());
+        if self.frozen {
+            return answer(403, &json!({ "error": "account_frozen" }));
+        }
         if self.read_only && puts > 0 {
             return answer(403, &json!({ "error": "product_not_enabled" }));
         }
@@ -273,13 +278,17 @@ fn view(id: &Uuid, stored: &Stored) -> Value {
 
 type Rule = fn(Uuid, Option<&[u8]>, &[u8], &[u8]) -> Option<Vec<u8>>;
 
-/// Every word of both sides, once.
+/// Every word of both sides, once; a side that has them all already stays as it is.
 fn join(_: Uuid, _: Option<&[u8]>, mine: &[u8], theirs: &[u8]) -> Option<Vec<u8>> {
     let (mine, theirs) = (text_of(mine), text_of(theirs));
-    let mut words: Vec<&str> = mine.split(' ').chain(theirs.split(' ')).collect();
-    words.sort_unstable();
-    words.dedup();
-    Some(words.join(" ").into_bytes())
+    let (here, there): (BTreeSet<&str>, BTreeSet<&str>) = (mine.split(' ').collect(), theirs.split(' ').collect());
+    let all: Vec<&str> = here.union(&there).copied().collect();
+    let joined = match (here.len() == all.len(), there.len() == all.len()) {
+        (true, false) => mine.clone(),
+        (false, true) => theirs.clone(),
+        _ => all.join(" "),
+    };
+    Some(joined.into_bytes())
 }
 
 fn never(_: Uuid, _: Option<&[u8]>, _: &[u8], _: &[u8]) -> Option<Vec<u8>> {
@@ -764,6 +773,25 @@ fn what_a_server_lost_of_its_past_is_sent_again() {
 }
 
 #[test]
+fn what_this_device_wrote_last_is_sent_again_when_the_server_lost_it() {
+    let (mut server, mut a, _, [one]) = pair(["one"]);
+    // From here on it reads from where it was, and that place is not above the counter that comes back.
+    a.sync_fine(&mut server);
+    let earlier = server.clone();
+    let two = a.add("two");
+    a.sync_fine(&mut server);
+    server = earlier;
+    a.sync_fine(&mut server);
+    assert_equal(&server, &[&a]);
+    assert!(a.text(one).is_some() && a.text(two).is_some());
+    assert!(a.trash.is_empty());
+    // One read from 0 settles it.
+    let requests = server.requests;
+    a.sync_fine(&mut server);
+    assert_eq!(server.requests, requests + 1);
+}
+
+#[test]
 fn an_older_edit_than_this_device_has_seen_is_overruled() {
     let (mut server, mut a, mut b, [one]) = pair(["old"]);
     a.rule = never;
@@ -776,6 +804,87 @@ fn an_older_edit_than_this_device_has_seen_is_overruled() {
     b.sync_fine(&mut server);
     assert_equal(&server, &[&a, &b]);
     assert_eq!(b.text(one).as_deref(), Some("new"));
+}
+
+#[test]
+fn an_old_copy_that_looks_like_the_record_of_today_does_not_let_an_older_one_in() {
+    let (mut server, mut a, mut b, [one]) = pair(["one"]);
+    b.rule = never;
+    let mut old = vec![server.records[&one].envelope.clone()];
+    a.set(one, "two");
+    a.sync_fine(&mut server);
+    old.push(server.records[&one].envelope.clone());
+    a.set(one, "one");
+    a.sync_fine(&mut server);
+    b.sync_fine(&mut server);
+    for old in old {
+        server.set(one, old);
+        b.sync_fine(&mut server);
+        assert_eq!(b.text(one).as_deref(), Some("one"));
+        assert_equal(&server, &[&b]);
+    }
+}
+
+#[test]
+fn an_edit_on_top_of_an_old_copy_is_joined_with_what_overruled_that_copy() {
+    let (mut server, mut a, _, [one]) = pair(["one"]);
+    let earlier = server.clone();
+    a.set(one, "one a");
+    a.sync_fine(&mut server);
+    server.put_back(earlier);
+    let mut run = a.run().unwrap();
+    while !matches!(run.next(), Step::Send(request) if request.method == "POST") {
+        a.step(&mut run, &mut server).unwrap();
+    }
+    // Before "one a" is back on the account, a new device reads the old copy and changes it.
+    let mut c = Device::new();
+    c.sync_fine(&mut server);
+    c.set(one, "one c");
+    c.sync_fine(&mut server);
+    while a.step(&mut run, &mut server).unwrap().is_none() {}
+    c.sync_fine(&mut server);
+    assert_equal(&server, &[&a, &c]);
+    assert_eq!(c.text(one).as_deref(), Some("a c one"));
+}
+
+#[test]
+fn a_change_the_account_lost_is_joined_with_what_was_sent_since() {
+    let (mut server, mut a, mut b, [one]) = pair(["one"]);
+    let earlier = server.clone();
+    b.set(one, "one b");
+    b.sync_fine(&mut server);
+    server.put_back(earlier);
+    a.set(one, "one a");
+    a.sync_fine(&mut server);
+    assert_eq!(b.sync_fine(&mut server).merged, 1);
+    a.sync_fine(&mut server);
+    assert_equal(&server, &[&a, &b]);
+    assert_eq!(a.text(one).as_deref(), Some("a b one"));
+}
+
+#[test]
+fn an_edit_that_was_refused_many_times_does_not_make_later_edits_old() {
+    let (mut server, mut a, mut b, [one]) = pair(["one"]);
+    let mut c = Device::new();
+    c.sync_fine(&mut server);
+    c.rule = never;
+    a.set(one, "one a");
+    server.read_only = true;
+    for _ in 0..9 {
+        let code = "product_not_enabled".to_owned();
+        assert_eq!(a.sync(&mut server).outcome, Outcome::ReadOnly { code });
+    }
+    server.read_only = false;
+    a.sync_fine(&mut server);
+    c.sync_fine(&mut server);
+    a.delete(one);
+    a.sync_fine(&mut server);
+    b.set(one, "one b");
+    b.sync_fine(&mut server);
+    assert_eq!(c.sync_fine(&mut server).changed, 1);
+    a.sync_fine(&mut server);
+    assert_equal(&server, &[&a, &b, &c]);
+    assert_eq!(c.text(one).as_deref(), Some("one b"));
 }
 
 #[test]
@@ -870,6 +979,25 @@ fn read_only_still_takes_deletes() {
 }
 
 #[test]
+fn a_frozen_account_is_read_and_everything_else_waits() {
+    let (mut server, mut a, mut b, [one, two]) = pair(["one", "two"]);
+    let three = b.add("three");
+    b.sync_fine(&mut server);
+    server.frozen = true;
+    a.delete(one);
+    a.set(two, "two a");
+    let report = a.sync(&mut server);
+    let code = "account_frozen".to_owned();
+    assert_eq!(report.outcome, Outcome::ReadOnly { code });
+    assert_eq!((report.added, report.sent, report.waiting), (1, 0, 2));
+    assert!(a.text(three).is_some());
+    server.frozen = false;
+    a.sync_fine(&mut server);
+    assert_equal(&server, &[&a]);
+    assert!(a.text(one).is_none());
+}
+
+#[test]
 fn no_internet_and_a_failing_server_are_tried_four_times() {
     let (mut server, mut a, _, [one]) = pair(["one"]);
     a.set(one, "one a");
@@ -937,6 +1065,42 @@ fn a_new_master_key_empties_the_account_and_everything_goes_up_again() {
 }
 
 #[test]
+fn a_change_the_device_with_the_new_key_never_saw_is_joined() {
+    let (mut server, mut a, mut b, [one]) = pair(["one"]);
+    b.set(one, "one b");
+    b.sync_fine(&mut server);
+    a.master = 8;
+    assert_eq!(a.sync(&mut server).outcome, Outcome::KeyChanged);
+    a.wipe(&mut server, true, false).unwrap();
+    a.set(one, "one a");
+    a.sync_fine(&mut server);
+    b.master = 8;
+    let report = b.sync_fine(&mut server);
+    assert_eq!((report.changed, report.merged), (0, 1));
+    a.sync_fine(&mut server);
+    assert_equal(&server, &[&a, &b]);
+    assert_eq!(a.text(one).as_deref(), Some("a b one"));
+}
+
+#[test]
+fn a_key_that_only_opened_what_came_later_is_known_to_have_worked() {
+    let (mut server, mut a, _, [one]) = pair(["one"]);
+    a.delete(one);
+    a.sync_fine(&mut server);
+    let mut d = Device::new();
+    d.sync_fine(&mut server);
+    a.add("two");
+    a.sync_fine(&mut server);
+    assert_eq!(d.sync_fine(&mut server).added, 1);
+    a.master = 8;
+    assert_eq!(a.sync(&mut server).outcome, Outcome::KeyChanged);
+    a.wipe(&mut server, true, false).unwrap();
+    a.sync_fine(&mut server);
+    let code = "old_key".to_owned();
+    assert_eq!(d.sync(&mut server).outcome, Outcome::Trouble { code });
+}
+
+#[test]
 fn a_new_key_on_two_devices_empties_the_account_once() {
     let (mut server, mut a, mut b, _) = pair(["one", "two"]);
     a.master = 8;
@@ -977,6 +1141,27 @@ fn when_the_answer_to_emptying_gets_lost_the_next_run_does_what_was_meant() {
     a.state = Some(wipe.state);
     a.sync_fine(&mut there);
     assert_eq!(there.live().count(), 2);
+}
+
+#[test]
+fn who_stopped_using_the_account_stays_out_of_it_when_another_device_fills_it_again() {
+    let (mut server, mut a, mut b, _) = pair(["one", "two"]);
+    a.add("three");
+    a.wipe(&mut server, false, true).unwrap();
+    assert_eq!(b.sync(&mut server).outcome, Outcome::EmptiedElsewhere { missing: 2 });
+    b.answer_emptied(true);
+    b.add("four");
+    b.sync_fine(&mut server);
+    for _ in 0..2 {
+        let report = a.sync(&mut server);
+        assert_eq!((report.outcome, report.added, report.sent), (Outcome::Emptied, 0, 0));
+        assert_equal(&server, &[&b]);
+        assert_eq!(a.texts().len(), 3);
+    }
+    // Asked again, it removes what is there now.
+    a.wipe(&mut server, false, false).unwrap();
+    assert_eq!(server.live().count(), 0);
+    assert!(a.state.is_none());
 }
 
 #[test]
@@ -1185,6 +1370,35 @@ fn a_long_read_that_breaks_off_anywhere_starts_again_and_misses_nothing() {
             assert_eq!(a.trash.keys().collect::<Vec<_>>(), [&ids[1]]);
         }
     }
+}
+
+/// A new device that is gone after the first page of its first read.
+fn after_one_page() -> (Server, Device, Device) {
+    let (mut server, a, _, _) = pair(["1", "2", "3", "4", "5"]);
+    server.page = 2;
+    let mut c = Device::new();
+    // The look at the rows, the request, the page.
+    let stop = |n: usize, _: &Step| if n == 2 { Fault::StopAfter } else { Fault::None };
+    assert!(c.sync_with(&mut server, &stop).is_none());
+    assert_eq!(c.rows.len(), 2);
+    (server, a, c)
+}
+
+#[test]
+fn a_first_read_that_broke_off_remembers_which_store_it_was_in() {
+    let (mut server, mut a, mut c) = after_one_page();
+    a.wipe(&mut server, false, false).unwrap();
+    assert_eq!(c.sync(&mut server).outcome, Outcome::EmptiedElsewhere { missing: 2 });
+    assert_eq!(server.live().count(), 0);
+
+    let (mut server, mut a, mut c) = after_one_page();
+    let gone = *c.rows.keys().next().unwrap();
+    a.delete(gone);
+    a.sync_fine(&mut server);
+    server.forget_deletes();
+    c.sync_fine(&mut server);
+    assert_equal(&server, &[&a, &c]);
+    assert_eq!(c.trash.keys().collect::<Vec<_>>(), [&gone]);
 }
 
 #[test]

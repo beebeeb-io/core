@@ -20,7 +20,9 @@ pub struct Row {
     pub id: Uuid,
     /// The product's own bytes; `None`: deleted here.
     pub body: Option<Vec<u8>>,
-    /// Bytes of this crate; empty for a new row.
+    /// Bytes of this crate; empty for a new row. They hold a readable copy of the last body this device and the account
+    /// agreed on, also while `body` is `None`: protect them exactly like `body` (same encryption, same file protection,
+    /// never in a log).
     pub sync: Vec<u8>,
 }
 
@@ -44,16 +46,21 @@ pub(crate) struct Mark {
     pub revision: i64,
     /// The edit counter of the version on which this device and the account last agreed.
     pub seen: u64,
-    /// The highest edit counter this device has sent, also when no answer came.
+    /// The highest edit counter this device has sent, also when no answer came. Only to recognise an own write: it is no
+    /// part of the next counter.
     pub used: u64,
     /// The body on which this device and the account last agreed.
     pub agreed: Option<Body>,
     /// The account does not hold `agreed` (any more): it has to be sent, also when nobody changes it here.
     pub resend: bool,
+    /// What the account has need not be built on `agreed`: whoever wrote it may never have seen that. So it is no newer
+    /// version of what is here, and `agreed` is no base for a merge. Never without `resend`.
+    pub forked: bool,
 }
 
 const AGREED: u8 = 1;
 const RESEND: u8 = 2;
+const FORKED: u8 = 4;
 
 const MARK_VERSION: u8 = 1;
 const MARK_HEAD: usize = 1 + 8 + 8 + 8 + 1;
@@ -74,7 +81,7 @@ impl Mark {
         let revision = i64::from_be_bytes(number(1));
         let (flags, body) = (bytes[25], &bytes[MARK_HEAD..]);
         let agreed = (flags & AGREED != 0).then(|| Zeroizing::new(body.to_vec()));
-        if revision < 0 || flags & !(AGREED | RESEND) != 0 || (agreed.is_none() && !body.is_empty()) {
+        if revision < 0 || flags & !(AGREED | RESEND | FORKED) != 0 || (agreed.is_none() && !body.is_empty()) {
             return Err(RecordsError::BadState);
         }
         Ok(Self {
@@ -83,6 +90,7 @@ impl Mark {
             used: u64::from_be_bytes(number(17)),
             agreed,
             resend: flags & RESEND != 0,
+            forked: flags & FORKED != 0,
         })
     }
 
@@ -95,7 +103,8 @@ impl Mark {
         out.extend_from_slice(&self.revision.to_be_bytes());
         out.extend_from_slice(&self.seen.to_be_bytes());
         out.extend_from_slice(&self.used.to_be_bytes());
-        out.push(if self.agreed.is_some() { AGREED } else { 0 } | if self.resend { RESEND } else { 0 });
+        let flag = |on: bool, flag: u8| if on { flag } else { 0 };
+        out.push(flag(self.agreed.is_some(), AGREED) | flag(self.resend, RESEND) | flag(self.forked, FORKED));
         if let Some(body) = &self.agreed {
             out.extend_from_slice(body);
         }
@@ -104,9 +113,14 @@ impl Mark {
 
     /// The counter of the next edit this device sends. `account` is the highest revision this device ever saw there: it
     /// keeps the counter going up when a record was deleted and comes back.
+    ///
+    /// `used` stays out of it. With it an edit that is refused again and again (read only, a full account) would get a
+    /// higher counter in every run, far above the revision of the account; after a delete the real new edit of another
+    /// device, which starts at that revision, would then look old. Without it a counter is never above the revision its
+    /// version is stored at, so whatever is written later has a higher one.
     pub(crate) fn next_counter(&self, account: i64) -> u64 {
         let account = u64::try_from(account).unwrap_or(0);
-        self.seen.max(self.used).max(account).saturating_add(1)
+        self.seen.max(account).saturating_add(1)
     }
 }
 
@@ -146,14 +160,16 @@ impl Local {
 
     /// Made and deleted here before the account ever heard of it.
     pub(crate) fn never_left(&self) -> bool {
-        self.body.is_none() && self.mark.revision == 0 && self.mark.used == 0
+        self.body.is_none() && self.mark.revision == 0 && self.mark.used == 0 && self.mark.agreed.is_none()
     }
 
     /// The account does not have it any more, and it should get it (again) as new. The counters stay, and so does the
-    /// body both sides agreed on: it is the base when another device brings the record back first.
+    /// body both sides agreed on: it tells what was changed here since. When another device brings the record back
+    /// first, nobody knows whether that is built on it.
     pub(crate) fn as_new(&mut self) {
         self.mark.revision = 0;
         self.mark.resend = self.mark.agreed.is_some();
+        self.mark.forked = self.mark.resend;
     }
 }
 
@@ -170,6 +186,23 @@ pub(crate) struct Found {
     pub wiped_at: Option<String>,
 }
 
+impl Found {
+    /// Whether everything that was in `before` is gone and this is a new filling: somebody emptied the account since, or
+    /// there was nothing in it.
+    pub(crate) fn replaces(&self, before: &Self) -> bool {
+        self.store != before.store && (before.store.is_none() || self.wiped_at != before.wiped_at)
+    }
+}
+
+/// This device asked to empty the account and has no answer yet.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) struct Emptying {
+    /// Whether it wants to send its own again after it.
+    pub send_again: bool,
+    /// What it asked to empty.
+    pub of: Found,
+}
+
 /// Per account and product. Holds no key and nothing a record says.
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub(crate) struct State {
@@ -180,9 +213,10 @@ pub(crate) struct State {
     turn: u64,
     pub account: String,
     pub product: String,
-    /// The store the revisions in the marks belong to, and when it was emptied as far as this device knows.
+    /// The store the revisions in the marks belong to, and when it was emptied as far as this device knows. In a first
+    /// read it is there from the first page that gave a row a mark.
     pub known: Found,
-    /// What the last complete read found, also when that read ended in a question. The base for emptying the account.
+    /// What the last read that came to an end found, also when it ended in a question. The base for emptying the account.
     pub found: Option<Found>,
     /// `next_since` of the last page; `None`: everything has to be read (again). Only to send back.
     pub since: Option<i64>,
@@ -190,10 +224,13 @@ pub(crate) struct State {
     pub read_to: i64,
     /// The highest counter of the account this device has ever seen, of any store.
     pub counter: i64,
+    /// The highest counter this device has seen in the store `known`. A page of that store below it: the server went back
+    /// in time and does not say so. Not `counter`: a read from 0 brings this one down to what the server has now.
+    #[serde(default)]
+    pub top: i64,
     /// The account was emptied elsewhere and the person has not answered yet.
     pub asks: bool,
-    /// This device asked to empty the account and has no answer yet; whether it wants to send its own again after it.
-    pub emptying: Option<bool>,
+    pub emptying: Option<Emptying>,
     /// `RecordsKey::check` of the key this state was made with.
     pub key: String,
     /// This key has opened or sealed something that is on the account.
@@ -227,6 +264,7 @@ impl State {
             since: None,
             read_to: 0,
             counter: 0,
+            top: 0,
             asks: false,
             emptying: None,
             key,
@@ -255,8 +293,16 @@ impl State {
         self.to_bytes()
     }
 
+    /// The store `known` says to be at this counter.
     pub(crate) fn saw(&mut self, revision: i64) {
         self.counter = self.counter.max(revision);
+        self.top = self.top.max(revision);
+    }
+
+    /// `known` is another store from here on, or the same one after everything was read.
+    pub(crate) fn starts_at(&mut self, revision: i64) {
+        self.counter = self.counter.max(revision);
+        self.top = revision;
     }
 
     /// Only everything from 0 tells what is on the account: before the first read, with another key, or when the app has
@@ -294,6 +340,7 @@ mod tests {
             used: 9,
             agreed: agreed.map(|body| Zeroizing::new(body.to_vec())),
             resend: false,
+            forked: false,
         }
     }
 
@@ -303,7 +350,18 @@ mod tests {
             resend: true,
             ..mark(Some(b"body"))
         };
-        for mark in [mark(None), mark(Some(b"")), mark(Some(b"body")), again, Mark::default()] {
+        let forked = Mark {
+            forked: true,
+            ..again.clone()
+        };
+        for mark in [
+            mark(None),
+            mark(Some(b"")),
+            mark(Some(b"body")),
+            again,
+            forked,
+            Mark::default(),
+        ] {
             assert!(Mark::from_bytes(&mark.to_bytes()).unwrap() == mark);
         }
         assert!(Mark::default().to_bytes().is_empty());
@@ -311,7 +369,7 @@ mod tests {
         let mut version = good.clone();
         version[0] = 2;
         let mut flag = good.clone();
-        flag[25] = 4;
+        flag[25] = 8;
         let mut negative = good.clone();
         negative[1] = 0xff;
         let mut longer = good.clone();
@@ -322,8 +380,9 @@ mod tests {
     }
 
     #[test]
-    fn the_next_counter_passes_what_was_seen_used_and_counted() {
-        assert_eq!(mark(None).next_counter(0), 10);
+    fn the_next_counter_passes_what_was_seen_and_counted_and_not_what_was_only_tried() {
+        assert_eq!(mark(None).used, 9);
+        assert_eq!(mark(None).next_counter(0), 8);
         assert_eq!(mark(None).next_counter(40), 41);
         assert_eq!(Mark::default().next_counter(0), 1);
         let last = Mark {
@@ -342,7 +401,7 @@ mod tests {
         };
         row.as_new();
         row.body = body(b"a");
-        assert!(row.waiting() && !row.edited());
+        assert!(row.waiting() && !row.edited() && row.mark.forked);
         assert_eq!((row.mark.revision, row.mark.seen, row.mark.used), (0, 7, 9));
     }
 

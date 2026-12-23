@@ -59,6 +59,9 @@ impl Client {
     /// cannot be read starts screen-locked. When the start setting is on, the mark is set, or either
     /// cannot be read, it starts `VaultClosed` whatever app lock says, and the key entry is
     /// not read at all.
+    ///
+    /// Read [`Client::device_revoked`] right after it: when the app stopped before it had cleared
+    /// a device that was signed out, it is true again, and the app never starts with the key.
     pub fn start_from_store(&self, store: &dyn SecretStore) -> Result<LockState, AuthError> {
         if self.lock_state() != LockState::SignedOut || self.authenticated_owner().is_ok() {
             return Err(AuthError::InvalidTransition {
@@ -67,15 +70,19 @@ impl Client {
             });
         }
         let owner = Session::stored_owner_for_app(store, self.app_id())?;
+        // Without an owner too: a clean-up that was cut short may have deleted that first.
+        let revoked = Session::is_device_revoked(store, self.app_id());
+        let closed_mark = read_lock_flag(store, LOCK_VAULT_CLOSED);
         let facts = StartFacts {
             session_stored: owner.is_some(),
             ask_password_at_start: read_lock_flag(store, LOCK_ASK_AT_START),
-            vault_closed: read_lock_flag(store, LOCK_VAULT_CLOSED),
+            vault_closed: if revoked { Some(true) } else { closed_mark },
             app_lock: self.stored_app_lock(store),
         };
         let mut flow = LockFlow::at_start(facts);
-        if flow.state() == LockState::VaultClosed && facts.vault_closed != Some(true) {
-            // Closed by the start setting (or by an entry that cannot be read): mark it, so
+        if flow.state() == LockState::VaultClosed && closed_mark != Some(true) {
+            // Closed by the start setting (or by an entry that cannot be read, or because the
+            // device was signed out): mark it, so
             // every restore path stays closed until the strong unlock, which clears the mark.
             // A mark that cannot be written leaves this process closed all the same.
             let _ = write_lock_flag(store, LOCK_VAULT_CLOSED, true);
@@ -90,6 +97,9 @@ impl Client {
         }
         let state = flow.state();
         self.with_lock_flow(|current| *current = flow)?;
+        if revoked {
+            self.remember_device_revoked();
+        }
         Ok(state)
     }
 
@@ -183,16 +193,24 @@ impl Client {
     /// Records that the server ended the session (the host heard `SessionExpired`, or core
     /// saw the refusal itself): the key is dropped if it was still held, the check record and
     /// the wrong-try count are deleted, and the closed mark is written, so the next start
-    /// does not load the key for a session the server no longer accepts.
+    /// does not load the key for a session the server no longer accepts. When somebody signed
+    /// the device out ([`Client::device_revoked`]), that is stored too.
     pub fn session_ended(&self, store: &dyn SecretStore) -> Result<LockState, AuthError> {
         if matches!(self.lock_state(), LockState::Open | LockState::ScreenLocked) {
             self.clear_authentication()?;
         }
         let state = self.lock_state();
         if state == LockState::VaultClosed {
+            // First: once the closed mark is there, no request asks the server again.
+            let revoked = if self.device_revoked() {
+                Session::mark_device_revoked(store, self.app_id())
+            } else {
+                Ok(())
+            };
             let record = store.delete(LOCK_SCREEN_CHECK);
             let attempts = store.delete(LOCK_ATTEMPTS);
             let mark = write_lock_flag(store, LOCK_VAULT_CLOSED, true);
+            revoked?;
             record?;
             attempts?;
             mark?;
@@ -274,6 +292,7 @@ impl Client {
             session.save(store, self.app_id())?;
         }
         save_identity()?;
+        Session::forget_device_revoked(store, self.app_id())?;
         store.delete(LOCK_VAULT_CLOSED)?;
         replace_screen_check(store, record);
         let _ = store.delete(LOCK_ATTEMPTS);

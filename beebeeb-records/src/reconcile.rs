@@ -40,19 +40,21 @@ pub(crate) enum Effect {
     /// Deleted there and not changed here: out of the rows, and its last body goes to the product.
     Gone,
     Merged,
-    /// The product could not merge: both sides stay as they are and the row waits. It keeps its old revision, so that
-    /// nothing can be stored over theirs.
+    /// The product could not merge: both sides stay as they are and the row waits. It does not get their revision, so
+    /// that nothing can be stored over theirs.
     CannotMerge,
 }
 
 /// Gives the row as it becomes; with `Effect::Gone` it is the row that goes. `authoritative`: this is what the account
 /// holds now, whatever revision the row remembers (a conflict, or reading everything again). Otherwise a revision this
-/// device already knows says nothing new.
+/// device already knows says nothing new. `other_past`: this is another store than the one the row agreed with, or the same
+/// one put back to an earlier moment, so whoever wrote this may never have seen what the row agreed on.
 pub(crate) fn reconcile(
     id: Uuid,
     row: Option<Local>,
     theirs: Theirs,
     authoritative: bool,
+    other_past: bool,
     me: Uuid,
     merge: &dyn Merge,
 ) -> (Option<Local>, Effect) {
@@ -64,7 +66,7 @@ pub(crate) fn reconcile(
         (None, None) => (None, Effect::Nothing),
         (None, Some(edit)) => (Some(adopt(edit, revision, 0)), Effect::Added),
         (Some(row), None) => deleted_there(row, revision),
-        (Some(row), Some(edit)) => both_have_it(id, row, edit, revision, me, merge),
+        (Some(row), Some(edit)) => both_have_it(id, row, edit, revision, other_past, me, merge),
     }
 }
 
@@ -76,6 +78,7 @@ fn adopt(edit: Edit, revision: i64, used: u64) -> Local {
             used,
             agreed: Some(edit.body.clone()),
             resend: false,
+            forked: false,
         },
         body: Some(edit.body),
     }
@@ -92,6 +95,7 @@ fn deleted_there(mut row: Local, revision: i64) -> (Option<Local>, Effect) {
     row.mark.revision = revision;
     row.mark.agreed = None;
     row.mark.resend = false;
+    row.mark.forked = false;
     (Some(row), Effect::Nothing)
 }
 
@@ -100,10 +104,22 @@ fn both_have_it(
     mut row: Local,
     edit: Edit,
     revision: i64,
+    other_past: bool,
     me: Uuid,
     merge: &dyn Merge,
 ) -> (Option<Local>, Effect) {
     let same = |body: &Option<Body>| body.as_ref() == Some(&edit.body);
+
+    // An older edit than the one both agreed on: a server that went back or lies, or a device that was behind. Merging
+    // would bring old text back into the record, so what is here stands, also when it is a delete, and is sent again on
+    // this revision. First of all rules, also for the same bytes: `seen` never goes down, or one old copy that looks like
+    // the record of today would open the door for every other one.
+    if edit.counter < row.mark.seen {
+        row.mark.revision = revision;
+        row.mark.resend = true;
+        row.mark.forked = !same(&row.mark.agreed);
+        return (Some(row), Effect::Nothing);
+    }
 
     // The same bytes: nothing to choose.
     if same(&row.body) {
@@ -111,15 +127,7 @@ fn both_have_it(
         row.mark.seen = edit.counter;
         row.mark.agreed = Some(edit.body);
         row.mark.resend = false;
-        return (Some(row), Effect::Nothing);
-    }
-
-    // An older edit than the one both agreed on: a server that went back or lies, or a device that was behind. Merging
-    // would bring old text back into the record, so what is here stands, also when it is a delete, and is sent again on
-    // this revision.
-    if edit.counter < row.mark.seen {
-        row.mark.revision = revision;
-        row.mark.resend = true;
+        row.mark.forked = false;
         return (Some(row), Effect::Nothing);
     }
 
@@ -129,11 +137,14 @@ fn both_have_it(
         row.mark.seen = edit.counter;
         row.mark.agreed = Some(edit.body);
         row.mark.resend = false;
+        row.mark.forked = false;
         return (Some(row), Effect::Nothing);
     }
 
-    // Nothing new was written here since both agreed.
-    if !row.edited() {
+    // The same counter and other bytes: two edits of which neither knew the other, so theirs is not built on what is here.
+    let forked = other_past || row.mark.forked || edit.counter == row.mark.seen;
+    // Nothing new was written here since both agreed, and this came after that.
+    if !forked && !row.edited() {
         return (Some(adopt(edit, revision, row.mark.used)), Effect::Changed);
     }
 
@@ -142,6 +153,7 @@ fn both_have_it(
         row.mark.revision = revision;
         row.mark.seen = edit.counter;
         row.mark.resend = false;
+        row.mark.forked = false;
         return (Some(row), Effect::Nothing);
     }
 
@@ -150,7 +162,9 @@ fn both_have_it(
         return (Some(adopt(edit, revision, row.mark.used)), Effect::Added);
     };
 
-    let base = row.mark.agreed.as_ref().map(|body| body.as_slice());
+    // Changed on both sides, or not known to be built on what is here. A base that theirs did not start from would show
+    // everything they never had as taken out by them.
+    let base = row.mark.agreed.as_ref().filter(|_| !forked).map(|body| body.as_slice());
     match merge.merge(id, base, mine, &edit.body) {
         Some(merged) => {
             let mut row = adopt(edit, revision, row.mark.used);
@@ -158,6 +172,10 @@ fn both_have_it(
             (Some(row), Effect::Merged)
         }
         None => {
+            if forked {
+                // A revision of another past can be the one of theirs by chance. 0 never is.
+                row.as_new();
+            }
             // Taking the change back here must not look like "equal" while the account has something else.
             row.mark.resend = true;
             (Some(row), Effect::CannotMerge)
@@ -185,6 +203,7 @@ mod tests {
                 used: 7,
                 agreed: agreed.map(body),
                 resend: false,
+                forked: false,
             },
         }
     }
@@ -213,7 +232,12 @@ mod tests {
     }
 
     fn run(row: Option<Local>, theirs: Theirs, merge: &dyn Merge) -> (Option<Local>, Effect) {
-        reconcile(Uuid::nil(), row, theirs, false, ME, merge)
+        reconcile(Uuid::nil(), row, theirs, false, false, ME, merge)
+    }
+
+    /// In a read from 0 of a store that is not the one the row agreed with.
+    fn elsewhere(row: Option<Local>, theirs: Theirs, merge: &dyn Merge) -> (Option<Local>, Effect) {
+        reconcile(Uuid::nil(), row, theirs, true, true, ME, merge)
     }
 
     fn text(row: &Option<Local>) -> Option<String> {
@@ -256,7 +280,8 @@ mod tests {
         let (same, effect) = run(Some(start.clone()), theirs(10, 9, OTHER, "b"), &never);
         assert!(same.unwrap() == start);
         assert_eq!(effect, Effect::Nothing);
-        let (now, effect) = reconcile(Uuid::nil(), Some(start), theirs(4, 9, OTHER, "b"), true, ME, &never);
+        let theirs = theirs(4, 9, OTHER, "b");
+        let (now, effect) = reconcile(Uuid::nil(), Some(start), theirs, true, false, ME, &never);
         assert_eq!(effect, Effect::Changed);
         assert_eq!(now.unwrap().mark.revision, 4);
     }
@@ -317,6 +342,81 @@ mod tests {
     }
 
     #[test]
+    fn an_old_copy_with_the_same_bytes_does_not_open_the_door_for_other_old_copies() {
+        let (kept, effect) = run(Some(row(Some("a"), Some("a"))), theirs(11, 4, OTHER, "a"), &never);
+        assert_eq!(effect, Effect::Nothing);
+        let kept = kept.unwrap();
+        assert!(kept.waiting() && !kept.mark.forked);
+        assert_eq!((kept.mark.revision, kept.mark.seen), (11, 5));
+        let (kept, effect) = run(Some(kept), theirs(12, 4, OTHER, "old"), &never);
+        assert_eq!(effect, Effect::Nothing);
+        assert_eq!(text(&kept).as_deref(), Some("a"));
+        assert_eq!(kept.unwrap().mark.seen, 5);
+    }
+
+    #[test]
+    fn another_edit_with_the_counter_that_was_seen_does_not_replace_what_is_here() {
+        for mine in ["a", "c"] {
+            let (merged, effect) = run(Some(row(Some(mine), Some("a"))), theirs(11, 5, OTHER, "b"), &join);
+            assert_eq!(effect, Effect::Merged);
+            assert_eq!(text(&merged), Some(format!("-|{mine}|b")));
+            let merged = merged.unwrap();
+            assert!(merged.waiting() && !merged.mark.forked);
+            assert_eq!((merged.mark.revision, merged.mark.seen), (11, 5));
+        }
+    }
+
+    #[test]
+    fn what_comes_from_another_past_is_merged_without_a_base() {
+        for mine in ["a", "b"] {
+            let (merged, effect) = elsewhere(Some(row(Some(mine), Some("a"))), theirs(4, 6, OTHER, "c"), &join);
+            assert_eq!(effect, Effect::Merged);
+            assert_eq!(text(&merged), Some(format!("-|{mine}|c")));
+            let merged = merged.unwrap();
+            assert!(merged.waiting() && !merged.mark.forked);
+            assert_eq!((merged.mark.revision, merged.mark.seen), (4, 6));
+        }
+        // What is known about it still counts: the same text, an old edit, a delete here.
+        let (_, effect) = elsewhere(Some(row(Some("a"), Some("a"))), theirs(4, 6, OTHER, "a"), &never);
+        assert_eq!(effect, Effect::Nothing);
+        let (older, _) = elsewhere(Some(row(Some("a"), Some("a"))), theirs(4, 3, OTHER, "old"), &never);
+        assert_eq!(text(&older).as_deref(), Some("a"));
+        let (back, _) = elsewhere(Some(row(None, Some("a"))), theirs(4, 6, OTHER, "c"), &never);
+        assert_eq!(text(&back).as_deref(), Some("c"));
+    }
+
+    #[test]
+    fn a_merge_that_cannot_with_another_past_stays_one() {
+        let (kept, effect) = elsewhere(Some(row(Some("a"), Some("a"))), theirs(4, 6, OTHER, "c"), &cannot);
+        assert_eq!(effect, Effect::CannotMerge);
+        let kept = kept.unwrap();
+        assert!(kept.waiting());
+        assert_eq!(kept.mark.revision, 0);
+        // The next run sends it, gets a conflict, and theirs is still no newer version of what is here.
+        let (merged, _) = reconcile(
+            Uuid::nil(),
+            Some(kept.clone()),
+            theirs(4, 6, OTHER, "c"),
+            true,
+            false,
+            ME,
+            &join,
+        );
+        assert_eq!(text(&merged).as_deref(), Some("-|a|c"));
+        // Deleted here meanwhile: the account has it, so the delete has to go out.
+        let gone = Local { body: None, ..kept };
+        assert!(!gone.never_left());
+    }
+
+    #[test]
+    fn what_was_written_on_an_old_copy_does_not_replace_what_overruled_it() {
+        let (kept, _) = run(Some(row(Some("a"), Some("a"))), theirs(11, 4, OTHER, "old"), &never);
+        let (merged, effect) = run(kept, theirs(12, 12, OTHER, "old b"), &join);
+        assert_eq!(effect, Effect::Merged);
+        assert_eq!(text(&merged).as_deref(), Some("-|a|old b"));
+    }
+
+    #[test]
     fn the_own_edit_whose_answer_got_lost_is_not_merged() {
         let (kept, _) = run(Some(row(Some("c"), Some("a"))), theirs(11, 6, ME, "b"), &never);
         let kept = kept.unwrap();
@@ -343,12 +443,12 @@ mod tests {
     }
 
     #[test]
-    fn a_row_that_only_waits_to_be_sent_again_takes_what_is_newer_and_beats_what_is_older() {
+    fn a_row_that_only_waits_to_be_sent_again_is_joined_with_what_is_newer_and_beats_what_is_older() {
         let mut again = row(Some("a"), Some("a"));
         again.as_new();
-        let (newer, effect) = run(Some(again.clone()), theirs(11, 6, OTHER, "b"), &never);
-        assert_eq!(effect, Effect::Changed);
-        assert!(!newer.unwrap().waiting());
+        let (newer, effect) = run(Some(again.clone()), theirs(11, 6, OTHER, "b"), &join);
+        assert_eq!(effect, Effect::Merged);
+        assert_eq!(text(&newer).as_deref(), Some("-|a|b"));
         let (older, _) = run(Some(again), theirs(11, 4, OTHER, "old"), &never);
         assert_eq!(text(&older).as_deref(), Some("a"));
         assert!(older.unwrap().waiting());

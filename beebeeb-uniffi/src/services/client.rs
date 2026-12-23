@@ -166,6 +166,27 @@ impl NativeClientHandle {
         self.client.generation()
     }
 
+    /// Whether somebody signed this device out (`Client::device_revoked`). Read it when the event `session_expired` comes.
+    /// True: what belongs to the account leaves this device: delete the data of the app, then call
+    /// [`Self::leave_revoked_device`]. False: the session just ended; keep everything and ask to sign in. False again from
+    /// the next sign-in or sign-out on.
+    pub fn device_revoked(&self) -> bool {
+        self.client.device_revoked()
+    }
+
+    /// The last step on a device that somebody signed out: call it when [`Self::device_revoked`] was true and the app
+    /// deleted its own data of the account, then show signing in. It sends nothing. The session of this app goes, and
+    /// with the last app on the device also the account key and the owner (`Client::leave_revoked_device`).
+    ///
+    /// After an error something may be left: call it again, also when `device_revoked` is false by then.
+    pub fn leave_revoked_device(&self) -> Result<(), ServiceError> {
+        // `secret_access` is not asked: a prompt that is refused may not keep the key on a device that may be lost.
+        let left = self.client.leave_revoked_device(self.secret_store.as_ref());
+        // The session here holds the account key too. It goes whatever the store said.
+        *self.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        left.map_err(|_| ServiceError::new(ServiceErrorKind::Storage))
+    }
+
     pub fn events(&self) -> Arc<EventStreamHandle> {
         Arc::new(EventStreamHandle {
             runtime: self.runtime.clone(),

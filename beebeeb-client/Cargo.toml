@@ -13,11 +13,16 @@ beebeeb-transfer = { path = "../beebeeb-transfer", optional = true }
 beebeeb-store = { path = "../beebeeb-store", optional = true }
 beebeeb-types = { path = "../beebeeb-types", optional = true }
 chrono = "0.4"
+# With tokio-tungstenite: its socket is a stream and a sink.
+futures-util = { version = "0.3", default-features = false, features = ["sink"], optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["native-tls"], optional = true }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
+# The frames of the live socket and nothing else. The connection is reqwest's own, upgraded, so TLS, certificates and
+# proxies have one stack; "connect" and the TLS features stay off.
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"], optional = true }
 url = "2"
 uuid = { version = "1", features = ["v4"] }
 zeroize = { version = "1", features = ["derive"] }
@@ -32,7 +37,7 @@ default = [
     "sync", "uploads", "downloads", "thumbnails", "backup", "file_provider", "shares",
     "contacts", "search", "settings",
 ]
-native-transport = ["dep:reqwest"]
+native-transport = ["dep:reqwest", "dep:futures-util", "dep:tokio-tungstenite"]
 runtime-multi-thread = ["tokio/rt-multi-thread"]
 runtime-lightweight = []
 store = ["dep:beebeeb-store", "dep:beebeeb-types"]
@@ -55,3 +60,4 @@ test-support = []
 tempfile = "3"
 hmac = "0.12"
 sha1 = "0.10"
+tokio = { workspace = true, features = ["test-util"] }

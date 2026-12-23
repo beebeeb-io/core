@@ -7,12 +7,12 @@
 use uuid::Uuid;
 
 use crate::RecordsError;
-use crate::local::{Found, Row, State};
+use crate::local::{Emptying, Found, Row, State};
 use crate::seal::{Product, RecordsKey, VERSION};
 use crate::table::{Commit, Table};
 use crate::wire::{self, Answer, Request};
 
-/// Emptying the account: store `state` first, then send `request`.
+/// Emptying the account: store `state` first, then send `request`, while the account of that state is the one signed in.
 pub struct Wipe {
     pub request: Request,
     pub state: Vec<u8>,
@@ -52,6 +52,8 @@ pub fn answer_emptied(state: Option<&[u8]>, rows: Vec<Row>, send_again: bool) ->
         }
     }
     state.known = state.found.clone().unwrap_or_default();
+    // Of this store only the next run says how far it is.
+    state.top = 0;
     // Another device can have filled it again since: the next run reads everything and joins it.
     state.since = None;
     state.asks = false;
@@ -76,11 +78,11 @@ pub fn wipe_request(
     if state.product != product.as_str() {
         return Err(RecordsError::OtherAccount);
     }
-    let found = state.found.as_ref().ok_or(RecordsError::BadState)?;
+    let found = state.found.clone().ok_or(RecordsError::BadState)?;
     // An account without a store has nothing to remove, and the server says so whatever store is named. When another
     // device was first, this one does not exist and the answer is 410.
     let store = found.store.unwrap_or(Uuid::nil());
-    state.emptying = Some(send_again);
+    state.emptying = Some(Emptying { send_again, of: found });
     Ok(Wipe {
         request: wire::wipe(product, store, confirm_token),
         state: state.next_bytes()?,
@@ -140,7 +142,7 @@ pub fn after_wipe(
     state.found = Some(known);
     state.since = Some(wiped.revision);
     state.read_to = wiped.revision;
-    state.saw(wiped.revision);
+    state.starts_at(wiped.revision);
     state.asks = false;
     state.emptying = None;
     state.key = key.check();

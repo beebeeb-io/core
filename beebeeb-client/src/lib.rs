@@ -5,6 +5,9 @@ mod backup_guard;
 mod chunk_transport;
 mod client;
 mod events;
+#[cfg(feature = "native-transport")]
+mod live;
+mod products;
 mod runtime;
 mod secrets;
 mod session;
@@ -13,6 +16,9 @@ mod transport;
 pub use chunk_transport::*;
 pub use client::*;
 pub use events::*;
+#[cfg(feature = "native-transport")]
+pub use live::*;
+pub use products::*;
 pub use runtime::*;
 pub use secrets::*;
 pub use session::*;
@@ -83,8 +89,12 @@ mod tests_svc_backup_gate;
 mod tests_svc_backups;
 #[cfg(test)]
 mod tests_svc_data;
+#[cfg(all(test, feature = "native-transport"))]
+mod tests_svc_live;
 #[cfg(test)]
 mod tests_svc_platform;
+#[cfg(test)]
+mod tests_svc_products;
 #[cfg(test)]
 mod tests_svc_shares;
 #[cfg(test)]

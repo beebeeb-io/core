@@ -15,7 +15,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::RecordsError;
-use crate::local::{Body, Found, Local, Row, State};
+use crate::local::{Body, Emptying, Found, Local, Row, State};
 use crate::reconcile::{Effect, Merge, Theirs, reconcile};
 use crate::seal::{Edit, MAX_BODY_BYTES, Product, RecordsKey, VERSION, envelope_size, seal};
 use crate::table::{Commit, Table};
@@ -58,7 +58,8 @@ impl std::fmt::Debug for RunConfig {
 /// What the app does next.
 #[derive(Clone)]
 pub enum Step {
-    /// Send it, then `answer`, or `failed` when there was no answer.
+    /// Send it on the session of this run's account, then `answer`, or `failed` when there was no answer. When another
+    /// account is signed in by now, or nobody: do not send it, drop the run. Look every time, also after a `Wait`.
     Send(Request),
     /// Read the state and these rows (`None`: all of them), `commit`, write, then `stored`; in one transaction.
     Store {
@@ -104,7 +105,7 @@ pub struct Report {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     UpToDate,
-    /// Read, but may not write.
+    /// Read, but may not write: no plan, or a frozen account.
     ReadOnly {
         code: String,
     },
@@ -117,7 +118,8 @@ pub enum Outcome {
     EmptiedElsewhere {
         missing: u32,
     },
-    /// This device emptied the account in order to stop using it, and the answer got lost. Nothing was sent.
+    /// This device asked to empty the account in order to stop using it, no answer came, and it was emptied. Nothing was
+    /// sent, also when another device filled it again.
     Emptied,
     /// The account is full; what is waiting stays here.
     LimitReached,
@@ -172,7 +174,7 @@ struct Reading {
     /// From 0: at the end it is known what the account does not have.
     full: bool,
     since: i64,
-    /// Of a read from 0: the store of its first page. The state knows nothing of it before the last page is in.
+    /// Of a read from 0: the store of its first page.
     found: Option<Found>,
     shown: BTreeMap<Uuid, Shown>,
     opened: bool,
@@ -442,8 +444,10 @@ impl Run {
 
     fn on_refused(&mut self, asked: &Asked, answer: &Answer) {
         let code = wire::error_code(answer).unwrap_or_else(|| "refused".to_owned());
-        // Deletes go first and work without a plan as well, so what waits now are changes.
-        let may_read = matches!(asked, Asked::Batch(_)) && code == "product_not_enabled";
+        // Reading worked a moment ago. Without a plan the deletes went through before this, so what waits now are changes;
+        // while the account is frozen the deletes wait too.
+        let may_read =
+            matches!(asked, Asked::Batch(_)) && matches!(code.as_str(), "product_not_enabled" | "account_frozen");
         self.end(if may_read {
             Outcome::ReadOnly { code }
         } else {
@@ -462,7 +466,10 @@ impl Run {
         } else {
             state.known.store == page.found.store
         };
-        if !same_store {
+        // The same store with a lower counter than this device saw in it: put back to an earlier moment. What was written after
+        // that moment is missing there, and only a read from 0 shows it.
+        let went_back = !reading.full && page.revision < state.top;
+        if !same_store || went_back {
             return self.read_everything();
         }
         reading.records += page.arrivals.len();
@@ -590,12 +597,9 @@ impl Run {
             Table::new(&rows)?
         };
         drop(rows);
-        // Until the last page of a read from 0 the state stays as it is, so a run that is dropped here starts at 0 again.
-        let mut half_way = false;
         let mut all_rows = true;
         let next = match &self.at {
             At::Page(page) => {
-                half_way = progress.reading.full && page.has_more;
                 all_rows = progress.reading.full && !page.has_more;
                 self.take_in(&mut progress, &mut table, page, merge)?
             }
@@ -608,7 +612,7 @@ impl Run {
         };
         progress.count_waiting(&table, all_rows);
         let changed = table.has_changed() || progress.state != self.progress.state || progress.stored.is_none();
-        if changed && !half_way {
+        if changed {
             progress.stored = Some(progress.state.next_bytes()?);
         }
         let commit = table.into_commit(progress.stored.clone());
@@ -637,6 +641,16 @@ impl Run {
         merge: &dyn Merge,
     ) -> Result<Next, RecordsError> {
         let full = p.reading.full;
+        let state = &mut p.state;
+        // This device asked to empty the account in order to stop using it, and it was emptied. What is there now came from
+        // another device after that: it is not taken in, and nothing of this device goes to it.
+        let stopped = |asked: &Emptying| !asked.send_again && page.found.replaces(&asked.of);
+        if full && state.emptying.as_ref().is_some_and(stopped) {
+            state.found = Some(page.found.clone());
+            return Ok(Next::End(Outcome::Emptied));
+        }
+        let other_past =
+            full && state.known.store.is_some() && (page.found.store != state.known.store || page.revision < state.top);
         for arrival in &page.arrivals {
             let shown = Shown::from(arrival);
             if full {
@@ -644,10 +658,11 @@ impl Run {
                 p.reading.opened |= shown == Shown::Open;
             } else {
                 p.state.closed_or_not(arrival.id, shown);
+                p.state.proven |= shown == Shown::Open;
             }
             if let Some(theirs) = theirs(arrival) {
                 let row = table.get(arrival.id).cloned();
-                let (row, effect) = reconcile(arrival.id, row, theirs, full, self.device_id, merge);
+                let (row, effect) = reconcile(arrival.id, row, theirs, full, other_past, self.device_id, merge);
                 p.counts.add(effect);
                 if effect == Effect::CannotMerge {
                     p.skipped.insert(arrival.id);
@@ -657,11 +672,17 @@ impl Run {
         }
         p.reading.since = page.next_since;
         if full {
-            return if page.has_more {
-                Ok(Next::Read)
-            } else {
-                self.everything_is_read(p, table, page)
-            };
+            if !page.has_more {
+                return self.everything_is_read(p, table, page);
+            }
+            // The state keeps its `since` until the last page, so a run that is dropped here starts at 0 again. But rows
+            // have marks of this store now, and the next read has to know which one that was: without it an account that
+            // was emptied meanwhile would look like one that never had them.
+            if p.state.known.store.is_none() && p.reading.opened {
+                p.state.known = page.found.clone();
+                p.state.saw(page.revision);
+            }
+            return Ok(Next::Read);
         }
         // The answer was about the store this device knows, so an emptying that was asked for did not happen.
         p.state.emptying = None;
@@ -687,8 +708,9 @@ impl Run {
         let had_store = state.known.store.is_some();
         let other_store = had_store && page.found.store != state.known.store;
         // A counter below what this device has seen is a server that went back in time and does not say so.
-        let same_past = had_store && !other_store && page.revision >= state.counter;
-        state.saw(page.revision);
+        let same_past = had_store && !other_store && page.revision >= state.top;
+        // Not `saw`: this can be another store than `known` until the end of this function.
+        state.counter = state.counter.max(page.revision);
         state.found = Some(page.found.clone());
         state.unreadable.clear();
         state.newer.clear();
@@ -708,7 +730,7 @@ impl Run {
                 Outcome::KeyChanged
             }));
         }
-        if is_empty && state.emptying == Some(false) {
+        if is_empty && state.emptying.as_ref().is_some_and(|asked| !asked.send_again) {
             return Ok(Next::End(Outcome::Emptied));
         }
         let emptied = other_store && is_empty && page.found.wiped_at != state.known.wiped_at;
@@ -741,6 +763,7 @@ impl Run {
             }
         }
         state.known = page.found.clone();
+        state.starts_at(page.revision);
         state.since = Some(page.next_since);
         state.read_to = page.revision;
         state.proven = opened || (state.proven && state.key == check);
@@ -880,6 +903,7 @@ impl Run {
                         row.mark.seen = sent.counter;
                         row.mark.agreed.clone_from(&sent.body);
                         row.mark.resend = false;
+                        row.mark.forked = false;
                         table.put(sent.id, row);
                     }
                 }
@@ -892,6 +916,7 @@ impl Run {
                             row.mark.revision = *revision;
                             row.mark.agreed = None;
                             row.mark.resend = false;
+                            row.mark.forked = false;
                             table.put(sent.id, row);
                         }
                         _ => table.remove(sent.id),
@@ -902,7 +927,7 @@ impl Run {
                     p.state.closed_or_not(sent.id, shown);
                     p.state.proven |= shown == Shown::Open;
                     if let Some(theirs) = theirs(current) {
-                        let (row, effect) = reconcile(sent.id, row, theirs, true, self.device_id, merge);
+                        let (row, effect) = reconcile(sent.id, row, theirs, true, false, self.device_id, merge);
                         p.counts.add(effect);
                         if effect == Effect::CannotMerge {
                             p.skipped.insert(sent.id);
