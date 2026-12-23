@@ -25,6 +25,8 @@ enum OtpKind { Totp { period_secs: u32 }, Hotp { counter: u64 } }
 struct OtpOptions { kind: OtpKind, algorithm: OtpAlgorithm, digits: u8 }          // otp_default_options(): Totp 30, SHA-1, 6
 
 struct OtpDetails { service: String, account: String, note: String, group_id: Option<String>, favorite: bool }
+    // At most 300 characters in service, account and the name of a group, 2,000 in a note, counted in Unicode code points. Core cuts off what is
+    // longer and gives no error, so the field has to stop there.
 
 struct OtpItem {
     id: String, service: String, account: String, note: String,
@@ -60,7 +62,9 @@ fn otp_read_file(file_name: String, bytes: Vec<u8>, password: Option<String>) ->
 fn otp_check_backup_password(password: String) -> OtpPasswordCheck
 fn otp_start_over(path: String, key: Vec<u8>, device_id: String, keep_old: bool) -> Result<Arc<OtpVault>, OtpError>
     // Only after `open` said WrongVaultKey or Damaged, or when the phone lost the key: puts the file out of the way (keep_old: renamed to
-    // "<path>.unreadable", else removed) and opens an empty vault. Refuses when the file does open with this key, and for NewerVersion.
+    // "<path>.unreadable", or "<path>.unreadable-2" and up when that name is taken; else removed, with the files kept earlier) and opens an empty
+    // vault. Cut off halfway, the next `open` puts the old file back and gives the same error again. Refuses when the file does open with this
+    // key, and for NewerVersion.
     // For a backup file: only after otp_read_file accepted its password.
 
 enum OtpSource { GoogleAuthenticator, Aegis, TwoFas, EnteAuth, Raivo, PlainLinks, BeebeebBackup }
@@ -72,7 +76,7 @@ struct OtpPasswordCheck { ok: bool, strength: u8 /* 0 to 4 */, min_length: u32 }
 ```rust
 object OtpNewCode {
     from_key(key: String, options: OtpOptions) -> Result<Arc<OtpNewCode>, OtpError>     // typed in; spaces and dashes are fine; a whole otpauth link too
-    from_link(link: String) -> Result<Arc<OtpNewCode>, OtpError>                         // otpauth://totp or hotp
+    from_link(link: String) -> Result<Arc<OtpNewCode>, OtpError>                         // otpauth://totp or hotp; hotp without a counter starts at 1
     fn details() -> OtpDetails                                                          // what the link said
     fn options() -> OtpOptions
     fn preview(now_ms: i64) -> OtpCode                                                  // id is empty; a Hotp preview changes nothing; never show it
@@ -98,6 +102,7 @@ enum OtpScanResult {
     NotACode { reason: OtpNotACode },
 }
 enum OtpNotACode { OtherQrCode, UnsupportedKind, BadKey, NewerExport }
+    // BadKey: also a part of a Google export that is damaged, and an export of more than 5,000 codes.
     // NewerExport: only when the payload says a version above 2 AND no code in it can be read. Versions 1 and 2 have the same fields; Google
     // Authenticator writes 2 today. Unknown fields are skipped, never a reason to refuse.
 ```
@@ -114,6 +119,7 @@ object OtpImport {
 }
 struct OtpImportRow { index: u32, service: String, account: String, letter: String, tone: u8, group: Option<String>, state: OtpImportState }
 enum OtpImportState { New, AlreadyHere, InTrash }
+    // New: also a counter code that is here with a lower counter; importing it raises the counter, changes nothing else and counts as `added`.
 struct OtpSkipped { name: String, reason: OtpSkipReason }
 enum OtpSkipReason { SteamCode, UnknownKind, UnknownAlgorithm, DigitsNotSupported, NoKey, BadKey, DeletedThere }
 struct OtpImportReport { added: u32, restored: u32, already_here: u32 }
@@ -138,7 +144,8 @@ object OtpVault {
     fn next_counter_code(id: String) -> Result<OtpCode, OtpError>   // Hotp: saves the new counter first, then answers; valid_until_ms is 0
     fn setup_key(id: String) -> Result<OtpSetupKey, OtpError>       // to show, only after the person proved who they are
 
-    fn add(code: Arc<OtpNewCode>, details: OtpDetails, even_if_known: bool) -> Result<String, OtpError>   // AlreadyHere { id } otherwise
+    fn add(code: Arc<OtpNewCode>, details: OtpDetails, even_if_known: bool) -> Result<String, OtpError>   // AlreadyHere { id } otherwise,
+        // also when it is in the Trash: the id is then in `trash`, offer `restore`
     fn edit(id: String, details: OtpDetails) -> Result<(), OtpError>
     fn set_favorite(id: String, on: bool) -> Result<(), OtpError>
     fn move_item(id: String, after: Option<String>) -> Result<(), OtpError>       // None: to the top of its part
@@ -157,7 +164,8 @@ object OtpVault {
     fn delete_forever(ids: Vec<String>) -> Result<(), OtpError>                   // only what is in the Trash
     fn empty_trash() -> Result<(), OtpError>
     fn clean_trash() -> Result<u32, OtpError>                                     // removes what is older than 30 days; call when the app opens
-    fn erase_all() -> Result<(), OtpError>                                        // everything on this phone, nothing on the account
+    fn erase_all() -> Result<(), OtpError>                                        // everything on this phone, nothing on the account;
+        // also the vault files that were kept as unreadable
 
     fn import(import: Arc<OtpImport>, picks: Vec<u32>, keep_groups: bool) -> Result<OtpImportReport, OtpError>
         // Hotp from another app: its file holds the counter of the code shown last, so the counter plus one is saved. Not for BeebeebBackup
@@ -172,6 +180,8 @@ object OtpVault {
     fn sync_off() -> Result<(), OtpError>                                         // the codes stay on this phone and on the account
         // What this phone knows of the account stays too: on again for the same account goes on where it was, so what another phone deleted in
         // between is not sent again. On for another account forgets it and sends everything of this phone.
+        // On again while nobody knows yet what came of `remove_from_account_request` is a new wish: when the account was emptied, the next run
+        // sends the codes again and asks nothing.
     fn sync_run(user_id: String, master_key: Arc<MasterKeyHandle>) -> Result<Arc<OtpSyncRun>, OtpError>
         // SyncOff when sync is off or on for another user_id: nothing is sent
     fn keep_after_emptied(keep: bool) -> Result<(), OtpError>                      // the answer to SyncOutcome::EmptiedElsewhere; true turns sync off
@@ -181,13 +191,17 @@ object OtpVault {
     fn removed_from_account(master_key: Arc<MasterKeyHandle>, response: AuthHttpResponse, send_again: bool) -> Result<(), OtpError>
         // the same send_again. false: sync goes off, the codes stay here. true (606): everything on this phone is sent again with the next run
         // SyncFirst: another phone changed the account since this one read it, and nothing was removed. Do a run and then the request again; the
-        // same confirm token still works. With send_again true only when that run ends in KeyChanged again. Three times at most
+        // same confirm token still works; the run in between joins both sides and leaves sync on. With send_again true only when that run ends in
+        // KeyChanged again. Three times at most
 }
 struct OtpSetupKey { key: String /* base32 in groups of four */, link: String /* otpauth://, for the QR code */ }
 struct OtpBackupState { last_saved_ms: Option<i64>, changed_since: u32, codes: u32 }
+    // last_saved_ms: also the date of a backup file that codes were restored from here
 enum OtpAccountRisk { None, NoOtherCopy { id: String } }
     // The code of the person's own Beebeeb account is in here, and there is no backup file that holds it: losing this phone means the
     // 12 words are the only way in. With sync on the copy on the account does not count, because it sits behind that same code.
+    // A code with another address counts as somebody else's only when another Beebeeb code in here carries the address that is signed in: the
+    // address of an account can change, the text of its code does not.
 ```
 
 ### Sync
@@ -217,6 +231,7 @@ enum OtpSyncOutcome { UpToDate, ReadOnly { reason: String }, NotEnabled, SignedO
     // When only some do not open it is not KeyChanged: they are left alone and nothing is wiped.
     // SignedOut: also when the account has a new key and this phone still holds the old one; signing in again gives it.
     // This phone took its codes off the account and the answer got lost: UpToDate, and sync is off afterwards. Nothing is asked.
+    // The request can then be made again, for what another phone put there since.
     // Trouble: nothing is lost, run again later. The codes of beebeeb-records ("server": it kept failing after several tries),
     // "storage" (the vault file could not be written), and "vault", "bad_state" and "internal" for faults of our own.
     // A run that is overtaken (sync was turned off, or another process ran one) stops by itself and gives the outcome that stands in sync_state.
@@ -233,7 +248,8 @@ enum OtpError {
     BadKey, BadLink, UnsupportedKind, UnsupportedOptions, NameMissing,
     AlreadyHere { id: String }, GroupExists, NotFound,
     WrongVaultKey,            // the file is there, the key does not open it (a restored phone). Offer the backup file or signing in; never erase by itself
-    Damaged, NewerVersion, Storage { detail: String },
+    Damaged, Storage { detail: String },
+    NewerVersion,             // of a file, and of a change to a code that a newer version of the app saved ("How two phones stay equal")
     NeedsPassword, WrongPassword, WeakPassword, NotRecognized, TooLarge, NothingFound,
     TooMany,                  // 5,000 records is the most an account holds
     SyncBusy, SyncOff, SyncFirst,
@@ -248,30 +264,43 @@ have not seen for their own and lose it. So the id is kept where no backup and n
 
 - iPhone: a small file next to the vault file with `isExcludedFromBackup`, never in the Keychain. The Keychain comes back from a backup of the same
   phone, together with the older vault file. Android: a file in the app's own folder; the whole app is kept out of backups.
-- No file: make a new id. A new vault key: remove the file first, so there is a new id too.
+- No file: make a new id. When it can't be stored (a full phone), go on with the new id for as long as this process runs. Codes never wait for it.
+  A new vault key: remove the file first, so there is a new id too.
 - A new id costs nothing. Nothing is read again or sent again for it: the phone counts as one that was offline since its vault file was written.
 
 ## How two phones stay equal
 
 - Every code and every group is one record. A record remembers what it looked like when this phone last agreed with the account.
 - Only one phone changed a field: that change stands. Both changed different fields: both stand.
-- Both changed the same text: the later edit is shown and the other text is kept in `earlier`.
+- Both changed the same text: the later edit is shown and the other text is kept in `earlier`. A text that was never changed since the code was made
+  gives way to a changed one without a question.
 - A counter (Hotp) becomes the higher of the two. Sites are added together.
 - One phone deleted, the other changed: the change wins and the code is back. One phone threw it in the Trash and the other changed it: it is
   back on the list with the change.
 - The account says a code is deleted, or no longer has it after a 410, and it was not in the Trash on this phone: it goes to the Trash of this
   phone for 30 days from now, never gone at once. That copy stays on this phone and is not sent; Restore makes a new record with a new id. Two
-  exceptions: the same code is still on the list under another id (two became one), or the person chose to remove them here too. A delete
-  carries no proof: a server, or a phone that was away for 40 days, can send it for any code.
+  exceptions: the same code is still on the list under another id (two became one), or the person chose to remove them here too. When an equal code
+  lies in the Trash here, that one comes back on the list instead of a copy. A delete carries no proof: a server, or a phone that was away for 40
+  days, can send it for any code.
 - `EmptiedElsewhere` only when the store was emptied after this phone's last sync AND is still empty. When it holds records again that open with
   this key, the run merges as on a first sync, sends what is missing there and asks nothing.
 - The same code was added on both phones before they met: it becomes one code (the oldest stays), when key, service and account
-  are equal and the options too, except the counter of a Hotp code: that is not compared and the higher one stays. `AlreadyHere` in `add` and
-  `import` uses the same rule; an import never lowers a counter.
+  are equal and the options too, except the counter of a Hotp code: that is not compared and the higher one stays. `AlreadyHere` in `add` uses the
+  same rule.
+- In `import` the names do not count, because people change them: a code here with the same key and options answers for a row, but for one row only.
+  A key that stands in the export under two names gives two rows. The codes of a backup file are matched by id first, then by name, then by key. An
+  import never lowers a counter.
 - Of such a pair both phones choose the same one. The other one is deleted on the account only once the one that stays is there, so there is no moment
   in which the account has neither. The same goes for a group that both phones made; its codes come along.
-- A field a newer version of the app wrote is kept, also when an older version changes the record. A record this version cannot read at all stays as
-  it is, here and on the account, and is not shown until the app can read it.
+  The one that stays decides the place in the list and, when it has one, the group; a text that was left empty when one of the two was made gives
+  way to that of the other. This phone remembers which one went into which, so a change that another phone sends late does not bring the second one
+  back for good.
+- A field a newer version of the app wrote is kept, also when an older version changes the record. That only works at the top level of a record: a
+  newer version never puts a new field inside `options`, `text_times` or `earlier`.
+- A record in a form this version cannot read stays as it is, here and on the account. When this phone could read it before, the code stays on the list
+  in the last form it could read and keeps making codes, a counter code too. `edit`, `set_favorite`, `move_item`, `set_group`, `use_earlier`,
+  `clear_earlier` and `move_to_trash` answer `NewerVersion` for it, until the app is updated; so do `rename_group` and `move_group` for a group.
+  With several ids nothing changes when one of them is such a code. A record it never could read is not shown, but does go along in a backup file.
 - What nobody changes here keeps the exact bytes it came with, in the vault file too. So two versions of the app that write their JSON in another way
   never send each other the same record.
 
@@ -279,14 +308,19 @@ have not seen for their own and lose it. So the id is kept where no backup and n
 
 - **Vault file:** `BB2FA` `0x01` (version), 24 random bytes, XChaCha20-Poly1305 over JSON, the first six bytes as associated data. Padded.
 - **Backup file** `Beebeeb 2FA backup 2026-12-22.bb2fa`: JSON with the format name, version, Argon2id settings, salt, nonce and the sealed
-  codes, groups, order and favourites (not the Trash, not the state of sync). The settings are read from the file within fixed limits, so a
-  made-up file cannot use up the memory of the phone.
+  codes, groups, order and favourites (not the Trash, not the state of sync), and unread the records of a newer version that this one cannot show;
+  those come back when at least one row is picked, or when the file has no rows. Every code and group keeps its id and the time of its last change,
+  so an old file does not undo what is newer on the account. The settings are read from the file within fixed limits, so a made-up file cannot use up
+  the memory of the phone. The password does not fit: `WrongPassword`; it fits but the content was changed: `Damaged`; the content is whole but this
+  version cannot read it: `NewerVersion`.
 - **Raivo:** `raivo-otp-export.zip`, WinZip AES-256, the master password of Raivo. Only `raivo-otp-export.json` in it is read. No password:
-  `NeedsPassword`; the check bytes or the HMAC do not fit: `WrongPassword`. The unpacked size has the same limit as a file. The loose .json is read
-  too: an array in which every value is text, also `digits`, `timer` (the period), `counter` and `pinned` ("true" is favourite).
+  `NeedsPassword`; the check bytes do not fit: `WrongPassword`; they fit but the HMAC does not: `Damaged`. The unpacked size has the same limit as
+  a file. The loose .json is read too: an array in which every value is text, also `digits`, `timer` (the period), `counter` and `pinned` ("true" is
+  favourite).
 - **Ente Auth, encrypted:** Argon2id with the settings of the file, one lane; `memLimit` is in bytes. Normal is 1 GiB with 4 rounds; 256 MiB with 16
   and 128 MiB with 32 also occur. Up to 1 GiB and memory times rounds up to 4 GiB is accepted; above that `Damaged`. The memory is asked for with
-  `try_reserve_exact`; when there is not enough: `Internal { detail: "memory" }`, never an abort. The text is sealed with libsodium's
+  `try_reserve_exact`; when that is refused, or when it is more than half of the memory of an Android phone: `Internal { detail: "memory" }`, exactly
+  that word, both apps compare it. An iPhone may still end the app when it runs out halfway. The text is sealed with libsodium's
   secretstream (one message, final tag); `encryptionNonce` is its header.
 
 ## What Pass can drop later
