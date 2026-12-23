@@ -114,7 +114,8 @@ enum Destination<'a> {
 
 /// Gives every waiting key of what is in `item` to the shared folder `to` with the way up to it, or
 /// to nobody, except the item's own: that one ends here. Uploads into it that still go on follow,
-/// also those that were in no shared folder until now.
+/// also those that were in no shared folder until now, and one that finished after `item` was read
+/// gets an entry of its own.
 /// The item's own upload takes the new folder and `to`, so its key goes there once more when it is
 /// done: an upload that starts over makes a new row. A shared folder that moved along keeps what
 /// waits for it.
@@ -150,6 +151,7 @@ fn take_along(
         }
     }
     let stays = |shared_folder_id: &str| !matches!(destination, Destination::Trash) && taken.contains(shared_folder_id);
+    let mut given = HashSet::new();
     for (transfer, mut pending) in waiting.into_iter().filter(|(transfer, _)| is_waiting(transfer)) {
         let is_item = pending.item_id == item.id;
         if is_item || taken.contains(&pending.item_id) || taken.contains(&pending.parent_id) {
@@ -162,6 +164,7 @@ fn take_along(
                 move_way(&mut pending.way, &item.id, above);
                 pending.waits = 0;
                 enqueue(store, &pending, now_ms)?;
+                given.insert(pending.item_id);
             }
             continue;
         }
@@ -178,7 +181,8 @@ fn take_along(
         }
     }
     for transfer in store.transfers(Some(UPLOAD_KIND)).map_err(state)? {
-        if matches!(transfer.state, TransferState::Succeeded | TransferState::Cancelled) {
+        let finished = transfer.state == TransferState::Succeeded;
+        if transfer.state == TransferState::Cancelled || (finished && to.is_none()) {
             continue;
         }
         let Ok(mut record) = decode_record(&transfer.payload) else {
@@ -190,6 +194,31 @@ fn take_along(
                 .parent_id
                 .as_ref()
                 .is_some_and(|parent| taken.contains(&parent.to_ascii_lowercase()));
+        // The way up of a new file in the item, from its folder.
+        let new_way = |store: &Store| {
+            let (_, above) = to.filter(|_| is_in && !is_item && record.replacement.is_none())?;
+            let parent = record.parent_id.as_ref()?.to_ascii_lowercase();
+            let mut way = way_up(store, &item.id, &parent).ok().flatten()?;
+            way.push(item.id.clone());
+            way.extend_from_slice(above);
+            Some((parent, way))
+        };
+        if finished {
+            // What `item` lists goes with the item's own entry.
+            let file_id = record.file_id.to_ascii_lowercase();
+            if !item.below.contains_key(&file_id)
+                && !given.contains(&file_id)
+                && let Some((to, _)) = to
+                && let Some((parent, way)) = new_way(store)
+                && store
+                    .get_node(&file_id)
+                    .map_err(state)?
+                    .is_none_or(|node| node.parent_id.as_ref() == Some(&parent))
+            {
+                enqueue(store, &PendingKey::new(&file_id, &parent, to, way, false), now_ms)?;
+            }
+            continue;
+        }
         // A new version goes to its file, wherever that is.
         if let Destination::Folder(parent_id) = destination
             && is_item
@@ -204,15 +233,9 @@ fn take_along(
             continue;
         }
         let Some(shared) = record.shared_folder_id.as_ref().map(|id| id.to_ascii_lowercase()) else {
-            let parent = record.parent_id.as_ref().map(|id| id.to_ascii_lowercase());
-            if let (Some((to, above)), Some(parent)) = (to, parent)
-                && is_in
-                && !is_item
-                && record.replacement.is_none()
-                && let Ok(Some(mut way)) = way_up(store, &item.id, &parent)
+            if let Some((to, _)) = to
+                && let Some((_, way)) = new_way(store)
             {
-                way.push(item.id.clone());
-                way.extend_from_slice(above);
                 record.shared_folder_id = Some(to.to_owned());
                 record.shared_way = way;
                 store_record(store, transfer.id, &record, now_ms)?;

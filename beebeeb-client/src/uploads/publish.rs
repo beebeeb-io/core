@@ -286,6 +286,10 @@ impl UploadService {
         let mut store = self.store.lock().map_err(|_| UploadServiceError::State)?;
         let place = stored_place(&store, id)?;
         let Some((parent_id, shared_folder_id)) = place.parent_id.zip(place.shared_folder_id) else {
+            // Done under the same lock: a move from now on gives it an entry.
+            store
+                .mark_transfer_succeeded(id, now_ms)
+                .map_err(|_| UploadServiceError::State)?;
             return Ok(());
         };
         let pending = PendingKey::new(&record.file_id, &parent_id, &shared_folder_id, place.shared_way, false);
