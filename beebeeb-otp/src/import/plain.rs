@@ -9,6 +9,8 @@ use crate::uri;
 
 const SCHEME: &[u8] = b"otpauth://";
 const BYTE_ORDER_MARK: &[u8; 3] = b"\xEF\xBB\xBF";
+/// A damaged link still has one of these.
+const LINK_PARTS: [&str; 3] = ["secret=", "otpauth", "://"];
 
 /// One link is enough: a list can have a heading or a broken line above it.
 pub(crate) fn sniff(bytes: &[u8]) -> bool {
@@ -23,8 +25,12 @@ pub(crate) fn read(bytes: &[u8], _password: Option<&str>) -> Result<Parsed, OtpE
     Ok(parsed)
 }
 
-/// Adds the code of one line, or the reason why it has none. `TooMany` for more than an account holds.
+/// Adds the code of one line, or the reason why it has none. A heading adds nothing. `TooMany` for more than an
+/// account holds.
 pub(super) fn read_line(number: usize, line: &[u8], parsed: &mut Parsed) -> Result<(), OtpError> {
+    if !can_be_link(line) {
+        return Ok(());
+    }
     if parsed.codes.len() + parsed.skipped.len() >= MAX_RECORDS {
         return Err(OtpError::TooMany);
     }
@@ -46,6 +52,14 @@ pub(super) fn read_line(number: usize, line: &[u8], parsed: &mut Parsed) -> Resu
         }
     }
     Ok(())
+}
+
+/// Whether something of a link is in the line, also when the link is damaged.
+fn can_be_link(line: &[u8]) -> bool {
+    LINK_PARTS.iter().any(|part| {
+        line.windows(part.len())
+            .any(|window| window.eq_ignore_ascii_case(part.as_bytes()))
+    })
 }
 
 /// A line without a usable name. Its text can hold a key, so only its number is told.

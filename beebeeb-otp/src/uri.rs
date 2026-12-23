@@ -101,10 +101,10 @@ pub(crate) fn read(link: &str) -> Result<Link, LinkFailure> {
         return Err(failure(LinkFault::NotALink));
     }
 
-    // Steam codes also travel as "totp", with a mark or with five digits.
+    // Steam codes also travel as "totp": with a mark, with five digits or, in Steam's own link, without digits.
     let says_steam = kind.eq_ignore_ascii_case("steam")
         || query.text("encoder").eq_ignore_ascii_case("steam")
-        || (service.eq_ignore_ascii_case("steam") && query.text("digits") == "5");
+        || (service.eq_ignore_ascii_case("steam") && matches!(query.text("digits"), "" | "5"));
     if says_steam {
         return Err(failure(LinkFault::Steam));
     }
@@ -119,7 +119,9 @@ pub(crate) fn read(link: &str) -> Result<Link, LinkFailure> {
         OtpKind::Totp { period_secs }
     } else if kind.eq_ignore_ascii_case("hotp") {
         let counter = match query.text("counter") {
-            "" => 0,
+            // Such links come from google-authenticator-libpam, whose server starts at 1. The first code of Google
+            // Authenticator is also that of counter 1.
+            "" => 1,
             text => text.parse::<u64>().map_err(|_| failure(LinkFault::NotALink))?,
         };
         OtpKind::Hotp { counter }

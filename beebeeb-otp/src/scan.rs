@@ -37,6 +37,7 @@ pub enum OtpScanResult {
 pub enum OtpNotACode {
     OtherQrCode,
     UnsupportedKind,
+    /// Also for a part of an export that is damaged.
     BadKey,
     NewerExport,
 }
@@ -88,11 +89,14 @@ impl OtpScan {
     fn feed_exports(&self, exports: &[&str], links: &[&str]) -> OtpScanResult {
         let mut slot = self.batch.lock().unwrap_or_else(PoisonError::into_inner);
         let mut whole: Vec<Parsed> = Vec::new();
-        let (mut touched, mut fresh) = (false, false);
+        let (mut touched, mut fresh, mut newer) = (false, false, false);
         for link in exports {
-            // An export that is right but that we cannot read comes from a version we do not know.
-            let Ok(part) = google::read_link(link) else {
-                continue;
+            let part = match google::read_link(link) {
+                Ok(part) => part,
+                Err(error) => {
+                    newer |= error == OtpError::NewerVersion;
+                    continue;
+                }
             };
             if let Some(batch) = slot.as_mut().filter(|batch| batch.fits(&part)) {
                 fresh |= batch.add(part);
@@ -127,13 +131,15 @@ impl OtpScan {
         if !links.is_empty() {
             return read_links(links);
         }
-        match slot.as_ref() {
+        // An export that is whole but was not read above holds more than an account does; there is nothing to wait for.
+        match slot.as_ref().filter(|batch| touched && !batch.is_whole()) {
             Some(batch) if fresh => OtpScanResult::Part {
                 have: batch.have(),
                 total: batch.total(),
             },
-            Some(_) if touched => OtpScanResult::Seen,
-            _ => not_a_code(OtpNotACode::NewerExport),
+            Some(_) => OtpScanResult::Seen,
+            None if newer => not_a_code(OtpNotACode::NewerExport),
+            None => not_a_code(OtpNotACode::BadKey),
         }
     }
 }

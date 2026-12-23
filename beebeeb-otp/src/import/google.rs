@@ -7,7 +7,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD_NO_PAD;
 use zeroize::Zeroizing;
 
-use super::{Parsed, ParsedCode, SkipReason, Skipped, plain};
+use super::{Parsed, ParsedCode, SkipReason, Skipped, UNNAMED, plain};
 use crate::OtpError;
 use crate::base32::MAX_SECRET_BYTES;
 use crate::item::{MAX_RECORDS, OtpAlgorithm, OtpKind, OtpOptions, clean_line};
@@ -18,7 +18,6 @@ const MAX_LINK_BYTES: usize = 1024 * 1024;
 const MAX_PARTS: u32 = 1_000;
 /// The newest version of the message we have seen.
 const KNOWN_VERSION: u64 = 2;
-const UNNAMED: &str = "Code without a name";
 
 pub(crate) fn sniff(bytes: &[u8]) -> bool {
     plain::lines(bytes).any(|(_, line)| plain::starts_with(line, SCHEME.as_bytes()))
@@ -69,12 +68,19 @@ pub(crate) fn read(bytes: &[u8], _password: Option<&str>) -> Result<Parsed, OtpE
             let name = format!("QR code {number} of {}, not in this file", batch.total());
             parsed.skipped.push(Skipped::new(&name, SkipReason::NoKey));
         }
-        if parsed.codes.len() + parsed.skipped.len() > MAX_RECORDS {
-            return Err(OtpError::TooMany);
-        }
+        check_count(&parsed)?;
     }
     append(&mut parsed, others);
+    check_count(&parsed)?;
     Ok(parsed)
+}
+
+/// `TooMany` for more than an account holds.
+fn check_count(parsed: &Parsed) -> Result<(), OtpError> {
+    if parsed.codes.len() + parsed.skipped.len() > MAX_RECORDS {
+        return Err(OtpError::TooMany);
+    }
+    Ok(())
 }
 
 pub(crate) fn append(to: &mut Parsed, from: Parsed) {
@@ -168,11 +174,12 @@ impl Batch {
             .map(|index| index + 1)
     }
 
-    /// The codes of the parts that are here, in the order of the other app.
+    /// The codes of the parts that are here, in the order of the other app. `TooMany` counts all parts together.
     pub(crate) fn read(&self) -> Result<Parsed, OtpError> {
         let mut parsed = Parsed::default();
         for raw in self.parts.values() {
             append(&mut parsed, read_payload(raw)?.parsed);
+            check_count(&parsed)?;
         }
         Ok(parsed)
     }
@@ -237,8 +244,8 @@ fn read_payload(raw: &[u8]) -> Result<Payload, OtpError> {
             _ => {}
         }
     }
-    // A newer message that we can still read is fine: unknown kinds in it are told one by one.
-    if version > KNOWN_VERSION && parsed.codes.is_empty() && parsed.skipped.is_empty() {
+    // A newer message with a code that we can read is fine: what we do not know in it is told one by one.
+    if version > KNOWN_VERSION && parsed.codes.is_empty() {
         return Err(OtpError::NewerVersion);
     }
     let total = u32::try_from(total.max(1)).map_err(|_| OtpError::Damaged)?;
