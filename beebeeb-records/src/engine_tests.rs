@@ -764,6 +764,25 @@ fn what_a_server_lost_of_its_past_is_sent_again() {
 }
 
 #[test]
+fn what_this_device_wrote_last_is_sent_again_when_the_server_lost_it() {
+    let (mut server, mut a, _, [one]) = pair(["one"]);
+    // From here on it reads from where it was, and that place is not above the counter that comes back.
+    a.sync_fine(&mut server);
+    let earlier = server.clone();
+    let two = a.add("two");
+    a.sync_fine(&mut server);
+    server = earlier;
+    a.sync_fine(&mut server);
+    assert_equal(&server, &[&a]);
+    assert!(a.text(one).is_some() && a.text(two).is_some());
+    assert!(a.trash.is_empty());
+    // One read from 0 settles it.
+    let requests = server.requests;
+    a.sync_fine(&mut server);
+    assert_eq!(server.requests, requests + 1);
+}
+
+#[test]
 fn an_older_edit_than_this_device_has_seen_is_overruled() {
     let (mut server, mut a, mut b, [one]) = pair(["old"]);
     a.rule = never;

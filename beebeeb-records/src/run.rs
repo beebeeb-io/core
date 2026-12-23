@@ -462,7 +462,10 @@ impl Run {
         } else {
             state.known.store == page.found.store
         };
-        if !same_store {
+        // The same store with a lower counter than this device saw in it: put back to an earlier moment. What was written after
+        // that moment is missing there, and only a read from 0 shows it.
+        let went_back = !reading.full && page.revision < state.top;
+        if !same_store || went_back {
             return self.read_everything();
         }
         reading.records += page.arrivals.len();
@@ -687,8 +690,9 @@ impl Run {
         let had_store = state.known.store.is_some();
         let other_store = had_store && page.found.store != state.known.store;
         // A counter below what this device has seen is a server that went back in time and does not say so.
-        let same_past = had_store && !other_store && page.revision >= state.counter;
-        state.saw(page.revision);
+        let same_past = had_store && !other_store && page.revision >= state.top;
+        // Not `saw`: this can be another store than `known` until the end of this function.
+        state.counter = state.counter.max(page.revision);
         state.found = Some(page.found.clone());
         state.unreadable.clear();
         state.newer.clear();
@@ -741,6 +745,7 @@ impl Run {
             }
         }
         state.known = page.found.clone();
+        state.starts_at(page.revision);
         state.since = Some(page.next_since);
         state.read_to = page.revision;
         state.proven = opened || (state.proven && state.key == check);

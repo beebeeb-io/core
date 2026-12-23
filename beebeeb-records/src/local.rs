@@ -190,6 +190,10 @@ pub(crate) struct State {
     pub read_to: i64,
     /// The highest counter of the account this device has ever seen, of any store.
     pub counter: i64,
+    /// The highest counter this device has seen in the store `known`. A page of that store below it: the server went back
+    /// in time and does not say so. Not `counter`: a read from 0 brings this one down to what the server has now.
+    #[serde(default)]
+    pub top: i64,
     /// The account was emptied elsewhere and the person has not answered yet.
     pub asks: bool,
     /// This device asked to empty the account and has no answer yet; whether it wants to send its own again after it.
@@ -227,6 +231,7 @@ impl State {
             since: None,
             read_to: 0,
             counter: 0,
+            top: 0,
             asks: false,
             emptying: None,
             key,
@@ -255,8 +260,16 @@ impl State {
         self.to_bytes()
     }
 
+    /// The store `known` says to be at this counter.
     pub(crate) fn saw(&mut self, revision: i64) {
         self.counter = self.counter.max(revision);
+        self.top = self.top.max(revision);
+    }
+
+    /// `known` is another store from here on, or the same one after everything was read.
+    pub(crate) fn starts_at(&mut self, revision: i64) {
+        self.counter = self.counter.max(revision);
+        self.top = revision;
     }
 
     /// Only everything from 0 tells what is on the account: before the first read, with another key, or when the app has

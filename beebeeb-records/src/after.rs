@@ -52,6 +52,8 @@ pub fn answer_emptied(state: Option<&[u8]>, rows: Vec<Row>, send_again: bool) ->
         }
     }
     state.known = state.found.clone().unwrap_or_default();
+    // Of this store only the next run says how far it is.
+    state.top = 0;
     // Another device can have filled it again since: the next run reads everything and joins it.
     state.since = None;
     state.asks = false;
@@ -140,7 +142,7 @@ pub fn after_wipe(
     state.found = Some(known);
     state.since = Some(wiped.revision);
     state.read_to = wiped.revision;
-    state.saw(wiped.revision);
+    state.starts_at(wiped.revision);
     state.asks = false;
     state.emptying = None;
     state.key = key.check();
