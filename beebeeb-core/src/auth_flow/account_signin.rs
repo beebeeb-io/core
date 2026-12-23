@@ -56,6 +56,7 @@ mod tests;
 
 pub use approval::{Approval, ApprovalStep, DenyReason, Measured, RequestFacts};
 pub use page::ACCOUNT_PAGE_ORIGIN;
+pub(super) use page::is_origin;
 pub use wire::{FORM_CONTENT_TYPE, form_body, is_form_request};
 
 /// `POST` (form): a new request.
