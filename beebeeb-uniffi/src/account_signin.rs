@@ -1,0 +1,463 @@
+//! Account sign-in for the Drive apps (epic account-signin, I3, I6, I7): thin objects over
+//! `beebeeb_core::auth_flow::account_signin`, in the style of `auth_flow.rs`. No rule lives
+//! here. The app's transport sends each [`AccountSigninRequest`] (a form when `form_body` is set,
+//! with the session when `needs_session`, and `X-Confirm-Token` when `confirm_token` is set) and
+//! passes the answer back as an [`AuthHttpResponse`].
+//!
+//! A 401 `{"error":"device_revoked"}` is its own error ([`AccountSigninFfiError::DeviceRevoked`]):
+//! the objects here raise it from the answer they are given, and [`account_signin_is_device_revoked`]
+//! lets the app's transport check any other answer. Only it removes the local account (I6.5).
+//! Never log a code, QR text, token, key or callback address (I6.6).
+use std::sync::{Arc, Mutex};
+
+use beebeeb_core::auth_flow::{
+    account_signin::{self as asi, form_body, is_form_request, DenyReason, EndReason, FORM_CONTENT_TYPE},
+    AuthFlowError, HttpRequest, HttpResponse, RequestAuth,
+};
+
+use crate::{
+    auth_flow::{into, AuthHttpResponse},
+    MasterKeyHandle,
+};
+
+/// One request of the flow. `form_body` is set for `/oauth/...` (send it with `content_type`);
+/// otherwise `body_json` is the JSON body.
+#[derive(uniffi::Record)]
+pub struct AccountSigninRequest {
+    pub method: String,
+    pub path: String,
+    pub body_json: Option<String>,
+    pub form_body: Option<String>,
+    pub content_type: String,
+    pub needs_session: bool,
+    pub confirm_token: Option<String>,
+}
+
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+pub enum AccountSigninFfiError {
+    /// `code` is `AuthFlowError::code()` (`request_not_found`, `rate_limited`, `wrong_state`, …).
+    #[error("{code}")]
+    Flow {
+        code: String,
+        retry_after_secs: Option<u64>,
+    },
+    /// This device was removed from the account: remove the local account and keys.
+    #[error("device_revoked")]
+    DeviceRevoked,
+}
+
+impl From<AuthFlowError> for AccountSigninFfiError {
+    fn from(e: AuthFlowError) -> Self {
+        let retry_after_secs = match e {
+            AuthFlowError::RateLimited { retry_after_secs } => Some(retry_after_secs),
+            _ => None,
+        };
+        Self::Flow {
+            code: e.code().to_owned(),
+            retry_after_secs,
+        }
+    }
+}
+
+fn wrong_state() -> AccountSigninFfiError {
+    AuthFlowError::WrongState.into()
+}
+
+fn revoked(response: &HttpResponse) -> bool {
+    response.status == 401 && response.body.get("error").and_then(|v| v.as_str()) == Some("device_revoked")
+}
+
+/// Whether an answer is 401 `device_revoked` (I7), for the app's transport to check on every
+/// signed-in call. Any other 401, a 5xx or no network keeps the vault (I6.5).
+#[uniffi::export]
+pub fn account_signin_is_device_revoked(status: u16, body_json: String) -> bool {
+    revoked(&HttpResponse::from_text(status, &body_json, None))
+}
+
+fn out(req: HttpRequest) -> AccountSigninRequest {
+    let form = form_body(&req).map(|f| f.to_string());
+    let is_form = is_form_request(&req);
+    AccountSigninRequest {
+        method: req.method.as_str().to_owned(),
+        path: req.path.clone(),
+        body_json: if is_form {
+            None
+        } else {
+            req.body.as_ref().map(|b| b.to_string())
+        },
+        form_body: form,
+        content_type: if is_form { FORM_CONTENT_TYPE } else { "application/json" }.to_owned(),
+        needs_session: req.auth == RequestAuth::Session,
+        confirm_token: req.confirm_token_header().map(str::to_owned),
+    }
+}
+
+fn answer(response: AuthHttpResponse) -> Result<HttpResponse, AccountSigninFfiError> {
+    let response = into(response);
+    if revoked(&response) {
+        return Err(AccountSigninFfiError::DeviceRevoked);
+    }
+    Ok(response)
+}
+
+fn end_code(reason: EndReason) -> String {
+    reason.code().to_owned()
+}
+
+fn seal_key_bytes(bytes: Vec<u8>) -> Result<[u8; 32], AccountSigninFfiError> {
+    bytes
+        .try_into()
+        .map_err(|_| AuthFlowError::InvalidInput("seal key").into())
+}
+
+// ── The new device ───────────────────────────────────────────────────────────
+
+/// What the new device shows. None of it may be logged.
+#[derive(uniffi::Record)]
+pub struct AccountSigninShown {
+    /// The QR text (`beebeeb-link:v3:…`): plain text, never a web address.
+    pub qr_text: String,
+    /// The 12 characters to type elsewhere (`ABCD-EFGH-JKLM`).
+    pub typed_code: String,
+    /// With a redirect address: the page to open on this device (the QR text follows `#`).
+    pub authorize_url: Option<String>,
+    pub verification_uri: String,
+    pub expires_in: u64,
+    pub interval: u64,
+}
+
+/// A finished sign-in. `session_token` is `None` only for the account page's cookie session.
+#[derive(uniffi::Record)]
+pub struct AccountSignedIn {
+    pub session_token: Option<String>,
+    pub session_id: String,
+    pub account_id: String,
+    pub email: String,
+    pub master_key: Arc<MasterKeyHandle>,
+}
+
+#[derive(uniffi::Enum)]
+pub enum AccountSignInStepFfi {
+    /// Poll again after `secs`.
+    Waiting {
+        secs: u64,
+    },
+    Done {
+        signed_in: AccountSignedIn,
+    },
+    /// `reason`: `denied`, `wrong_code` (start a fresh code at once), `expired` or `failed`.
+    Ended {
+        reason: String,
+    },
+}
+
+#[derive(uniffi::Object)]
+pub struct AccountSignInFlow {
+    flow: Mutex<Option<asi::SignIn>>,
+    first: Mutex<Option<HttpRequest>>,
+}
+
+impl AccountSignInFlow {
+    fn new_with(flow: asi::SignIn, first: Option<HttpRequest>) -> Arc<Self> {
+        Arc::new(Self {
+            flow: Mutex::new(Some(flow)),
+            first: Mutex::new(first),
+        })
+    }
+
+    fn with_flow<T>(
+        &self,
+        f: impl FnOnce(&mut asi::SignIn) -> Result<T, AuthFlowError>,
+    ) -> Result<T, AccountSigninFfiError> {
+        let mut guard = self.flow.lock().map_err(|_| wrong_state())?;
+        let flow = guard.as_mut().ok_or_else(wrong_state)?;
+        Ok(f(flow)?)
+    }
+}
+
+#[uniffi::export]
+impl AccountSignInFlow {
+    /// `client_id` is the registry's (`drive-ios`, `drive-desktop`, …). `redirect_uri`, for a
+    /// client on the same device as the account page, makes the flow offer the redirect.
+    #[uniffi::constructor]
+    pub fn new(
+        client_id: String,
+        device_name: String,
+        device_kind: String,
+        version: String,
+        redirect_uri: Option<String>,
+    ) -> Result<Arc<Self>, AccountSigninFfiError> {
+        let (flow, first) = asi::SignIn::start(asi::ClientInfo {
+            client_id,
+            device_name,
+            device_kind,
+            version,
+            redirect_uri,
+        })?;
+        Ok(Self::new_with(flow, Some(first)))
+    }
+
+    /// Picks a suspended sign-in up again (the app was away while the browser was open).
+    #[uniffi::constructor]
+    pub fn resume(blob: String, seal_key: Vec<u8>) -> Result<Arc<Self>, AccountSigninFfiError> {
+        let flow = asi::SignIn::resume(&blob, &seal_key_bytes(seal_key)?)?;
+        Ok(Self::new_with(flow, None))
+    }
+
+    /// The device-authorization request (once).
+    pub fn start(&self) -> Result<AccountSigninRequest, AccountSigninFfiError> {
+        self.first
+            .lock()
+            .map_err(|_| wrong_state())?
+            .take()
+            .map(out)
+            .ok_or_else(wrong_state)
+    }
+
+    pub fn on_started(&self, response: AuthHttpResponse) -> Result<AccountSigninShown, AccountSigninFfiError> {
+        let response = answer(response)?;
+        let shown = self.with_flow(|flow| flow.on_started(response))?;
+        Ok(AccountSigninShown {
+            qr_text: shown.qr_text.to_string(),
+            typed_code: shown.typed_code.to_string(),
+            authorize_url: shown.authorize_url.as_ref().map(|u| u.to_string()),
+            verification_uri: shown.verification_uri.clone(),
+            expires_in: shown.expires_in,
+            interval: shown.interval,
+        })
+    }
+
+    pub fn poll(&self) -> Result<AccountSigninRequest, AccountSigninFfiError> {
+        self.with_flow(|flow| flow.poll()).map(out)
+    }
+
+    /// The browser came back to the registered redirect address with `callback_url`.
+    pub fn finish_redirect(&self, callback_url: String) -> Result<AccountSigninRequest, AccountSigninFfiError> {
+        self.with_flow(|flow| flow.finish_redirect(&callback_url)).map(out)
+    }
+
+    /// The answer to a poll or to `finish_redirect`.
+    pub fn on_token(&self, response: AuthHttpResponse) -> Result<AccountSignInStepFfi, AccountSigninFfiError> {
+        let response = answer(response)?;
+        let step = self.with_flow(|flow| Ok(flow.on_token(response)))?;
+        Ok(match step {
+            asi::SignInStep::Waiting { secs } => AccountSignInStepFfi::Waiting { secs },
+            asi::SignInStep::Ended(reason) => AccountSignInStepFfi::Ended {
+                reason: end_code(reason),
+            },
+            asi::SignInStep::Done(done) => {
+                let asi::SignedIn {
+                    session_token,
+                    session_id,
+                    account_id,
+                    email,
+                    master_key,
+                } = done;
+                AccountSignInStepFfi::Done {
+                    signed_in: AccountSignedIn {
+                        session_token: session_token.map(|t| t.to_string()),
+                        session_id,
+                        account_id,
+                        email,
+                        master_key: MasterKeyHandle::new(master_key),
+                    },
+                }
+            }
+        })
+    }
+
+    /// Seals the state for the trip to the browser (the key is the app's, kept in its key store).
+    pub fn suspend(&self, seal_key: Vec<u8>) -> Result<String, AccountSigninFfiError> {
+        let key = seal_key_bytes(seal_key)?;
+        self.with_flow(|flow| flow.suspend(&key))
+    }
+}
+
+// ── The approver ─────────────────────────────────────────────────────────────
+
+#[derive(uniffi::Enum)]
+pub enum AccountDenyReason {
+    Refused,
+    WrongCode,
+}
+
+impl From<AccountDenyReason> for DenyReason {
+    fn from(reason: AccountDenyReason) -> Self {
+        match reason {
+            AccountDenyReason::Refused => Self::Refused,
+            AccountDenyReason::WrongCode => Self::WrongCode,
+        }
+    }
+}
+
+/// What the server measured, apart from what the device says (I6.4).
+#[derive(uniffi::Record)]
+pub struct AccountMeasured {
+    pub at: Option<String>,
+    pub country: Option<String>,
+    /// Masked by the server.
+    pub address: Option<String>,
+    /// `Some(false)`: warn that the request comes from another network.
+    pub same_network: Option<bool>,
+}
+
+#[derive(uniffi::Record)]
+pub struct AccountRequestFacts {
+    pub request_id: String,
+    pub client_id: String,
+    pub client_label: String,
+    /// `scan`, `redirect`, `typed` or `none`.
+    pub via: String,
+    pub device_name: String,
+    pub device_kind: String,
+    pub version: String,
+    pub check_words: Option<Vec<String>>,
+    pub scopes: Option<Vec<String>>,
+    pub measured: AccountMeasured,
+    pub expires_in: u64,
+    pub redirect: bool,
+}
+
+#[derive(uniffi::Enum)]
+pub enum AccountApprovalStepFfi {
+    /// Send this request and pass its answer to `on_response`.
+    Send {
+        request: AccountSigninRequest,
+    },
+    /// After `secs`, send `poll()`.
+    WaitForDevice {
+        secs: u64,
+    },
+    Review {
+        facts: AccountRequestFacts,
+    },
+    /// Approved. With a redirect, send the browser to `redirect_to`.
+    Approved {
+        redirect_to: Option<String>,
+    },
+    Ended {
+        reason: String,
+    },
+}
+
+#[derive(uniffi::Object)]
+pub struct AccountApprovalFlow {
+    approval: Mutex<asi::Approval>,
+    first: Mutex<Option<HttpRequest>>,
+}
+
+impl AccountApprovalFlow {
+    fn new_with(pair: (asi::Approval, HttpRequest)) -> Arc<Self> {
+        Arc::new(Self {
+            approval: Mutex::new(pair.0),
+            first: Mutex::new(Some(pair.1)),
+        })
+    }
+
+    fn with_approval<T>(
+        &self,
+        f: impl FnOnce(&mut asi::Approval) -> Result<T, AuthFlowError>,
+    ) -> Result<T, AccountSigninFfiError> {
+        let mut guard = self.approval.lock().map_err(|_| wrong_state())?;
+        Ok(f(&mut guard)?)
+    }
+}
+
+fn step(step: asi::ApprovalStep) -> AccountApprovalStepFfi {
+    match step {
+        asi::ApprovalStep::Send(request) => AccountApprovalStepFfi::Send { request: out(request) },
+        asi::ApprovalStep::WaitForDevice { secs } => AccountApprovalStepFfi::WaitForDevice { secs },
+        asi::ApprovalStep::Review(facts) => AccountApprovalStepFfi::Review {
+            facts: AccountRequestFacts {
+                request_id: facts.request_id,
+                client_id: facts.client_id,
+                client_label: facts.client_label,
+                via: facts.via.to_owned(),
+                device_name: facts.device_name,
+                device_kind: facts.device_kind,
+                version: facts.version,
+                check_words: facts.check_words,
+                scopes: facts.scopes,
+                measured: AccountMeasured {
+                    at: facts.measured.at,
+                    country: facts.measured.country,
+                    address: facts.measured.address,
+                    same_network: facts.measured.same_network,
+                },
+                expires_in: facts.expires_in,
+                redirect: facts.redirect,
+            },
+        },
+        asi::ApprovalStep::Approved { redirect_to } => AccountApprovalStepFfi::Approved { redirect_to },
+        asi::ApprovalStep::Ended(reason) => AccountApprovalStepFfi::Ended {
+            reason: end_code(reason),
+        },
+    }
+}
+
+#[uniffi::export]
+impl AccountApprovalFlow {
+    /// From a scanned QR (`beebeeb-link:v3:…`).
+    #[uniffi::constructor]
+    pub fn from_scan(scanned: String) -> Result<Arc<Self>, AccountSigninFfiError> {
+        Ok(Self::new_with(asi::Approval::from_scan(&scanned)?))
+    }
+
+    /// From a typed code: only the first 4 of 12 characters (all 8 of a Station code) reach the server.
+    #[uniffi::constructor]
+    pub fn from_typed(typed: String) -> Result<Arc<Self>, AccountSigninFfiError> {
+        Ok(Self::new_with(asi::Approval::from_typed(&typed)?))
+    }
+
+    /// From an authorize address (`{page}/authorize?request=…#<QR text>`).
+    #[uniffi::constructor]
+    pub fn from_authorize_url(url: String) -> Result<Arc<Self>, AccountSigninFfiError> {
+        Ok(Self::new_with(asi::Approval::from_authorize_url(&url)?))
+    }
+
+    /// The look-up request (once).
+    pub fn start(&self) -> Result<AccountSigninRequest, AccountSigninFfiError> {
+        self.first
+            .lock()
+            .map_err(|_| wrong_state())?
+            .take()
+            .map(out)
+            .ok_or_else(wrong_state)
+    }
+
+    /// The answer to the last request this flow handed out.
+    pub fn on_response(&self, response: AuthHttpResponse) -> Result<AccountApprovalStepFfi, AccountSigninFfiError> {
+        let response = answer(response)?;
+        self.with_approval(|approval| approval.on_response(response)).map(step)
+    }
+
+    pub fn poll(&self) -> Result<AccountSigninRequest, AccountSigninFfiError> {
+        self.with_approval(|approval| approval.poll()).map(out)
+    }
+
+    /// Approve with the account key (after `Review` and the device's own user check).
+    pub fn approve(
+        &self,
+        master_key: Arc<MasterKeyHandle>,
+        account_id: String,
+    ) -> Result<AccountSigninRequest, AccountSigninFfiError> {
+        let request = master_key
+            .with_key(|key| self.with_approval(|approval| approval.approve(key, &account_id)))
+            .map_err(|_| wrong_state())??;
+        Ok(out(request))
+    }
+
+    /// Approve a Station request (no key moves) with an `X-Confirm-Token` of purpose `device_approval`.
+    pub fn approve_without_key(
+        &self,
+        confirm_token: String,
+        name: Option<String>,
+    ) -> Result<AccountSigninRequest, AccountSigninFfiError> {
+        self.with_approval(|approval| approval.approve_without_key(&confirm_token, name.as_deref()))
+            .map(out)
+    }
+
+    pub fn deny(&self, reason: AccountDenyReason) -> Result<AccountSigninRequest, AccountSigninFfiError> {
+        self.with_approval(|approval| approval.deny(reason.into())).map(out)
+    }
+}

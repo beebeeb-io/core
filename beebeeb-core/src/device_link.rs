@@ -49,6 +49,13 @@
 //! confirmation direction and one for the payload; `Td = HMAC(k_td, TH)`,
 //! `Tb = HMAC(k_tb, TH)`. `lv` is a `u32` big-endian length prefix.
 //!
+//! **Scan path, v3** ([`ScannedLink::parse`], [`seal_scanned`],
+//! [`NewDeviceLink::open_scanned`], in `device_link/scan.rs`). The QR
+//! ([`NewDeviceLink::qr_payload_v3`], `beebeeb-link:v3:`) also carries a
+//! 32-byte scan secret that is mixed into the seal key, so no code is typed
+//! after a scan and a relay that swaps the key cannot open the seal offline.
+//! The v2 QR and the typed-code path above stay as they are.
+//!
 //! # Residuals
 //!
 //! `spake2` 0.4 copies the code into its own `Password` and state and keeps the
@@ -261,6 +268,8 @@ pub struct NewDeviceLink {
 struct DeviceLinkSecrets {
     private: [u8; 32],
     typed_code: String,
+    /// The v3 QR's scan secret (`scan.rs`): shown in the QR only.
+    scan_secret: [u8; 32],
 }
 
 impl std::fmt::Debug for NewDeviceLink {
@@ -281,17 +290,55 @@ impl NewDeviceLink {
     pub fn generate(session_id: [u8; 16], device_name: &str) -> Result<Self, CoreError> {
         let device_name = canonical_device_name(device_name)?;
         let secret_bytes = random_array::<32>()?;
-        let secret = StaticSecret::from(*secret_bytes);
+        let scan_secret = random_array::<32>()?;
+        Self::from_secrets(session_id, device_name, secret_bytes, scan_secret)
+    }
+
+    fn from_secrets(
+        session_id: [u8; 16],
+        device_name: String,
+        private: Zeroizing<[u8; 32]>,
+        scan_secret: Zeroizing<[u8; 32]>,
+    ) -> Result<Self, CoreError> {
+        let secret = StaticSecret::from(*private);
         let public = PublicKey::from(&secret).to_bytes();
         Ok(Self {
             session_id,
             public,
             device_name,
             secrets: DeviceLinkSecrets {
-                private: *secret_bytes,
+                private: *private,
                 typed_code: generate_typed_code()?,
+                scan_secret: *scan_secret,
             },
         })
+    }
+
+    /// The secrets a suspended sign-in carries across a page reload (`auth_flow::account_signin`'s
+    /// `suspend`, which seals them): private key, typed code, scan secret.
+    pub(crate) fn secret_parts(&self) -> ([u8; 32], &str, [u8; 32]) {
+        (self.secrets.private, &self.secrets.typed_code, self.secrets.scan_secret)
+    }
+
+    /// The inverse of [`Self::secret_parts`] (the public key is derived again).
+    pub(crate) fn from_parts(
+        session_id: [u8; 16],
+        device_name: String,
+        private: [u8; 32],
+        typed_code: String,
+        scan_secret: [u8; 32],
+    ) -> Self {
+        let public = PublicKey::from(&StaticSecret::from(private)).to_bytes();
+        Self {
+            session_id,
+            public,
+            device_name,
+            secrets: DeviceLinkSecrets {
+                private,
+                typed_code,
+                scan_secret,
+            },
+        }
     }
 
     pub fn qr(&self) -> DeviceLinkQr {
@@ -548,17 +595,26 @@ fn seal_master_key(
     aad: &[u8],
 ) -> Result<([u8; NONCE_LEN], Vec<u8>), CoreError> {
     let nonce = *random_array::<NONCE_LEN>()?;
+    let ciphertext = seal_master_key_with_nonce(key, material, aad, &nonce)?;
+    Ok((nonce, ciphertext))
+}
+
+fn seal_master_key_with_nonce(
+    key: &[u8; 32],
+    material: &AccountKeyMaterial,
+    aad: &[u8],
+    nonce: &[u8; NONCE_LEN],
+) -> Result<Vec<u8>, CoreError> {
     let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| CoreError::Encryption("invalid device-link key".into()))?;
-    let ciphertext = cipher
+    cipher
         .encrypt(
-            Nonce::from_slice(&nonce),
+            Nonce::from_slice(nonce),
             Payload {
                 msg: material.master_key.as_bytes(),
                 aad,
             },
         )
-        .map_err(|_| CoreError::Encryption("device-link sealing failed".into()))?;
-    Ok((nonce, ciphertext))
+        .map_err(|_| CoreError::Encryption("device-link sealing failed".into()))
 }
 
 fn open_master_key(
@@ -1000,5 +1056,10 @@ impl PakeSealedAccountKeyMaterial {
     }
 }
 
+pub(crate) mod scan;
+pub use scan::{QR_V3_PAYLOAD_PREFIX, SCAN_SECRET_LEN, ScannedLink, seal_scanned};
+
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod v3_tests;

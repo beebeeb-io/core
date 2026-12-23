@@ -186,11 +186,14 @@ A signed-in device (the approver) gives a new device the account key. Two paths,
   ADa is in the transcript, not the SPAKE2 identities, because the approver must start before it knows `r`. A wrong code, a relay that rewrote the device name, another session or a replayed message all fail at the approver's `confirm` (`CoreError::Decryption`, client `DeviceError::ConfirmationFailed`, WASM `confirmation_failed`, UniFFI `Authentication`); the client then denies the link (best effort), so the new device sees it end, and nothing is sealed. Malformed or small-order peer elements are refused before the exchange (`InvalidInput` / `malformed_answer`).
 - **Device name:** `canonical_device_name` strips control characters, the actor-name strip table, ZWNJ and ZWJ, trims, and keeps at most 64 scalars and 160 bytes; an empty result is refused; it is idempotent. The new device sends its canonical name and the approver refuses a relayed name that is not canonical, so both sides hash the same bytes.
 - **Residuals:** spake2 0.4 copies the code into its own `Password` and keeps its scalars without zeroizing them; sha2, hmac and dalek temporaries are not wiped either. Core's own copies (the code, `r`, the HKDF output, the seeds) are `Zeroizing`. The window is one single-use link of five minutes, and both ends hold the account key anyway. The randomness is drawn with `try_fill_bytes` (`PreDrawnSeed` feeds spake2's `Scalar::random` 64 pre-drawn bytes), so an RNG failure is an error, not a panic.
+- **Scan path, v3** (epic account-signin, I2; `device_link/scan.rs`; WASM `WasmNewDeviceLink.qrPayloadV3` / `openScanned`, `WasmScannedLink`): the QR is `beebeeb-link:v3:` + base64url(handoff id (16) ‖ fingerprint (32) ‖ scan secret (32) ‖ canonical name). `ScannedLink::parse` takes only scanned text (or the text after `#` of a same-device redirect); `seal_scanned` refuses a relayed name or key that differs from the scan; key = HKDF-SHA256(X25519 ‖ scan secret, info `beebeeb/device-link/scan-seal/v3/key`), AES-256-GCM over the master key, AAD `beebeeb/device-link/scan-seal/v3` ‖ handoff id ‖ device key ‖ approver key; wire `approver_key` 32, `nonce` 12, `ciphertext` 48. No code is typed after a scan: the 32-byte secret replaces it, so a key swap is useless even offline. **The scan secret is never in anything sent to the relay** (`publicFields`, the lookup, the approval); never log the v3 text. The name is checked, not sealed (I2's AAD). Vectors: `test-vectors/device_link_v3.json` from `make_device_link_v3_vectors.py` (independent Python), with seals the device must refuse. The typed path and the v2 QR are unchanged.
 - **Changing it:** every label above is in `label_table_tests.rs`; a change is a new `v3` label set and a coordinated release with the server relay, never an edit in place.
+
+- **`WasmAccountKey`** (`beebeeb-wasm/src/account_key.rs`, I3/I8): the master key as an opaque handle for the account page (`fromPasswordCopy`, `fromPhrase`, `fromPasskey`, `toPasswordCopy`, `answerApprovalKeyProof`, `answerSessionKeyProof`, `free`); it seals through `WasmScannedLink.seal` and `WasmTypedApproval.sealWithAccountKey`. No byte getter. Ten minutes after it was opened its first use wipes it and throws `account_key_expired` (Guus, 2026-12-16).
 
 ## Key proof (`key_proof.rs`)
 
-`answer_challenge` is a hashed-DH oracle on the account X25519 key, by design: the server picks `server_public` and learns `HMAC(HKDF(X25519(account_private, server_public), KEY_INFO), transcript)` for a point of its choice. That is safe only while the shared secret never leaves through any other derivation: never use the account X25519 key with `KEY_INFO` elsewhere, and never return a raw DH output from it. Non-contributory (small-order) points are refused. The challenge side's private key is `Zeroizing` from the RNG to `challenge_from_parts` and in `import_state`.
+`answer_challenge` is a hashed-DH oracle on the account X25519 key, by design: the server picks `server_public` and learns `HMAC(HKDF(X25519(account_private, server_public), KEY_INFO), transcript)` for a point of its choice. That is safe only while the shared secret never leaves through any other derivation: never use the account X25519 key with `KEY_INFO` elsewhere, and never return a raw DH output from it. Non-contributory (small-order) points are refused. Bindings: `Session`, `Recovery`, and `Approval { request_id, account_id }` (account-signin: the approver of one sign-in request holds the key; purpose bytes `approval`, length-prefixed fields; vectors in `device_link_v3.json`). The challenge side's private key is `Zeroizing` from the RNG to `challenge_from_parts` and in `import_state`.
 
 ## Secrets in `Debug`, headers, the local store
 
@@ -669,3 +672,30 @@ reaches the sync folder on a locked screen by design (contract section 3).
 ## The password copy (`password_wrap`, `account_flows_wrap.rs`)
 - `password_wrap::wrap_master_key` / `open_master_key` seal the master key under the account password: Argon2id at core's canonical cost with its own associated data, HKDF to the key, AES-256-GCM with the version byte and salt in the AAD, bound to the account id. Version 1 is 93 bytes and the cost is not a field: another version or length is refused. A wrong password, another account and an edited blob are all `CoreError::Decryption`. Same pattern as `screen_lock`; vectors from `test-vectors/tools/make_password_wrap_vectors.py`.
 - `AccountFlow::change_password_wrapped` seals under the NEW password only when the finish leg is built, after the current password passed its step-up: a wrong current password runs no Argon2id and sends no copy. The wire builders and parsers (`password_wrap_get_request`, `parse_password_wrap_response`, `password_wrap_put_request`, `parse_password_wrap_put`) live in the same child file.
+
+## Account sign-in flow (`auth_flow/account_signin`, epic account-signin I3)
+
+The one sign-in and approval flow every client calls, without network code. New device: `SignIn::start(ClientInfo)` →
+`on_started` (`Shown`: v3 QR text, 12-character code, authorize address) → `poll`/`on_token` or `finish_redirect(callback)`.
+Approver: `Approval::from_scan` / `from_typed` / `from_authorize_url` → `on_response` → `Review` → `approve(&MasterKey, account_id)`
+(key proof, then seal) or `approve_without_key(confirm_token, name)` (Station) or `deny`. WASM: `WasmSignIn`, `WasmApproval`
+(`beebeeb-wasm/src/account_signin.rs`); the master key crosses only as a `WasmAccountKey`.
+
+Wire conventions the server (06, 07) must match:
+- Binary fields (`handoff_id`, `handoff_key`, `pake_message`, `message`, `approver_key`, `nonce`, `ciphertext`, `proof`,
+  `server_public_key`) are sent as unpadded base64url; any base64 alphabet, padded or not, is read back.
+- `/oauth/device_authorization` and `/oauth/token` bodies are forms (`is_form_request`, `form_body`); the approver routes are JSON.
+- Typed code shown = `user_code` (4, from the server) + `-` + the device link's 8-character code. Only the 4 reach a request.
+  A Station code is 8 characters, all sent as `XXXX-XXXX`.
+- SPAKE2 relay: approver `POST …/{id}/pake {message}`; the device gets it as `pake_message` on a pending token answer and sends its
+  answer as `pake_message` on EVERY later poll (keep the first, accept repeats); approver `GET …/{id}/pake` → `{message}` (the
+  device's answer, or null). A failed confirmation sends `POST …/{id}/deny {reason: "wrong_code"}` at once.
+- Key proof: `KeyProofBinding::Approval { request_id, account_id }` over the UTF-8 bytes of the request id string the lookup returned
+  and of the account id string.
+- `POST …/{id}/approve` body: `{via, proof, approver_key?, nonce, ciphertext}` (key) or `{via: "none", name?}` + `X-Confirm-Token`.
+- Redirect: the approve answer's `redirect_to` is `<redirect_uri>?code=<code>&state=<handoff_id>` (or `?error=access_denied&state=…`).
+  The client refuses a callback whose address or `state` is not its own, a repeated field, and a second callback.
+- Token answer `handoff.mode` is `scan`, `redirect` or `typed`; a `redirect` seal handed to a poll is refused by the client too.
+- Ends on the device: `access_denied` + `reason` `refused` (or none) → Denied, `wrong_code` → WrongCode, other reasons → Failed;
+  `expired_token` → Expired; `slow_down` adds 5 s; 429 and 5xx keep waiting; any other error → Failed.
+- Approver statuses: lookup 404 → `RequestNotFound`; 404/410 later → Ended(Expired); 409 → `AlreadyHandled`; approve 403 → Ended(Failed).

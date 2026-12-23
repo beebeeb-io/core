@@ -11,6 +11,8 @@ mod zeroing_alloc;
 #[global_allocator]
 static GLOBAL_ALLOCATOR: zeroing_alloc::ZeroingAllocator = zeroing_alloc::ZeroingAllocator;
 
+mod account_key;
+mod account_signin;
 mod chunk_decryptor;
 mod device_security;
 mod exports;

@@ -1,0 +1,823 @@
+//! Both sides driven against each other through a fake relay that keeps I4's rules: every `via`,
+//! every end reason, and the refusals (stale or foreign callback, swapped key, unproven approver).
+use std::collections::HashMap;
+
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+use super::*;
+use crate::auth_flow::Method;
+use crate::key_proof::{KeyProofBinding, KeyProofResponse, KeyProofVerifier, create_challenge};
+use crate::opaque::{derive_x25519_private, derive_x25519_public};
+
+const ACCOUNT_ID: &str = "0f3c2a9e-6b1d-4c8e-9a7f-2d5e8b1c4a60";
+const EMAIL: &str = "as-plain@beebeeb.io";
+const PAGE: &str = "http://localhost:5176";
+const REDIRECT: &str = "http://127.0.0.1:53111/signin";
+const USER_CODES: [&str; 4] = ["K7QM", "W4TD", "P9XZ", "H3NR"];
+
+fn master() -> MasterKey {
+    MasterKey::from_bytes([7; 32])
+}
+
+fn info(redirect_uri: Option<&str>) -> ClientInfo {
+    ClientInfo {
+        client_id: "pass-desktop".into(),
+        device_name: "  Anna's laptop ".into(),
+        device_kind: "desktop".into(),
+        version: "1.2.0".into(),
+        redirect_uri: redirect_uri.map(str::to_owned),
+    }
+}
+
+#[derive(Debug)]
+enum State {
+    Pending,
+    Approved(Value),
+    Denied(String),
+    Collected,
+    Expired,
+}
+
+struct Req {
+    id: String,
+    device_code: String,
+    user_code: String,
+    client_id: String,
+    handoff_id: String,
+    handoff_key: String,
+    device_name: String,
+    redirect_uri: Option<String>,
+    challenge: Option<String>,
+    keyless: bool,
+    approver_pake: Option<String>,
+    device_pake: Option<String>,
+    verifier: Option<KeyProofVerifier>,
+    auth_code: Option<String>,
+    via: Option<String>,
+    state: State,
+}
+
+/// The server, in memory: it relays, mints sessions and checks proofs, and sees every request.
+#[derive(Default)]
+struct Relay {
+    reqs: Vec<Req>,
+    /// Every body the relay received (form or JSON), to look for secrets.
+    seen: Vec<String>,
+}
+
+fn form_fields(req: &HttpRequest) -> HashMap<String, String> {
+    let form = form_body(req).expect("an /oauth request is a form");
+    form.split('&')
+        .map(|pair| {
+            let (k, v) = pair.split_once('=').unwrap();
+            (
+                wire::percent_decode(k).unwrap().to_string(),
+                wire::percent_decode(v).unwrap().to_string(),
+            )
+        })
+        .collect()
+}
+
+fn bad(status: u16, error: &str) -> HttpResponse {
+    HttpResponse::new(status, json!({ "error": error }))
+}
+
+impl Relay {
+    fn req(&mut self, id: &str) -> &mut Req {
+        self.reqs.iter_mut().find(|r| r.id == id).unwrap()
+    }
+
+    fn device(&mut self, req: &HttpRequest) -> HttpResponse {
+        assert_eq!(req.method, Method::Post);
+        assert_eq!(req.auth, RequestAuth::None);
+        assert!(is_form_request(req));
+        let f = form_fields(req);
+        self.seen.push(form_body(req).unwrap().to_string());
+        if req.path == DEVICE_AUTHORIZATION_PATH {
+            assert_eq!(f["scope"], SCOPE);
+            let n = self.reqs.len();
+            let redirect_uri = f.get("redirect_uri").cloned();
+            if redirect_uri.is_some() {
+                assert_eq!(f["code_challenge_method"], "S256");
+            }
+            let mut answer = json!({
+                "device_code": format!("dc-{n}"),
+                "user_code": USER_CODES[n],
+                "verification_uri": format!("{PAGE}/device"),
+                "expires_in": 600,
+                "interval": 2,
+            });
+            if redirect_uri.is_some() {
+                answer["authorization_uri"] = json!(format!("{PAGE}/authorize?request={}", f["handoff_id"]));
+            }
+            self.reqs.push(Req {
+                id: format!("req-{n}"),
+                device_code: format!("dc-{n}"),
+                user_code: USER_CODES[n].into(),
+                client_id: f["client_id"].clone(),
+                handoff_id: f["handoff_id"].clone(),
+                handoff_key: f["handoff_key"].clone(),
+                device_name: f["device_name"].clone(),
+                redirect_uri,
+                challenge: f.get("code_challenge").cloned(),
+                keyless: false,
+                approver_pake: None,
+                device_pake: None,
+                verifier: None,
+                auth_code: None,
+                via: None,
+                state: State::Pending,
+            });
+            return HttpResponse::new(200, answer);
+        }
+        assert_eq!(req.path, TOKEN_PATH);
+        let Some(r) = self.reqs.iter_mut().find(|r| r.device_code == f["device_code"]) else {
+            return bad(400, "invalid_grant");
+        };
+        assert_eq!(f["client_id"], r.client_id);
+        let redirect_grant = match f["grant_type"].as_str() {
+            GRANT_DEVICE_CODE => false,
+            GRANT_AUTHORIZATION_CODE => true,
+            _ => return bad(400, "unsupported_grant_type"),
+        };
+        if let Some(message) = f.get("pake_message")
+            && r.device_pake.is_none()
+        {
+            r.device_pake = Some(message.clone());
+        }
+        match &r.state {
+            State::Pending => {
+                let mut pending = json!({ "error": "authorization_pending" });
+                if let Some(message) = &r.approver_pake {
+                    pending["pake_message"] = json!(message);
+                }
+                HttpResponse::new(400, pending)
+            }
+            State::Denied(reason) => HttpResponse::new(400, json!({ "error": "access_denied", "reason": reason })),
+            State::Expired => bad(400, "expired_token"),
+            State::Collected => bad(400, "invalid_grant"),
+            State::Approved(handoff) => {
+                let is_redirect = r.via.as_deref() == Some("redirect");
+                if is_redirect != redirect_grant {
+                    // A redirect approval is never given to a poll (I1).
+                    return if redirect_grant {
+                        bad(400, "invalid_grant")
+                    } else {
+                        HttpResponse::new(400, json!({ "error": "authorization_pending" }))
+                    };
+                }
+                if redirect_grant {
+                    let verifier_hash = wire::enc(&Sha256::digest(f["code_verifier"].as_bytes()));
+                    if Some(&f["code"]) != r.auth_code.as_ref()
+                        || Some(&verifier_hash) != r.challenge.as_ref()
+                        || Some(&f["redirect_uri"]) != r.redirect_uri.as_ref()
+                    {
+                        return bad(400, "invalid_grant");
+                    }
+                }
+                let handoff = handoff.clone();
+                let n = &r.id[4..];
+                let answer = json!({
+                    "access_token": format!("sess-{n}"),
+                    "token_type": "Bearer",
+                    "expires_in": 3600,
+                    "scope": SCOPE,
+                    "session_id": format!("sid-{n}"),
+                    "account": { "sub": ACCOUNT_ID, "email": EMAIL },
+                    "handoff": handoff,
+                });
+                r.state = State::Collected;
+                HttpResponse::new(200, answer)
+            }
+        }
+    }
+
+    fn approver(&mut self, req: &HttpRequest) -> HttpResponse {
+        assert_eq!(req.auth, RequestAuth::Session);
+        assert!(!is_form_request(req));
+        if let Some(body) = &req.body {
+            self.seen.push(body.to_string());
+        }
+        let tail = req.path.strip_prefix(SIGNIN_REQUESTS_PATH).unwrap();
+        if tail == "/lookup" {
+            let body = req.body.as_ref().unwrap();
+            let found = if let Some(code) = body.get("user_code").and_then(Value::as_str) {
+                self.reqs.iter().find(|r| r.user_code == code)
+            } else {
+                let id = body["handoff_id"].as_str().unwrap();
+                self.reqs.iter().find(|r| r.handoff_id == id)
+            };
+            let Some(r) = found else { return bad(404, "not_found") };
+            if matches!(r.state, State::Expired) {
+                return bad(410, "expired_token");
+            }
+            return HttpResponse::new(
+                200,
+                json!({
+                    "request_id": r.id,
+                    "client": { "id": r.client_id, "label": "Beebeeb Pass" },
+                    "handoff": if r.keyless { "none" } else { "key" },
+                    "handoff_id": r.handoff_id,
+                    "handoff_key": r.handoff_key,
+                    "device_name": r.device_name,
+                    "device_kind": "desktop",
+                    "version": "1.2.0",
+                    "check_words": if r.keyless { json!("amber delta orbit") } else { Value::Null },
+                    "measured": { "at": "2026-12-16T10:00:00Z", "country": "NL", "address": "84.2x.x.x", "same_network": true },
+                    "expires_in": 540,
+                    "redirect": r.redirect_uri.is_some(),
+                }),
+            );
+        }
+        let (id, action) = tail[1..].split_once('/').unwrap();
+        let r = self.req(id);
+        if matches!(r.state, State::Expired) {
+            return bad(410, "expired_token");
+        }
+        match (req.method, action) {
+            (Method::Post, "pake") => {
+                r.approver_pake = Some(req.body.as_ref().unwrap()["message"].as_str().unwrap().to_owned());
+                HttpResponse::new(200, json!({ "ok": true }))
+            }
+            (Method::Get, "pake") => HttpResponse::new(200, json!({ "message": r.device_pake })),
+            (Method::Post, "proof/start") => {
+                let (challenge, verifier) = create_challenge().unwrap();
+                r.verifier = Some(verifier);
+                HttpResponse::new(
+                    200,
+                    json!({
+                        "nonce": wire::enc(challenge.nonce()),
+                        "server_public_key": wire::enc(challenge.server_public()),
+                    }),
+                )
+            }
+            (Method::Post, "approve") => {
+                let body = req.body.as_ref().unwrap();
+                let via = body["via"].as_str().unwrap().to_owned();
+                if r.keyless {
+                    assert_eq!(via, "none");
+                    if req.confirm_token_header().is_none() {
+                        return bad(403, "confirm_required");
+                    }
+                    r.state = State::Approved(Value::Null);
+                    return HttpResponse::new(200, json!({}));
+                }
+                let proof: [u8; 32] = wire::dec_array(body["proof"].as_str().unwrap()).unwrap();
+                let account_public = derive_x25519_public(&derive_x25519_private(&master()));
+                let binding = KeyProofBinding::Approval {
+                    request_id: id.as_bytes(),
+                    account_id: ACCOUNT_ID.as_bytes(),
+                };
+                let proven = r.verifier.take().is_some_and(|v| {
+                    v.verify(&account_public, binding, &KeyProofResponse::from_bytes(proof))
+                        .is_ok()
+                });
+                if !proven {
+                    return bad(403, "key_proof_failed");
+                }
+                let mut handoff = json!({ "mode": via, "nonce": body["nonce"], "ciphertext": body["ciphertext"] });
+                if let Some(key) = body.get("approver_key") {
+                    handoff["approver_key"] = key.clone();
+                }
+                r.state = State::Approved(handoff);
+                r.via = Some(via.clone());
+                if via == "redirect" {
+                    let code = format!("ac-{id}");
+                    r.auth_code = Some(code.clone());
+                    let to = format!(
+                        "{}?code={code}&state={}",
+                        r.redirect_uri.as_ref().unwrap(),
+                        r.handoff_id
+                    );
+                    return HttpResponse::new(200, json!({ "redirect_to": to }));
+                }
+                HttpResponse::new(200, json!({}))
+            }
+            (Method::Post, "deny") => {
+                r.state = State::Denied(req.body.as_ref().unwrap()["reason"].as_str().unwrap().to_owned());
+                HttpResponse::new(200, json!({ "denied": true }))
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    /// A Station request (keyless): what Station's own client registers.
+    fn station_request(&mut self, user_code: &str) {
+        let n = self.reqs.len();
+        self.reqs.push(Req {
+            id: format!("req-{n}"),
+            device_code: format!("dc-{n}"),
+            user_code: user_code.into(),
+            client_id: "station".into(),
+            handoff_id: String::new(),
+            handoff_key: String::new(),
+            device_name: "Station box".into(),
+            redirect_uri: None,
+            challenge: None,
+            keyless: true,
+            approver_pake: None,
+            device_pake: None,
+            verifier: None,
+            auth_code: None,
+            via: None,
+            state: State::Pending,
+        });
+    }
+}
+
+fn start(relay: &mut Relay, redirect: Option<&str>) -> (SignIn, Shown) {
+    let (mut flow, req) = SignIn::start(info(redirect)).unwrap();
+    let shown = flow.on_started(relay.device(&req)).unwrap();
+    (flow, shown)
+}
+
+fn poll(relay: &mut Relay, flow: &mut SignIn) -> SignInStep {
+    let req = flow.poll().unwrap();
+    flow.on_token(relay.device(&req))
+}
+
+/// Run the approver until it waits for the device, is approved or ends. At the review it
+/// approves with `key` (or denies when `key` is `None`).
+fn approve_until(
+    relay: &mut Relay,
+    approval: &mut Approval,
+    first: HttpRequest,
+    key: Option<&MasterKey>,
+) -> ApprovalStep {
+    let mut req = first;
+    loop {
+        match approval.on_response(relay.approver(&req)).unwrap() {
+            ApprovalStep::Send(next) => req = next,
+            ApprovalStep::Review(facts) => {
+                assert_eq!(facts.device_name, "Anna's laptop");
+                req = match key {
+                    Some(key) => approval.approve(key, ACCOUNT_ID).unwrap(),
+                    None => approval.deny(DenyReason::Refused).unwrap(),
+                };
+            }
+            other => return other,
+        }
+    }
+}
+
+fn assert_signed_in(step: SignInStep) {
+    let SignInStep::Done(done) = step else {
+        panic!("not signed in: {step:?}")
+    };
+    assert_eq!(done.master_key.as_bytes(), master().as_bytes());
+    assert_eq!(done.account_id, ACCOUNT_ID);
+    assert_eq!(done.email, EMAIL);
+    assert!(done.session_token.as_ref().is_some_and(|t| t.starts_with("sess-")));
+}
+
+fn ended(step: SignInStep) -> EndReason {
+    match step {
+        SignInStep::Ended(reason) => reason,
+        other => panic!("not ended: {other:?}"),
+    }
+}
+
+#[test]
+fn scan_signs_in_and_unlocks() {
+    let mut relay = Relay::default();
+    let (mut flow, shown) = start(&mut relay, None);
+    assert!(shown.qr_text.starts_with("beebeeb-link:v3:"));
+    assert!(shown.authorize_url.is_none());
+    assert!(matches!(poll(&mut relay, &mut flow), SignInStep::Waiting { secs: 2 }));
+
+    let (mut approval, first) = Approval::from_scan(&shown.qr_text).unwrap();
+    let step = approve_until(&mut relay, &mut approval, first, Some(&master()));
+    assert!(matches!(step, ApprovalStep::Approved { redirect_to: None }), "{step:?}");
+    assert_eq!(approval.facts().unwrap().via, "scan");
+    assert_signed_in(poll(&mut relay, &mut flow));
+    assert!(flow.poll().is_err(), "a finished sign-in sends nothing more");
+    // The QR's scan secret and the typed code never reached the server.
+    let body = wire::enc(&wire::dec(shown.qr_text.strip_prefix("beebeeb-link:v3:").unwrap()).unwrap()[48..80]);
+    for seen in &relay.seen {
+        assert!(!seen.contains(body.as_str()) && !seen.contains(&shown.qr_text[16..]));
+    }
+}
+
+#[test]
+fn redirect_signs_in_with_the_code_and_verifier_only() {
+    let mut relay = Relay::default();
+    let (mut flow, shown) = start(&mut relay, Some(REDIRECT));
+    let url = shown.authorize_url.as_ref().unwrap();
+    assert!(url.starts_with(&format!("{PAGE}/authorize?request=")));
+    assert!(url.ends_with(&format!("#{}", shown.qr_text.as_str())));
+    let started = &relay.seen[0];
+    assert!(started.contains("code_challenge=") && !started.contains("code_verifier"));
+
+    let (mut approval, first) = Approval::from_authorize_url(url).unwrap();
+    let ApprovalStep::Approved { redirect_to: Some(to) } =
+        approve_until(&mut relay, &mut approval, first, Some(&master()))
+    else {
+        panic!("no redirect")
+    };
+    // A redirect approval is never collected by polling (I1).
+    assert!(matches!(poll(&mut relay, &mut flow), SignInStep::Waiting { .. }));
+    let req = flow.finish_redirect(&to).unwrap();
+    assert_signed_in(flow.on_token(relay.device(&req)));
+    assert_eq!(
+        flow.finish_redirect(&to).unwrap_err(),
+        AuthFlowError::WrongState,
+        "one callback"
+    );
+}
+
+#[test]
+fn a_stale_or_foreign_callback_is_refused() {
+    let mut relay = Relay::default();
+    let (mut older, _) = start(&mut relay, Some(REDIRECT));
+    let (mut flow, shown) = start(&mut relay, Some(REDIRECT));
+    let (mut approval, first) = Approval::from_authorize_url(shown.authorize_url.as_ref().unwrap()).unwrap();
+    let ApprovalStep::Approved { redirect_to: Some(to) } =
+        approve_until(&mut relay, &mut approval, first, Some(&master()))
+    else {
+        panic!("no redirect")
+    };
+    // Another (older) sign-in of the same client does not take this callback.
+    assert!(matches!(
+        older.finish_redirect(&to),
+        Err(AuthFlowError::InvalidInput(_))
+    ));
+    // Not this client's address, no state, a repeated field.
+    let elsewhere = to.replace("127.0.0.1:53111", "127.0.0.1:9");
+    assert!(matches!(
+        flow.finish_redirect(&elsewhere),
+        Err(AuthFlowError::InvalidInput(_))
+    ));
+    let no_state = to.split("&state=").next().unwrap().to_owned();
+    assert!(matches!(
+        flow.finish_redirect(&no_state),
+        Err(AuthFlowError::InvalidInput(_))
+    ));
+    assert!(matches!(
+        flow.finish_redirect(&format!("{to}&code=x")),
+        Err(AuthFlowError::InvalidInput(_))
+    ));
+    // A forged code is sent but the server refuses it; the flow ends.
+    let forged = to.replace("code=ac-", "code=xx-");
+    let req = flow.finish_redirect(&forged).unwrap();
+    assert_eq!(ended(flow.on_token(relay.device(&req))), EndReason::Failed);
+}
+
+#[test]
+fn a_denied_redirect_callback_ends_the_sign_in() {
+    let mut relay = Relay::default();
+    let (mut flow, _) = start(&mut relay, Some(REDIRECT));
+    let state = relay.reqs[0].handoff_id.clone();
+    let callback = format!("{REDIRECT}?error=access_denied&state={state}");
+    assert_eq!(flow.finish_redirect(&callback).unwrap_err(), AuthFlowError::Denied);
+    assert!(flow.poll().is_err());
+}
+
+#[test]
+fn typed_code_sends_four_characters_and_signs_in() {
+    let mut relay = Relay::default();
+    let (mut flow, shown) = start(&mut relay, None);
+    let typed = shown.typed_code.as_str();
+    assert_eq!(typed.len(), 14, "ABCD-EFGH-JKLM");
+    let secret_part = typed[5..].replace('-', "");
+
+    let (mut approval, first) = Approval::from_typed(&typed.to_lowercase().replace('-', " ")).unwrap();
+    assert_eq!(first.body.as_ref().unwrap()["user_code"], json!(&typed[..4]));
+    // Lookup, then the SPAKE2 message; the device has not answered yet.
+    let step = approve_until(&mut relay, &mut approval, first, Some(&master()));
+    assert!(matches!(step, ApprovalStep::WaitForDevice { .. }), "{step:?}");
+    // The device's poll carries the approver's message back and answers it on the next poll.
+    assert!(matches!(poll(&mut relay, &mut flow), SignInStep::Waiting { .. }));
+    assert!(matches!(poll(&mut relay, &mut flow), SignInStep::Waiting { .. }));
+    let again = approval.poll().unwrap();
+    let step = approve_until(&mut relay, &mut approval, again, Some(&master()));
+    assert!(matches!(step, ApprovalStep::Approved { redirect_to: None }), "{step:?}");
+    assert_signed_in(poll(&mut relay, &mut flow));
+    for seen in &relay.seen {
+        assert!(!seen.contains(&secret_part), "the 8 characters never reach the server");
+    }
+}
+
+#[test]
+fn a_wrong_typed_code_denies_itself_and_both_sides_say_so() {
+    let mut relay = Relay::default();
+    let (mut flow, shown) = start(&mut relay, None);
+    let mut typed = shown.typed_code.to_string();
+    let last = typed.pop().unwrap();
+    typed.push(if last == '2' { '3' } else { '2' });
+
+    let (mut approval, first) = Approval::from_typed(&typed).unwrap();
+    assert!(matches!(
+        approve_until(&mut relay, &mut approval, first, Some(&master())),
+        ApprovalStep::WaitForDevice { .. }
+    ));
+    poll(&mut relay, &mut flow);
+    poll(&mut relay, &mut flow);
+    // The answer does not confirm: the flow sends deny(wrong_code) by itself, never a seal.
+    let check = approval.poll().unwrap();
+    let ApprovalStep::Send(deny) = approval.on_response(relay.approver(&check)).unwrap() else {
+        panic!("no deny")
+    };
+    assert!(deny.path.ends_with("/deny"));
+    assert_eq!(deny.body.as_ref().unwrap()["reason"], "wrong_code");
+    assert!(matches!(
+        approval.on_response(relay.approver(&deny)).unwrap(),
+        ApprovalStep::Ended(EndReason::WrongCode)
+    ));
+    assert!(approval.approve(&master(), ACCOUNT_ID).is_err());
+    assert_eq!(ended(poll(&mut relay, &mut flow)), EndReason::WrongCode);
+}
+
+#[test]
+fn denied_ends_both_sides() {
+    let mut relay = Relay::default();
+    let (mut flow, shown) = start(&mut relay, None);
+    let (mut approval, first) = Approval::from_scan(&shown.qr_text).unwrap();
+    assert!(matches!(
+        approve_until(&mut relay, &mut approval, first, None),
+        ApprovalStep::Ended(EndReason::Denied)
+    ));
+    assert_eq!(ended(poll(&mut relay, &mut flow)), EndReason::Denied);
+}
+
+#[test]
+fn expired_ends_both_sides() {
+    let mut relay = Relay::default();
+    let (mut flow, shown) = start(&mut relay, None);
+    relay.reqs[0].state = State::Expired;
+    assert_eq!(ended(poll(&mut relay, &mut flow)), EndReason::Expired);
+    let (mut approval, first) = Approval::from_scan(&shown.qr_text).unwrap();
+    assert!(matches!(
+        approval.on_response(relay.approver(&first)).unwrap(),
+        ApprovalStep::Ended(EndReason::Expired)
+    ));
+    // Gone between review and approve.
+    let (mut flow, shown) = start(&mut relay, None);
+    let (mut approval, first) = Approval::from_scan(&shown.qr_text).unwrap();
+    assert!(matches!(
+        approval.on_response(relay.approver(&first)).unwrap(),
+        ApprovalStep::Review(_)
+    ));
+    let proof = approval.approve(&master(), ACCOUNT_ID).unwrap();
+    relay.reqs[1].state = State::Expired;
+    assert!(matches!(
+        approval.on_response(relay.approver(&proof)).unwrap(),
+        ApprovalStep::Ended(EndReason::Expired)
+    ));
+    assert_eq!(ended(poll(&mut relay, &mut flow)), EndReason::Expired);
+}
+
+#[test]
+fn an_unproven_approver_is_refused() {
+    let mut relay = Relay::default();
+    let (mut flow, shown) = start(&mut relay, None);
+    let (mut approval, first) = Approval::from_scan(&shown.qr_text).unwrap();
+    let other = MasterKey::from_bytes([9; 32]);
+    assert!(matches!(
+        approve_until(&mut relay, &mut approval, first, Some(&other)),
+        ApprovalStep::Ended(EndReason::Failed)
+    ));
+    assert!(
+        matches!(poll(&mut relay, &mut flow), SignInStep::Waiting { .. }),
+        "nothing approved"
+    );
+}
+
+#[test]
+fn a_swapped_device_key_or_name_is_refused_before_sealing() {
+    for tamper in [0, 1, 2] {
+        let mut relay = Relay::default();
+        let (_flow, shown) = start(&mut relay, None);
+        let (_other, _) = start(&mut relay, None);
+        match tamper {
+            0 => relay.reqs[0].handoff_key = relay.reqs[1].handoff_key.clone(),
+            1 => relay.reqs[0].device_name = "Attacker phone".into(),
+            _ => relay.reqs[0].handoff_id = relay.reqs[1].handoff_id.clone(),
+        }
+        let (mut approval, first) = Approval::from_scan(&shown.qr_text).unwrap();
+        let first = if tamper == 2 {
+            // The relay answers the lookup with another request.
+            let mut first = first;
+            first.body = Some(json!({ "handoff_id": relay.reqs[0].handoff_id }));
+            first
+        } else {
+            first
+        };
+        assert!(matches!(
+            approval.on_response(relay.approver(&first)).unwrap(),
+            ApprovalStep::Ended(EndReason::Failed)
+        ));
+        assert!(approval.approve(&master(), ACCOUNT_ID).is_err(), "nothing to seal");
+    }
+}
+
+#[test]
+fn a_tampered_seal_or_a_redirect_seal_by_polling_fails_on_the_device() {
+    let mut relay = Relay::default();
+    let (mut flow, shown) = start(&mut relay, None);
+    let (mut approval, first) = Approval::from_scan(&shown.qr_text).unwrap();
+    approve_until(&mut relay, &mut approval, first, Some(&master()));
+    if let State::Approved(handoff) = &mut relay.reqs[0].state {
+        let mut ct = wire::dec(handoff["ciphertext"].as_str().unwrap()).unwrap().to_vec();
+        ct[0] ^= 1;
+        handoff["ciphertext"] = json!(wire::enc(&ct));
+    }
+    assert_eq!(ended(poll(&mut relay, &mut flow)), EndReason::Failed);
+
+    // A server that hands a redirect seal to a poll: the device refuses it.
+    let (mut flow, shown) = start(&mut relay, None);
+    let (mut approval, first) = Approval::from_scan(&shown.qr_text).unwrap();
+    approve_until(&mut relay, &mut approval, first, Some(&master()));
+    let req = flow.poll().unwrap();
+    let mut answer = relay.device(&req);
+    answer.body["handoff"]["mode"] = json!("redirect");
+    assert_eq!(ended(flow.on_token(answer)), EndReason::Failed);
+}
+
+#[test]
+fn station_code_moves_no_key() {
+    let mut relay = Relay::default();
+    relay.station_request("ABCD-EFGH");
+    let (mut approval, first) = Approval::from_typed("abcd efgh").unwrap();
+    assert_eq!(first.body.as_ref().unwrap()["user_code"], "ABCD-EFGH");
+    let ApprovalStep::Review(facts) = approval.on_response(relay.approver(&first)).unwrap() else {
+        panic!("no review")
+    };
+    assert_eq!(facts.via, "none");
+    assert_eq!(
+        facts.check_words.as_deref(),
+        Some(&["amber".to_owned(), "delta".into(), "orbit".into()][..])
+    );
+    assert!(
+        approval.approve(&master(), ACCOUNT_ID).is_err(),
+        "no key moves for Station"
+    );
+    let req = approval.approve_without_key("confirm-1", Some(" Box ")).unwrap();
+    assert_eq!(req.confirm_token_header(), Some("confirm-1"));
+    assert_eq!(req.body.as_ref().unwrap(), &json!({ "via": "none", "name": "Box" }));
+    assert!(matches!(
+        approval.on_response(relay.approver(&req)).unwrap(),
+        ApprovalStep::Approved { redirect_to: None }
+    ));
+}
+
+#[test]
+fn a_key_code_that_finds_a_keyless_request_is_refused() {
+    let mut relay = Relay::default();
+    relay.station_request("K7QM");
+    let (mut approval, first) = Approval::from_typed("K7QM-2345-6789").unwrap();
+    assert!(matches!(
+        approval.on_response(relay.approver(&first)).unwrap(),
+        ApprovalStep::Ended(EndReason::Failed)
+    ));
+}
+
+#[test]
+fn bad_input_is_refused_before_any_request() {
+    assert!(Approval::from_typed("K7QM-2345").is_ok(), "8 is a Station code");
+    for bad in ["", "K7QM-234", "K7QM-2345-67890", "K7QM-2345-678!"] {
+        assert!(Approval::from_typed(bad).is_err(), "{bad}");
+    }
+    let mut relay = Relay::default();
+    let (_flow, shown) = start(&mut relay, Some(REDIRECT));
+    let url = shown.authorize_url.as_ref().unwrap().to_string();
+    assert!(Approval::from_scan(&url).is_err());
+    assert!(Approval::from_scan(&shown.qr_text.replace("v3:", "v2:")).is_err());
+    let (_other, other) = start(&mut relay, Some(REDIRECT));
+    // The QR of one request under another request's address.
+    let mixed = format!(
+        "{}#{}",
+        other.authorize_url.as_ref().unwrap().split('#').next().unwrap(),
+        shown.qr_text.as_str()
+    );
+    assert!(Approval::from_authorize_url(&mixed).is_err());
+    assert!(Approval::from_authorize_url(url.split('#').next().unwrap()).is_err());
+    assert!(
+        SignIn::start(ClientInfo {
+            redirect_uri: Some("http://x/signin?a=1".into()),
+            ..info(None)
+        })
+        .is_err()
+    );
+    assert!(
+        SignIn::start(ClientInfo {
+            device_name: "\u{200B}".into(),
+            ..info(None)
+        })
+        .is_err()
+    );
+}
+
+#[test]
+fn polling_follows_slow_down_rate_limits_and_server_errors() {
+    let mut relay = Relay::default();
+    let (mut flow, _) = start(&mut relay, None);
+    assert!(matches!(
+        flow.on_token(bad(400, "slow_down")),
+        SignInStep::Waiting { secs: 7 }
+    ));
+    let mut limited = bad(429, "rate_limited");
+    limited.retry_after_secs = Some(30);
+    assert!(matches!(flow.on_token(limited), SignInStep::Waiting { secs: 30 }));
+    assert!(matches!(
+        flow.on_token(bad(503, "unavailable")),
+        SignInStep::Waiting { secs: 7 }
+    ));
+    let key_in_use = HttpResponse::new(400, json!({ "error": "access_denied", "reason": "key_in_use" }));
+    assert_eq!(ended(flow.on_token(key_in_use)), EndReason::Failed);
+}
+
+#[test]
+fn the_approver_reports_rate_limits_and_unknown_codes() {
+    let mut relay = Relay::default();
+    let (mut approval, first) = Approval::from_typed("ZZZZ-2345-6789").unwrap();
+    assert_eq!(
+        approval.on_response(relay.approver(&first)).unwrap_err(),
+        AuthFlowError::RequestNotFound
+    );
+    let (mut approval, _) = Approval::from_typed("ZZZZ-2345-6789").unwrap();
+    let mut limited = bad(429, "rate_limited");
+    limited.retry_after_secs = Some(600);
+    assert_eq!(
+        approval.on_response(limited).unwrap_err(),
+        AuthFlowError::RateLimited { retry_after_secs: 600 }
+    );
+}
+
+#[test]
+fn the_account_page_signs_in_without_a_bearer_token() {
+    let mut relay = Relay::default();
+    let (mut flow, req) = SignIn::start(ClientInfo {
+        client_id: ACCOUNT_WEB_CLIENT_ID.into(),
+        ..info(None)
+    })
+    .unwrap();
+    let shown = flow.on_started(relay.device(&req)).unwrap();
+    let (mut approval, first) = Approval::from_scan(&shown.qr_text).unwrap();
+    approve_until(&mut relay, &mut approval, first, Some(&master()));
+    let req = flow.poll().unwrap();
+    let mut answer = relay.device(&req);
+    answer.body.as_object_mut().unwrap().remove("access_token");
+    let SignInStep::Done(done) = flow.on_token(answer) else {
+        panic!("not signed in")
+    };
+    assert!(done.session_token.is_none());
+}
+
+#[test]
+fn debug_and_requests_hold_no_secret() {
+    let mut relay = Relay::default();
+    let (flow, shown) = start(&mut relay, Some(REDIRECT));
+    let (approval, _) = Approval::from_typed(&shown.typed_code).unwrap();
+    let printed = format!("{flow:?} {shown:?} {approval:?} {:?}", flow.poll().unwrap());
+    for secret in [&shown.typed_code[5..9], &shown.qr_text[16..40], "dc-0"] {
+        assert!(!printed.contains(secret), "{secret} in {printed}");
+    }
+}
+
+#[test]
+fn form_bodies_are_percent_encoded() {
+    let req = HttpRequest::post(TOKEN_PATH, json!({ "a": "x y&z=1/+", "n": 5 }), RequestAuth::None);
+    assert_eq!(form_body(&req).unwrap().as_str(), "a=x%20y%26z%3D1%2F%2B");
+    let json_req = HttpRequest::post("/api/v1/auth/signin-requests/lookup", json!({}), RequestAuth::Session);
+    assert!(form_body(&json_req).is_none());
+    assert_eq!(FORM_CONTENT_TYPE, "application/x-www-form-urlencoded");
+}
+
+#[test]
+fn a_suspended_redirect_sign_in_resumes_and_signs_in() {
+    let mut relay = Relay::default();
+    let (flow, shown) = start(&mut relay, Some(REDIRECT));
+    let key = [7u8; 32];
+    let blob = flow.suspend(&key).unwrap();
+    drop(flow); // the page is gone
+    for secret in [shown.qr_text.as_str(), shown.typed_code.as_str()] {
+        assert!(!blob.contains(secret));
+    }
+    let (mut approval, first) = Approval::from_authorize_url(shown.authorize_url.as_ref().unwrap()).unwrap();
+    let ApprovalStep::Approved { redirect_to: Some(to) } =
+        approve_until(&mut relay, &mut approval, first, Some(&master()))
+    else {
+        panic!("no redirect")
+    };
+    let mut flow = SignIn::resume(&blob, &key).unwrap();
+    let req = flow.finish_redirect(&to).unwrap();
+    assert_signed_in(flow.on_token(relay.device(&req)));
+}
+
+#[test]
+fn a_suspended_sign_in_is_refused_with_another_key_or_a_changed_blob_and_without_a_redirect() {
+    let mut relay = Relay::default();
+    let (flow, _) = start(&mut relay, Some(REDIRECT));
+    let blob = flow.suspend(&[1u8; 32]).unwrap();
+    assert!(SignIn::resume(&blob, &[2u8; 32]).is_err());
+    let mut changed = blob.clone().into_bytes();
+    let last = changed.len() - 3;
+    changed[last] = if changed[last] == b'A' { b'B' } else { b'A' };
+    assert!(SignIn::resume(&String::from_utf8(changed).unwrap(), &[1u8; 32]).is_err());
+    assert!(SignIn::resume("not a blob", &[1u8; 32]).is_err());
+    let (no_redirect, _) = start(&mut relay, None);
+    assert_eq!(no_redirect.suspend(&[1u8; 32]).unwrap_err(), AuthFlowError::WrongState);
+    let (unstarted, _) = SignIn::start(info(Some(REDIRECT))).unwrap();
+    assert_eq!(unstarted.suspend(&[1u8; 32]).unwrap_err(), AuthFlowError::WrongState);
+}

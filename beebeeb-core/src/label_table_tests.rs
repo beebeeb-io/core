@@ -380,6 +380,25 @@ const LABELS: &[Label] = &[
         Slot::Aad,
         "AAD under the typed-code payload key; || session id || direction byte",
     ),
+    label(
+        "device_link::SCAN_KEY_INFO",
+        device_link::scan::SCAN_KEY_INFO,
+        Slot::Info,
+        "X25519 shared secret || the v3 QR's scan secret",
+    ),
+    label(
+        "device_link::SCAN_AAD_DOMAIN",
+        device_link::scan::SCAN_AAD_DOMAIN,
+        Slot::Aad,
+        "AAD under the v3 scan-seal key; || handoff id || device key || approver key",
+    ),
+    // account sign-in
+    label(
+        "account_signin::suspend::SUSPEND_AAD",
+        crate::auth_flow::account_signin::suspend::SUSPEND_AAD,
+        Slot::Aad,
+        "AAD under the host-kept 32-byte key that seals a suspended redirect sign-in (random nonce)",
+    ),
     // key proof
     label(
         "key_proof::KEY_INFO",
@@ -588,6 +607,12 @@ const CROSS_SLOT_PREFIX_PAIRS: &[(&str, &str, &str)] = &[
         "device_link::QR_KEY_INFO",
         "the domain is AES-GCM associated data under the device-link subkey; the longer label is only the HKDF info \
          that derives that subkey from an ephemeral X25519 secret",
+    ),
+    (
+        "device_link::SCAN_AAD_DOMAIN",
+        "device_link::SCAN_KEY_INFO",
+        "the domain is AES-GCM associated data under the v3 scan-seal key; the longer label is only the HKDF info \
+         that derives that key from the X25519 secret and the scan secret",
     ),
     (
         "passkey_seal::PASSKEY_SEAL_AAD_DOMAIN",
