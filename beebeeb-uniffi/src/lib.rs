@@ -28,6 +28,7 @@ mod records;
 mod request_seal;
 mod secret_types;
 mod services;
+mod session_rules;
 mod share_flow;
 mod share_folder;
 mod share_safety;

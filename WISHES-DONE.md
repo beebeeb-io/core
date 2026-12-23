@@ -89,13 +89,35 @@ Nothing here is compiled yet. The generated Swift and Kotlin files are made agai
   `delete_link_info(link_token)`
 - `erase_request(password, confirm_count: u64)`, `erase_status()`, `erase_cancel()`
 
-## Answers and plans (A 22; P 14, 28, 37, 38)
+## Answers and plans (A 22; P 14, 28, 37)
 
 `src/session_rules.rs`, `src/offers.rs`
 
 - `SessionAnswerFfi { Fine, Revoked, Ended, AskWho, Frozen, Suspended, Deleted }`, `session_answer_meaning(response: AuthHttpResponse) -> SessionAnswerFfi`
 - `SecurityCheckFfi { key: String, satisfied: bool }`, `security_checks(response: AuthHttpResponse) -> Result<Vec<SecurityCheckFfi>, AccountFlowFfiError>`
-- `offers_merge(catalog_json, source, app, provider, store_products_json) -> Result<String, OffersFfiError>`; `provider` is `apple` or `google_play`
+- `offers_merge(catalog_json, source, app, provider, store_products_json) -> Result<String, OffersFfiError>`; `provider` is `apple` or `google_play`,
+  anything else fails with `bad_provider`
+
+How an app uses them. All three only read what they are given: they are quick, send nothing and keep nothing.
+
+- `session_answer_meaning`: on the answer to every request that carried the session, never on one without it.
+  - `Revoked` (only 401 `device_revoked`): the device may be cleared. `Deleted` (`account_deleted`): the account is gone.
+  - `Ended` (401 `unauthorized`): keep the key and the data, and ask for a new sign-in. The server gives the same answer to a wrong password,
+    code or key. So after a request that carried one (the confirmation of a password, two-factor, a key proof, a password change) do as with `AskWho`.
+  - `AskWho` (any other 401): send `GET /api/v1/auth/me` with the same session and read that answer. A 200 there means that the session stands
+    and the first answer was about something else; `Ended` there is certain. `AskWho` there, or no answer, changes nothing.
+  - `Frozen` and `Suspended`: say so, clear nothing. `Fine`: nothing about the session, whatever the status is (also 429 and 5xx).
+  - When this device got a new session while the request was on its way, send the request again before reading a 401.
+- `security_checks`: on the answer to `GET /api/v1/account/security-score`, with the session. The keys are `email_verified`, `two_factor`, `passkey` and
+  `master_key_saved`, in this order. A check the server does not know is not in the list, so count what is there; an empty list is "not known", not
+  a score of 0. Whether all devices are recognized is never counted. App lock, backup codes and the recording of sign-ins are the app's own rows.
+- `offers_merge`: after `catalog_request` and `parse_catalog` (or `default_catalog`), once with `[]` to learn the product ids to ask the store for, and
+  again with what the store said. An app without products in that store gets every plan of the catalogue, with `periods` empty and `available` false.
+  Every plan means also those nobody can buy: the server's catalogue has `free`, and `business` when it is published, so an app that lists plans
+  leaves those out. An app that has products gets what it got before.
+
+Not made: the product ids of other apps in the built-in catalogue (P 38). They are not known here and core does not guess them. They come with the
+server's catalogue; until then such an app names the plans and sells none.
 
 ## The live connection (P 15)
 
@@ -106,3 +128,12 @@ Nothing here is compiled yet. The generated Swift and Kotlin files are made agai
 ## Fields core reads that a server may not send yet
 
 A missing one is no error.
+
+Answers and plans:
+
+- `GET /api/v1/account/security-score`: `honest.totp_enabled` (true or false), `honest.passkey_count` (a number), `honest.phrase_saved` (true, or null for
+  not known). Without `honest` the list has `email_verified`, from `factors[].key` and `factors[].satisfied`, and `two_factor` and `passkey` only when
+  both are certainly off.
+- Any answer with the session: `error` is `account_deleted`, with 401 or 403, when the session ended because the account was deleted. Without it that is `Ended`.
+- `GET /api/v1/billing/plans`: `plans[].store_products.google_play.<app>.monthly` and `.yearly`, the product ids. `<app>` is the id the app gives
+  `offers_merge`. The same under `store_products.apple` for other apps than `pass-ios` and `mobile-ios`.

@@ -56,6 +56,8 @@ mod review_p3_tests;
 pub mod screen_lock;
 pub mod search_index;
 pub mod search_sync;
+pub mod security_checks;
+pub mod session_answer;
 pub mod share_flow;
 pub mod share_link;
 pub mod share_token;

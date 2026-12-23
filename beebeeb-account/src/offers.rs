@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 
 const DEFAULT_CATALOG_JSON: &str = include_str!("../data/default_catalog.json");
 const FALLBACK_DEFAULT_PLAN: &str = "basic";
+/// The stores a plan can be sold through, as `store_products` names them.
+const PROVIDERS: [&str; 2] = ["apple", "google_play"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoreProduct {
@@ -86,7 +88,7 @@ pub struct OfferPlan {
     pub storage_unit: String,
     pub sort_order: i32,
     pub features: Vec<String>,
-    /// True when every period has a store price.
+    /// True when the app sells the plan and every period has a store price.
     pub available: bool,
     /// Whole percent a year saves against 12 months; null when yearly is not cheaper.
     pub savings_percent: Option<u32>,
@@ -202,17 +204,32 @@ fn storage_parts(bytes: u64) -> (String, String) {
     (amount, unit.to_string())
 }
 
-/// Merge the catalog with the store's products for one app and provider.
+/// Whether `provider` is a store this crate knows.
+pub fn is_provider(provider: &str) -> bool {
+    PROVIDERS.contains(&provider)
+}
+
+/// The product ids of one plan for one app in one store; `None` when it has none.
+fn store_ids<'a>(plan: &'a CatalogPlan, app: &str, provider: &str) -> Option<&'a PeriodIds> {
+    plan.store_products
+        .as_ref()
+        .and_then(|p| p.get(provider))
+        .and_then(|a| a.get(app))
+        .filter(|ids| ids.monthly.is_some() || ids.yearly.is_some())
+}
+
+/// Merge the catalog with the store's products for one app and provider. An app that sells there
+/// gets the plans it sells. An app without products gets every plan of the catalog, with no periods
+/// and `available` false: it can name the plans and sells none.
 pub fn merge(catalog: &Catalog, source: CatalogSource, app: &str, provider: &str, products: &[StoreProduct]) -> Offers {
+    let sells = catalog.plans.iter().any(|plan| store_ids(plan, app, provider).is_some());
+    let none = PeriodIds::default();
     let mut plans: Vec<OfferPlan> = Vec::new();
     for (index, plan) in catalog.plans.iter().enumerate() {
-        let Some(ids) = plan
-            .store_products
-            .as_ref()
-            .and_then(|p| p.get(provider))
-            .and_then(|a| a.get(app))
-        else {
-            continue;
+        let ids = match store_ids(plan, app, provider) {
+            Some(ids) => ids,
+            None if sells => continue,
+            None => &none,
         };
         let mut periods = Vec::new();
         let mut dec: [Option<Dec>; 2] = [None, None];
@@ -252,9 +269,6 @@ pub fn merge(catalog: &Catalog, source: CatalogSource, app: &str, provider: &str
                 },
             });
         }
-        if periods.is_empty() {
-            continue;
-        }
         let savings = match dec {
             [Some(m), Some(y)] => savings_percent(m, y),
             _ => None,
@@ -268,7 +282,7 @@ pub fn merge(catalog: &Catalog, source: CatalogSource, app: &str, provider: &str
             storage_unit,
             sort_order: plan.sort_order.or(plan.tier_rank).unwrap_or(index as i32),
             features: plan.features.clone(),
-            available: periods.iter().all(|p| p.price.is_some()),
+            available: !periods.is_empty() && periods.iter().all(|p| p.price.is_some()),
             savings_percent: savings,
             periods,
         });
@@ -346,8 +360,38 @@ mod tests {
             (basic.storage_amount.as_str(), basic.storage_unit.as_str()),
             ("200", "GB")
         );
-        let none = merge(&c, CatalogSource::Server, "pass-ios", "google_play", &products);
-        assert!(none.plans.is_empty());
+    }
+
+    #[test]
+    fn an_app_without_products_gets_every_plan_and_no_offer() {
+        let c = default_catalog();
+        let products = [prod("io.beebeeb.pass.basic.monthly", "4.99", None)];
+        for (app, provider) in [("another-ios", "apple"), ("pass-ios", "google_play")] {
+            let o = merge(&c, CatalogSource::Server, app, provider, &products);
+            let ids: Vec<_> = o.plans.iter().map(|p| p.id.as_str()).collect();
+            assert_eq!(ids, ["starter", "basic", "pro"]);
+            assert!(o.plans.iter().all(|p| p.periods.is_empty() && !p.available));
+            assert_eq!(o.default_plan, "basic");
+        }
+    }
+
+    #[test]
+    fn google_play_products_have_their_own_place() {
+        let c = parse_catalog(
+            r#"{"plans":[{"id":"a","name":"A","storage_bytes":1,"store_products":{"google_play":{"pass-android":{"monthly":"a.monthly"}}}},
+                {"id":"b","name":"B","storage_bytes":2}]}"#,
+        )
+        .unwrap();
+        let o = merge(
+            &c,
+            CatalogSource::Server,
+            "pass-android",
+            "google_play",
+            &[prod("a.monthly", "4.99", None)],
+        );
+        assert_eq!(o.plans.len(), 1);
+        assert!(o.plans[0].available);
+        assert!(is_provider("google_play") && is_provider("apple") && !is_provider("Apple") && !is_provider(""));
     }
 
     #[test]
@@ -425,11 +469,8 @@ mod tests {
         // no default_plan and no store_products at all
         let c = parse_catalog(r#"{"plans":[{"id":"a","name":"A","storage_bytes":1}]}"#).unwrap();
         assert_eq!(c.default_plan, "basic");
-        assert!(
-            merge(&c, CatalogSource::Server, "pass-ios", "apple", &[])
-                .plans
-                .is_empty()
-        );
+        let named = merge(&c, CatalogSource::Server, "pass-ios", "apple", &[]).plans;
+        assert!(named.len() == 1 && !named[0].available && named[0].periods.is_empty());
         assert!(parse_catalog("nope").is_err());
     }
 
