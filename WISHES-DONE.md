@@ -103,6 +103,40 @@ ask for it and `SignInFlow` sends no hardware id. A server that has that check o
   `on_finish_response(response) -> Result<(), …>`, then `take_confirm_token`, `attach_confirm_token(path, body_json)` and `attach_confirm_token_to`
   as on `StepUpFlow`
 
+How the app uses them. Nothing here asks the network itself. Slow means Argon2id: off the main thread.
+
+- `auth_can_submit`: on every key press in the two fields. It gets the length of the password, not the password. Fast.
+- `SignInFlow`, `on_verify_response`: `wrong_code` keeps the flow, so ask for the next code. `partial_token_expired` ends it: go back to the
+  password. `password_locked`: say to wait, and when `retry_after_secs` is there count it down.
+- `StepUpFlow`: `start`, then `on_response` for each answer until `Confirmed`; the first `on_response` is slow. After any error make a new one.
+- `attach_confirm_token_to`: once, after the confirmation. `method` in capitals: `GET`, `POST`, `PUT`, `PATCH` or `DELETE`; `path` begins with
+  `/api/v1/`. Anything else, or a body that is not JSON, is `invalid_input` and leaves the token for another call. No body: give none.
+- `take_confirm_token`: once, in place of an `attach_...`, for a request the app builds itself. A second call is `wrong_state`. Put it in the
+  header `X-Confirm-Token` of one request at once; never store or log it. It works a few minutes, on the same session only.
+- `passkey_parse_assertion_start` stays the first step of signing in: it checks the relying party. Its text is the `start_json` of the next two.
+- `passkey_assertion_options_json`: the text for the platform's passkey sheet. It asks for the passkey's own secret too. Fast.
+- `passkey_assertion_finish_from_json`: the body of `POST /api/v1/auth/passkey/login-finish`. The passkey's secret is left out. Fast.
+- `passkey_open_from_json`: after `login-finish`, with the same response and the answer of
+  `GET /api/v1/auth/vault-key-escrow/{id}` on the new session (`id` as it stands in the response). None: this passkey carries no key, so go on
+  with the password, the 12 words or another device. Look at the status first: for a 404 give the body as it is, for a 5xx or no answer ask
+  again. `InvalidInput` with `passkey_vault_unwrap_failed`: the key did not open. The response text can hold the passkey's secret: let go of it
+  after this call, never store or log it. Fast.
+- `PasskeyStepUpFlow`: `start`, `options_json` with the answer, the sheet, `finish` with its response, `on_finish_response`; then the token as on
+  `StepUpFlow`. With bytes in place of the web standard's text: `native_options_json` and `finish_native`; the options are core's
+  `AssertionStart` with an empty `user_id`. No passkey secret is asked for in `options_json`; with `native_options_json` do not ask for it either.
+  `finish` with a text that can't be read is `invalid_input` and can be called again. A sheet that was dismissed: drop the flow. Another relying
+  party than the expected one is `protocol`, before the sheet opens. `invalid_credentials` from `options_json` or `native_options_json` is about
+  the session; from `on_finish_response` the passkey was not accepted. An account without a passkey answers 400, which is `server`: offer this
+  only when the account has one.
+
+Too many tries: `password_locked` comes from the server's codes `password_locked` and `account_locked`, on every step of `SignInFlow`, `StepUpFlow`
+and `PasskeyStepUpFlow`. The server sends neither today: a locked account gets the plain 401 of a wrong password, or at the start of a sign-in an
+answer that no password fits, so it stays `invalid_credentials` (or `wrong_code`). The limit on confirmations with a password (429,
+`step_up_limited`) is `rate_limited` with the time to wait, as before.
+
+Made another way: P 30 asked for a function `passkey_parse_confirm_start`; `PasskeyStepUpFlow::native_options_json` takes its place and makes the
+same check. A 24 had a constructor without arguments; it takes the relying party, because the app says which one it expects.
+
 ## Other devices (A 11, 12, 13, 14; P 16, 17, 18, 20, 21, 22, 23, 24)
 
 `src/auth_flow.rs`
@@ -255,3 +289,10 @@ Other devices:
   `encrypted_payload_b64` and `browser_ecdh_public_b64`.
 
 The password copy and the key proof: none. The server sends every field these read.
+
+Signing in and confirming, all of them the code of a refusal, in `error` or `code` at the top of the body:
+
+- `POST /api/v1/opaque/login-start` and `login-finish`, `POST /api/v1/auth/2fa/verify`, `POST /api/v1/auth/confirm-opaque-start` and
+  `-finish`, `POST /api/v1/auth/confirm-passkey-start` and `-finish`: `password_locked` or `account_locked`, with the header `Retry-After` or
+  `retry_after_secs` (whole seconds) beside the code.
+- `POST /api/v1/auth/2fa/verify`: `partial_token_expired`.

@@ -6,7 +6,10 @@ use std::sync::{Arc, Mutex};
 
 use crate::MasterKeyHandle;
 
+use beebeeb_core::auth_flow::passkey_step_up::PasskeyStepUp;
+use beebeeb_core::auth_flow::step_up::ConfirmToken;
 use beebeeb_core::auth_flow::{self as af, AuthFlowError, HttpRequest, HttpResponse, RequestAuth};
+use beebeeb_core::passkey::{ceremony::NativeAssertion, web_json};
 
 #[derive(uniffi::Record)]
 pub struct AuthHttpRequest {
@@ -14,7 +17,7 @@ pub struct AuthHttpRequest {
     pub path: String,
     pub body_json: Option<String>,
     pub needs_session: bool,
-    /// Single-use step-up token for the `X-Confirm-Token` header; only on a claim request.
+    /// Single-use step-up token for the `X-Confirm-Token` header; only on the request it confirms.
     pub confirm_token: Option<String>,
     /// The value for the `X-Beebeeb-Capabilities` header, when it is set: what the app can handle in
     /// the answer. An app that leaves the header out gets the answer of an older app.
@@ -73,6 +76,12 @@ pub(crate) fn into(resp: AuthHttpResponse) -> HttpResponse {
 }
 
 // ── Password sign-in ─────────────────────────────────────────────────────────
+
+/// Whether "Sign in" can be pressed: the email looks like an address and there is a password.
+#[uniffi::export]
+pub fn auth_can_submit(email: String, password_len: u32) -> bool {
+    af::sign_in::can_submit(&email, password_len as usize)
+}
 
 #[derive(uniffi::Enum)]
 pub enum SignInStepFfi {
@@ -141,26 +150,51 @@ impl SignInFlow {
         Ok(out(guard.as_ref().ok_or_else(wrong_state)?.verify(&code)?))
     }
 
-    /// The session token, or `wrong_code` (the flow stays ready for the next code).
+    /// The session token, or `wrong_code` (the flow stays ready for the next code). After
+    /// `partial_token_expired` this sign-in is over: begin again with the password.
     pub fn on_verify_response(&self, response: AuthHttpResponse) -> Result<String, AuthFlowFfiError> {
         let mut guard = self.pending.lock().map_err(|_| wrong_state())?;
-        let token = guard
+        let result = guard
             .as_ref()
             .ok_or_else(wrong_state)?
-            .on_verify_response(into(response))?;
-        *guard = None;
-        Ok(token.as_str().to_owned())
+            .on_verify_response(into(response));
+        if matches!(result, Ok(_) | Err(AuthFlowError::PartialTokenExpired)) {
+            *guard = None;
+        }
+        Ok(result?.as_str().to_owned())
     }
 }
 
 // ── Step-up ──────────────────────────────────────────────────────────────────
+
+/// Take the token a step-up minted; there is one, once.
+fn take_token(slot: &Mutex<Option<ConfirmToken>>) -> Result<ConfirmToken, AuthFlowFfiError> {
+    slot.lock().map_err(|_| wrong_state())?.take().ok_or_else(wrong_state)
+}
+
+fn json_body(body_json: String) -> Result<serde_json::Value, AuthFlowFfiError> {
+    serde_json::from_str(&zeroize::Zeroizing::new(body_json)).map_err(|_| AuthFlowError::InvalidInput("body").into())
+}
+
+/// Spend the token on `method` `path`. A request that is refused here does not use it up.
+fn confirmed_request(
+    slot: &Mutex<Option<ConfirmToken>>,
+    method: &str,
+    path: String,
+    body_json: Option<String>,
+) -> Result<AuthHttpRequest, AuthFlowFfiError> {
+    let body = body_json.map(json_body).transpose()?;
+    let request = af::step_up::session_request(method, path, body)?;
+    Ok(out(take_token(slot)?.attach(request)))
+}
 
 #[derive(uniffi::Enum)]
 pub enum StepUpStepFfi {
     Send {
         request: AuthHttpRequest,
     },
-    /// The token is held inside; `attach_confirm_token` puts it on the consuming request.
+    /// The token is held inside, for one request: `attach_confirm_token`, `attach_confirm_token_to`
+    /// or `take_confirm_token`.
     Confirmed,
 }
 
@@ -168,7 +202,7 @@ pub enum StepUpStepFfi {
 pub struct StepUpFlow {
     flow: Mutex<Option<af::step_up::StepUp>>,
     first: Mutex<Option<HttpRequest>>,
-    token: Mutex<Option<af::step_up::ConfirmToken>>,
+    token: Mutex<Option<ConfirmToken>>,
 }
 
 #[uniffi::export]
@@ -215,16 +249,117 @@ impl StepUpFlow {
 
     /// Spend the token on the consuming request (POST `path` with `body_json`, with the session).
     pub fn attach_confirm_token(&self, path: String, body_json: String) -> Result<AuthHttpRequest, AuthFlowFfiError> {
-        let token = self
-            .token
+        let request = HttpRequest::session_post(path, json_body(body_json)?);
+        Ok(out(take_token(&self.token)?.attach(request)))
+    }
+
+    /// Spend the token on a `GET`, `POST`, `PUT`, `PATCH` or `DELETE` of a path under `/api/v1/`, with
+    /// the session. Anything else is `invalid_input`, and the token is still there.
+    pub fn attach_confirm_token_to(
+        &self,
+        method: String,
+        path: String,
+        body_json: Option<String>,
+    ) -> Result<AuthHttpRequest, AuthFlowFfiError> {
+        confirmed_request(&self.token, &method, path, body_json)
+    }
+
+    /// Spend the token on a request the app builds itself: the value for its `X-Confirm-Token` header.
+    /// It is gone from here afterwards; the app uses it at once and stores it nowhere.
+    pub fn take_confirm_token(&self) -> Result<String, AuthFlowFfiError> {
+        Ok(take_token(&self.token)?.into_header_value().as_str().to_owned())
+    }
+}
+
+/// The step-up with one of the account's own passkeys. It ends with the same token as [`StepUpFlow`].
+#[derive(uniffi::Object)]
+pub struct PasskeyStepUpFlow {
+    flow: Mutex<PasskeyStepUp>,
+    first: Mutex<Option<HttpRequest>>,
+    token: Mutex<Option<ConfirmToken>>,
+}
+
+#[uniffi::export]
+impl PasskeyStepUpFlow {
+    /// The relying party the app expects, as in `passkey_parse_assertion_start`.
+    #[uniffi::constructor]
+    pub fn new(expected_rp_id: String, allow_localhost: bool) -> Arc<Self> {
+        let (flow, first) = PasskeyStepUp::start(crate::passkey::expected_rp(expected_rp_id, allow_localhost));
+        Arc::new(Self {
+            flow: Mutex::new(flow),
+            first: Mutex::new(Some(first)),
+            token: Mutex::new(None),
+        })
+    }
+
+    pub fn start(&self) -> Result<AuthHttpRequest, AuthFlowFfiError> {
+        self.first
             .lock()
             .map_err(|_| wrong_state())?
             .take()
-            .ok_or_else(wrong_state)?;
-        let body = serde_json::from_str(&body_json)
-            .map_err(|_| AuthFlowFfiError::from(AuthFlowError::InvalidInput("body")))?;
-        let req = HttpRequest::session_post(path, body);
-        Ok(out(token.attach(req)))
+            .map(out)
+            .ok_or_else(wrong_state)
+    }
+
+    /// The options in the JSON of the web standard; then `finish`. This or `native_options_json`, once.
+    pub fn options_json(&self, response: AuthHttpResponse) -> Result<String, AuthFlowFfiError> {
+        let mut flow = self.flow.lock().map_err(|_| wrong_state())?;
+        let start = flow.on_start_response(into(response))?;
+        Ok(web_json::proof_options(&start.options).to_string())
+    }
+
+    /// The options as core's `AssertionStart` JSON (`user_id` is empty); then `finish_native`.
+    pub fn native_options_json(&self, response: AuthHttpResponse) -> Result<String, AuthFlowFfiError> {
+        let mut flow = self.flow.lock().map_err(|_| wrong_state())?;
+        let start = flow.on_start_response(into(response))?;
+        serde_json::to_string(&start).map_err(|_| AuthFlowError::Protocol("passkey options").into())
+    }
+
+    /// The finish request for the platform's response in the JSON of the web standard. A text that can't
+    /// be read is `invalid_input`, and another one can be given.
+    pub fn finish(&self, response_json: String) -> Result<AuthHttpRequest, AuthFlowFfiError> {
+        let response_json = zeroize::Zeroizing::new(response_json);
+        let assertion =
+            web_json::read_assertion(&response_json).map_err(|_| AuthFlowError::InvalidInput("passkey response"))?;
+        let mut flow = self.flow.lock().map_err(|_| wrong_state())?;
+        Ok(out(flow.finish(&assertion)?))
+    }
+
+    /// [`Self::finish`] with core's `NativeAssertion` JSON.
+    pub fn finish_native(&self, assertion_json: String) -> Result<AuthHttpRequest, AuthFlowFfiError> {
+        let assertion: NativeAssertion =
+            serde_json::from_str(&assertion_json).map_err(|_| AuthFlowError::InvalidInput("passkey response"))?;
+        let mut flow = self.flow.lock().map_err(|_| wrong_state())?;
+        Ok(out(flow.finish(&assertion)?))
+    }
+
+    /// Confirmed when this returns: the token is held inside, for one request. `invalid_credentials`: the
+    /// server did not accept the passkey.
+    pub fn on_finish_response(&self, response: AuthHttpResponse) -> Result<(), AuthFlowFfiError> {
+        let mut flow = self.flow.lock().map_err(|_| wrong_state())?;
+        let token = flow.on_finish_response(into(response))?;
+        *self.token.lock().map_err(|_| wrong_state())? = Some(token);
+        Ok(())
+    }
+
+    /// As `StepUpFlow::attach_confirm_token`, for a path under `/api/v1/`.
+    pub fn attach_confirm_token(&self, path: String, body_json: String) -> Result<AuthHttpRequest, AuthFlowFfiError> {
+        confirmed_request(&self.token, "POST", path, Some(body_json))
+    }
+
+    /// As `StepUpFlow::attach_confirm_token_to`.
+    pub fn attach_confirm_token_to(
+        &self,
+        method: String,
+        path: String,
+        body_json: Option<String>,
+    ) -> Result<AuthHttpRequest, AuthFlowFfiError> {
+        confirmed_request(&self.token, &method, path, body_json)
+    }
+
+    /// As `StepUpFlow::take_confirm_token`.
+    pub fn take_confirm_token(&self) -> Result<String, AuthFlowFfiError> {
+        Ok(take_token(&self.token)?.into_header_value().as_str().to_owned())
     }
 }
 
@@ -437,5 +572,49 @@ impl ApprovalFlow {
     pub fn on_unanswered(&self) -> Result<(), AuthFlowFfiError> {
         let mut approver = self.approver.lock().map_err(|_| wrong_state())?;
         Ok(approver.on_unanswered()?)
+    }
+}
+
+#[cfg(test)]
+mod confirm_tests {
+    use super::*;
+
+    fn answer(body: &str) -> AuthHttpResponse {
+        AuthHttpResponse {
+            status: 200,
+            body_json: body.to_owned(),
+            retry_after_secs: None,
+        }
+    }
+
+    #[test]
+    fn a_confirmation_is_good_for_one_request_and_a_refused_one_keeps_it() {
+        let flow = PasskeyStepUpFlow::new("beebeeb.io".into(), false);
+        assert!(flow.start().unwrap().needs_session);
+        let options = flow
+            .options_json(answer(
+                r#"{"publicKey":{"challenge":"BQU","rpId":"beebeeb.io"},"auth_state":"s"}"#,
+            ))
+            .unwrap();
+        assert!(!options.contains("prf"));
+        assert!(flow.finish("{}".into()).is_err());
+        let response = r#"{"id":"AQ","response":{"clientDataJSON":"e30","authenticatorData":"Ag","signature":"Aw"},
+            "clientExtensionResults":{"prf":{"results":{"first":"secret"}}}}"#;
+        let finish = flow.finish(response.into()).unwrap();
+        assert!(!finish.body_json.unwrap().contains("secret"));
+        flow.on_finish_response(answer(r#"{"confirmation_token":"ct"}"#))
+            .unwrap();
+
+        let refused = flow.attach_confirm_token_to("POST".into(), "https://other.example/".into(), None);
+        assert!(refused.is_err());
+        let request = flow
+            .attach_confirm_token_to("DELETE".into(), "/api/v1/x".into(), None)
+            .unwrap();
+        assert_eq!(
+            (request.method.as_str(), request.confirm_token.as_deref()),
+            ("DELETE", Some("ct"))
+        );
+        assert!(request.body_json.is_none());
+        assert!(flow.take_confirm_token().is_err());
     }
 }

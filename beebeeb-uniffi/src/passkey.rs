@@ -4,7 +4,7 @@
 //! ever crosses as a [`MasterKeyHandle`], never as bytes.
 
 use super::*;
-use beebeeb_core::passkey::{self, ceremony};
+use beebeeb_core::passkey::{self, ceremony, web_json};
 
 fn json_err(_: serde_json::Error) -> CryptoError {
     CryptoError::InvalidInput {
@@ -48,7 +48,7 @@ pub fn passkey_unwrap_vault_key(prf_output: Vec<u8>, blob: Vec<u8>) -> Result<Ar
 
 /// The relying party the app expects (its own configuration, never the server's answer). `allow_localhost` is the
 /// explicit development flag; a release build without it refuses a `localhost` server (`passkey_rp_mismatch`).
-fn expected_rp(expected_rp_id: String, allow_localhost: bool) -> ceremony::ExpectedRp {
+pub(crate) fn expected_rp(expected_rp_id: String, allow_localhost: bool) -> ceremony::ExpectedRp {
     if allow_localhost {
         ceremony::ExpectedRp::development(expected_rp_id)
     } else {
@@ -106,6 +106,36 @@ pub fn passkey_assertion_finish_body(start_json: String, assertion_json: String)
     let start: ceremony::AssertionStart = serde_json::from_str(&start_json).map_err(json_err)?;
     let a: ceremony::NativeAssertion = serde_json::from_str(&assertion_json).map_err(json_err)?;
     Ok(ceremony::assertion_finish_body(&start, &a).to_string())
+}
+
+/// `AssertionStart` JSON (from [`passkey_parse_assertion_start`]) → the options in the JSON of the web standard, for a
+/// platform that takes that text. They ask for the PRF output that opens the escrow.
+#[uniffi::export]
+pub fn passkey_assertion_options_json(start_json: String) -> Result<String, CryptoError> {
+    let start: ceremony::AssertionStart = serde_json::from_str(&start_json).map_err(json_err)?;
+    Ok(web_json::sign_in_options(&start.options).to_string())
+}
+
+/// `AssertionStart` JSON + the platform's response in the JSON of the web standard → `login-finish` body. The passkey's
+/// PRF output stays out of it.
+#[uniffi::export]
+pub fn passkey_assertion_finish_from_json(start_json: String, response_json: String) -> Result<String, CryptoError> {
+    let response_json = Zeroizing::new(response_json);
+    let start: ceremony::AssertionStart = serde_json::from_str(&start_json).map_err(json_err)?;
+    let assertion = web_json::read_assertion(&response_json).map_err(step_err)?;
+    Ok(ceremony::assertion_finish_body(&start, &assertion).to_string())
+}
+
+/// The master key from the same response and the answer of `GET /api/v1/auth/vault-key-escrow/{id}`. None when the
+/// passkey gave no PRF output or the answer holds no escrow (a 404); `passkey_vault_unwrap_failed` when it does not open.
+#[uniffi::export]
+pub fn passkey_open_from_json(
+    response_json: String,
+    escrow_answer_json: String,
+) -> Result<Option<Arc<MasterKeyHandle>>, CryptoError> {
+    let response_json = Zeroizing::new(response_json);
+    let key = web_json::open_vault_key(&response_json, &escrow_answer_json).map_err(step_err)?;
+    Ok(key.map(MasterKeyHandle::new))
 }
 
 /// The escrow blob from `GET /api/v1/auth/vault-key-escrow/{id}`'s answer.
