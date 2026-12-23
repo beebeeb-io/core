@@ -12,13 +12,15 @@
 //! `opaque_unavailable` is [`AuthFlowError::OpaqueUnavailable`]: there is no plaintext-password
 //! fallback (`/auth/confirm` is never called from here).
 //!
-//! The minted [`ConfirmToken`] has no accessor that returns the string: it can only be put on a
-//! request ([`ConfirmToken::attach`]), so the flow that asked for it spends it and drops it.
+//! The minted [`ConfirmToken`] is good for one request. It goes onto that request
+//! ([`ConfirmToken::attach`]) or, for a request the host builds itself, out as the header's value
+//! ([`ConfirmToken::into_header_value`]); both use it up. Any session request can be the one
+//! ([`session_request`]).
 use base64::Engine;
 use serde_json::json;
 use zeroize::Zeroizing;
 
-use super::{AuthFlowError, HttpRequest, HttpResponse, RequestAuth, b64, b64_decode, normalize_device_code};
+use super::{AuthFlowError, HttpRequest, HttpResponse, Method, RequestAuth, b64, b64_decode, normalize_device_code};
 use crate::opaque_protocol;
 
 pub const CONFIRM_START_PATH: &str = "/api/v1/auth/confirm-opaque-start";
@@ -70,10 +72,18 @@ impl ConfirmToken {
         request
     }
 
-    /// The header value, for a crate flow with its own request type (`account_flows`). Crate-only:
-    /// no host ever receives the string; the caller puts it on exactly one request.
-    pub(crate) fn into_header_value(self) -> Zeroizing<String> {
+    /// The `X-Confirm-Token` value, for a request that is not an [`HttpRequest`]. The caller puts it on
+    /// exactly one request and keeps no copy.
+    pub fn into_header_value(self) -> Zeroizing<String> {
         self.0
+    }
+
+    /// The token in the answer of a finish leg.
+    pub(super) fn from_answer(resp: &HttpResponse) -> Result<Self, AuthFlowError> {
+        if !resp.ok() {
+            return Err(AuthFlowError::from_status(resp));
+        }
+        Ok(Self(Zeroizing::new(resp.str_field("confirmation_token")?.to_owned())))
     }
 
     #[cfg(test)]
@@ -86,6 +96,26 @@ impl std::fmt::Debug for ConfirmToken {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("ConfirmToken(<redacted>)")
     }
+}
+
+/// A request on the signed-in session that can carry a [`ConfirmToken`]: `method` is `GET`, `POST`,
+/// `PUT`, `PATCH` or `DELETE`, and `path` begins with `/api/v1/`, so the token stays with the API.
+pub fn session_request(
+    method: &str,
+    path: String,
+    body: Option<serde_json::Value>,
+) -> Result<HttpRequest, AuthFlowError> {
+    let method = [Method::Get, Method::Post, Method::Put, Method::Patch, Method::Delete]
+        .into_iter()
+        .find(|m| m.as_str() == method)
+        .ok_or(AuthFlowError::InvalidInput("method"))?;
+    if !path.starts_with("/api/v1/") {
+        return Err(AuthFlowError::InvalidInput("path"));
+    }
+    let mut request = HttpRequest::get(path, RequestAuth::Session);
+    request.method = method;
+    request.body = body;
+    Ok(request)
 }
 
 enum Stage {
@@ -181,13 +211,7 @@ impl StepUp {
                     RequestAuth::Session,
                 )))
             }
-            Stage::AwaitFinish => {
-                if !resp.ok() {
-                    return Err(AuthFlowError::from_status(&resp));
-                }
-                let token = Zeroizing::new(resp.str_field("confirmation_token")?.to_owned());
-                Ok(StepUpStep::Confirmed(ConfirmToken(token)))
-            }
+            Stage::AwaitFinish => Ok(StepUpStep::Confirmed(ConfirmToken::from_answer(&resp)?)),
             Stage::Done => Err(AuthFlowError::WrongState),
         }
     }

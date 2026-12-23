@@ -10,18 +10,24 @@
 //!   (`/api/v1/auth/confirm-opaque-*`), optionally bound to a purpose (`cli_device_approval` + the
 //!   code). There is no plaintext-password path: an account without an OPAQUE credential is an
 //!   error ([`AuthFlowError::OpaqueUnavailable`]), never a fallback to `/auth/confirm`.
+//! - [`passkey_step_up`]: the same token from one of the account's own passkeys
+//!   (`/api/v1/auth/confirm-passkey-*`).
 //! - [`device`]: sign in with another device. The requesting side ([`device::DeviceRequest`])
 //!   speaks the `/api/v1/auth/cli` socket frames; the approving side ([`device::Approval`]) looks
 //!   the request up, steps up, claims the code and relays the keys encrypted to the requester's
 //!   ephemeral P-256 key ([`crate::cli_auth`]: ECDH, HKDF-SHA256, AES-256-GCM; the server is a
 //!   blind relay).
+//! - [`key_copy`]: opening the password copy of the master key after a password sign-in, and storing a
+//!   new one (`/api/v1/auth/password-wrap`).
+//! - [`key_proof_flow`]: proving that this session holds the master key (`/api/v1/auth/key-proof/*`).
 //!
 //! Secrets (password, session token, partial token, confirm token, master key) are held in
 //! [`Zeroizing`] buffers and never appear in a `Debug` print or an error. Errors are codes
 //! ([`AuthFlowError`]); a server body is never echoed.
 //!
-//! The confirm token a step-up mints is consumed by the flow that asked for it (the approval
-//! run puts it on its own claim request); no public API hands it to a caller as a value.
+//! The confirm token a step-up mints is good for one request. A flow that asked for it puts it on its
+//! own request (the approval run on its claim); a host that confirms a request of its own attaches it
+//! or takes the value, once ([`step_up::ConfirmToken`]).
 use std::fmt;
 
 use base64::Engine;
@@ -29,6 +35,9 @@ use zeroize::Zeroizing;
 
 pub mod account_signin;
 pub mod device;
+pub mod key_copy;
+pub mod key_proof_flow;
+pub mod passkey_step_up;
 pub mod sign_in;
 pub mod step_up;
 
