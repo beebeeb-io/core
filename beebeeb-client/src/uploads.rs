@@ -9,7 +9,7 @@ use std::{
 
 use beebeeb_api::routes::uploads::{CompleteRequest, InitRequest};
 use beebeeb_core::{
-    chunk_stream::{ChunkEncryptor, ExpectedChunkFormat, MAX_CHUNK_SIZE},
+    chunk_stream::{CHUNK_OVERHEAD, ChunkEncryptor, ExpectedChunkFormat, MAX_CHUNK_SIZE},
     encrypt::{encrypt_name_for_new_item, encrypt_name_for_new_item_version},
     item_id::NewItemId,
 };
@@ -259,6 +259,54 @@ pub struct UploadService {
     completion_handler: Mutex<Option<Arc<dyn UploadCompletionHandler>>>,
     /// The live backup service's lease ([`Self::lease_backup`]).
     backup_lease: Mutex<std::sync::Weak<()>>,
+}
+
+/// The part of a planner's state that says how far it is; the planner itself reads the rest.
+#[derive(Deserialize)]
+struct PlannerProgress {
+    chunk_size_bytes: u64,
+    next_encrypt_index: u32,
+    /// Encrypted and not yet accepted by the server; an accepted chunk is gone from here.
+    chunks: Vec<PlannerChunk>,
+}
+
+#[derive(Deserialize)]
+struct PlannerChunk {
+    len: u64,
+}
+
+impl PlannerProgress {
+    fn bytes_sent(&self, total: u64) -> u64 {
+        let encrypted = u64::from(self.next_encrypt_index)
+            .saturating_mul(self.chunk_size_bytes)
+            .min(total);
+        self.chunks.iter().fold(encrypted, |sent, chunk| {
+            sent.saturating_sub(chunk.len.saturating_sub(CHUNK_OVERHEAD))
+        })
+    }
+}
+
+impl UploadService {
+    /// How far an upload is: the bytes of the file that the server has, and those of the whole file. It moves by whole
+    /// chunks. `None` for an upload that is not there, failed or was cancelled, and while the screen is locked, as for
+    /// [`Self::list`].
+    pub fn upload_progress(&self, id: i64) -> Option<(u64, u64)> {
+        self.client.person_call(crate::LockedAction::ViewFiles).ok()?;
+        let transfer = self.store.lock().ok()?.transfer(id).ok()??;
+        if transfer.kind != UPLOAD_KIND || matches!(transfer.state, TransferState::Failed | TransferState::Cancelled) {
+            return None;
+        }
+        let record = decode_record(&transfer.payload).ok()?;
+        let total = record.source_identity.size_bytes;
+        if record.remote_completed || transfer.state == TransferState::Succeeded {
+            return Some((total, total));
+        }
+        let Some(planner) = record.planner else {
+            return Some((0, total));
+        };
+        let progress: PlannerProgress = serde_json::from_slice(&planner).ok()?;
+        Some((progress.bytes_sent(total), total))
+    }
 }
 
 fn source_identity(path: &Path) -> Result<UploadSourceIdentity, UploadServiceError> {
