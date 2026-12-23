@@ -48,6 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Thumbnails: the screen lock is asked again just before a readable thumbnail is stored; on a locked screen nothing is stored and the call answers `ScreenLocked`. `run_next` fetches none then and still makes and sends those of the device's own uploads.
 - `Client::restore_version` leaves other versions whose metadata does not open out of the count of the highest version counter; the current version and the highest counter this device remembers always count.
 - Backup: an upload whose file is published counts as completed, also when a later step failed or it was cancelled; the mark is sent again at each pass until the server took it, and does not hold up the pass.
+- `SignupCeremony::skip_key_entry` wipes what the ceremony keeps for `key_entry_draft`. uniffi `SignupCeremonyHandle.account_created` and `beebeeb_client` sign-up, which give no draft, call it; a web page that makes no key entry calls `abandon` after `accountCreated`.
 
 ### Added (key entry)
 

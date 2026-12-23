@@ -5024,7 +5024,14 @@ impl SignupCeremonyHandle {
     /// The server accepted `register-finish`. Returns the master key as a
     /// handle (the bytes never cross FFI); the ceremony wipes everything else.
     pub fn account_created(&self) -> Result<Arc<MasterKeyHandle>, OnboardingError> {
-        let key = self.with(|c| c.account_created())?;
+        // This handle gives no key entry draft: nothing is kept for one.
+        let key = self.with(|c| {
+            let key = c.account_created();
+            if key.is_ok() {
+                c.skip_key_entry();
+            }
+            key
+        })?;
         Ok(MasterKeyHandle::new(key))
     }
 }
