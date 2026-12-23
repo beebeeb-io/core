@@ -35,7 +35,8 @@ default = [
 native-transport = ["dep:reqwest"]
 runtime-multi-thread = ["tokio/rt-multi-thread"]
 runtime-lightweight = []
-store = ["dep:beebeeb-store", "dep:beebeeb-types"]
+# The store's services check a change against the file's row, which `files` reads.
+store = ["dep:beebeeb-store", "files"]
 auth = []
 devices = []
 files = ["dep:beebeeb-types"]
