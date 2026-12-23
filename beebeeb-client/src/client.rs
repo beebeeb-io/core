@@ -52,6 +52,9 @@ impl ClientConfig {
     }
 }
 
+#[cfg(feature = "auth")]
+mod retired;
+
 struct Authentication {
     token: Zeroizing<String>,
     expected_user: String,
@@ -589,7 +592,7 @@ impl Client {
     /// same step: the key is wiped here, the generation advances (every key copy handed out
     /// is stale and wiped when its holder drops it), work stops. Returns the new generation
     /// and the retired token with its account, which the caller may use for one request only:
-    /// ending that session at the server ([`Self::end_retired_session`]). A signed-out app
+    /// ending that session at the server ([`Self::end_replaced_session`]). A signed-out app
     /// has nothing to close: the refusal is returned and nothing is taken.
     #[cfg(feature = "auth")]
     pub(crate) fn drop_key_for_vault_lock(
@@ -610,18 +613,6 @@ impl Client {
             self.events.emit(EngineEvent::WorkStopped);
         }
         Ok(closed)
-    }
-
-    /// Ends a session this process no longer uses (a vault lock's, or the one a strong unlock
-    /// replaced) with that session's own token. It is the only request a retired token makes,
-    /// and its refusal raises no event: a session that is already gone is the goal.
-    #[cfg(feature = "auth")]
-    pub(crate) async fn end_retired_session(&self, token: &str, owner: &str) -> Result<(), ClientError> {
-        let endpoint = beebeeb_api::routes::auth::logout();
-        let builder = self.request_builder().with_auth(token, owner);
-        let request = endpoint.build(&builder, &())?;
-        let answer = self.transport.send(request, endpoint.max_response_bytes()).await?;
-        endpoint.parse(answer).map(|_| ()).map_err(ClientError::Api)
     }
 
     /// The server no longer accepts the session a request of `generation` was sent with. The

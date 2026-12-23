@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `beebeeb-client`: `lock_vault` and `unlock_known_device` end the session they replace with `keep_installs: true` (`beebeeb_api::routes::auth::logout_keeping_installs`), so the install of the app at the server, and what hangs on it, is still there after the unlock. A sign-out ends the install as before.
 - Sign-up creates the master key first, then the password: `SignupCeremony::set_password` is refused with `StepNotDone` until the 12 words are confirmed or adopted; new `PRE_ACCOUNT_CEREMONY_ORDER` (wasm `ceremonyStepOrder`, uniffi `ceremony_step_order`); `CeremonyStep` order is now verify email, save, confirm, password, create. Texts, the master key kit (title "Your Beebeeb master key") and docs say "master key" for the 12 words; identifiers, error codes and wire strings are unchanged.
 
 ### Added

@@ -567,7 +567,9 @@ check record and wrong-try rule `beebeeb_core::screen_lock`, and the service on 
   (`Session::stored_token_for_app`, the key entry is not read) and needs no proof.
 - **The replaced session.** `lock_vault` ends its session at the server, best effort, with that
   session's own token; `unlock_known_device` ends the stored session it replaced after the new one is
-  installed.
+  installed. Both say `keep_installs` (`end_replaced_session`): the install of the app at the server
+  stays, without a session, and the app registers it again after the unlock with the same `install_id`.
+  A sign-out never says it (`end_retired_session`, `execute_retired_logout`): it ends the install.
 - **The password path is one switch,** `ClientConfig::lock_password_path`, default off. Off: no stretch
   at sign-in, no record, no proof request, and `unlock_screen_with_password` and
   `set_ask_password_at_start` answer `PasswordCheckUnavailable` (a setting that could be turned on but
