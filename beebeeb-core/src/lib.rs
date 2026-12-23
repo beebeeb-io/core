@@ -1,5 +1,6 @@
 pub mod account_flows;
 pub mod api_error;
+pub mod app_pin;
 pub mod archives;
 pub mod auth_flow;
 pub mod backup;
@@ -10,6 +11,7 @@ pub mod client_meta;
 pub mod constellation;
 pub mod contact_keys;
 pub mod device_link;
+pub mod device_seal;
 pub mod direct_transfer;
 pub mod download;
 pub mod encrypt;
@@ -29,6 +31,7 @@ pub mod kdf;
 pub mod key_proof;
 #[cfg(test)]
 mod label_table_tests;
+pub mod live_rules;
 pub mod local_seal;
 pub mod media;
 pub mod metadata_wire;

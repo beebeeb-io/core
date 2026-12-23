@@ -23,7 +23,7 @@ use std::{
 };
 
 use beebeeb_api::{Answer, ApiError, Header, Method};
-use beebeeb_core::product_keys::is_product_slug;
+use beebeeb_core::live_rules::{self, LiveClose};
 use futures_util::{SinkExt, StreamExt};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
@@ -43,24 +43,12 @@ use crate::{Client, ClientError, EngineEvent, ProductCall, TransportError};
 
 /// How long opening may take, once the connection is there.
 pub(crate) const LIVE_OPEN_WAIT: Duration = Duration::from_secs(20);
-/// The server pings every 30 seconds.
-const SILENCE: Duration = Duration::from_secs(75);
-/// With `idle` it pings every 4 minutes.
-const SILENCE_IDLE: Duration = Duration::from_secs(9 * 60);
 /// What waited while the caller was away is read before a socket counts as dead.
 const CATCHING_UP: Duration = Duration::from_secs(5);
 /// How often a wait looks whether the device slept meanwhile.
 const LOOK_AGAIN: Duration = Duration::from_secs(15);
 const ACK_WAIT: Duration = Duration::from_secs(20);
 const CLOSE_WAIT: Duration = Duration::from_secs(2);
-/// A frame has numbers and ids only.
-const MAX_FRAME_BYTES: usize = 64 * 1024;
-const MAX_PRODUCTS: usize = 6;
-
-const SESSION_ENDED: u16 = 4001;
-const SIGNALS_MISSED: u16 = 4002;
-const REPLACED: u16 = 4003;
-const REFUSED: u16 = 1008;
 
 /// What to listen to.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -86,9 +74,7 @@ pub struct LiveFrame {
 
 impl LiveFrame {
     fn read(text: String) -> Option<Self> {
-        let mut frame: serde_json::Value = serde_json::from_str(&text).ok()?;
-        let kind = frame.get("type")?.as_str()?.to_owned();
-        let data = frame.get_mut("data").map(serde_json::Value::take).unwrap_or_default();
+        let live_rules::LiveFrame { kind, data } = live_rules::LiveFrame::read(&text)?;
         Some(Self { kind, data, text })
     }
 }
@@ -134,12 +120,12 @@ pub struct LiveEnd {
 
 impl LiveEnd {
     fn from_server(code: Option<u16>) -> Self {
-        let reason = match code {
-            Some(SESSION_ENDED) => LiveEndReason::SessionEnded,
-            Some(SIGNALS_MISSED) => LiveEndReason::SignalsMissed,
-            Some(REPLACED) => LiveEndReason::Replaced,
-            Some(REFUSED) => LiveEndReason::Refused,
-            _ => LiveEndReason::Broken,
+        let reason = match LiveClose::of(code) {
+            LiveClose::SessionEnded => LiveEndReason::SessionEnded,
+            LiveClose::SignalsMissed => LiveEndReason::SignalsMissed,
+            LiveClose::Replaced => LiveEndReason::Replaced,
+            LiveClose::Refused => LiveEndReason::Refused,
+            LiveClose::Broken => LiveEndReason::Broken,
         };
         Self { reason, code }
     }
@@ -267,7 +253,7 @@ impl ProductLive {
         let Some(socket) = self.socket.as_mut() else {
             return Err(LiveEnd::here(LiveEndReason::Broken));
         };
-        let said = socket.send_text(format!(r#"{{"type":"ack","seq":{seq}}}"#));
+        let said = socket.send_text(live_rules::live_ack(seq));
         match timeout(ACK_WAIT, said).await {
             Ok(Ok(())) => Ok(()),
             // Not written down as the end: the code the server closed with may still be waiting to be read.
@@ -342,18 +328,19 @@ impl Client {
     }
 
     async fn connect_live(&self, request: LiveRequest, account: Option<&str>) -> Result<ProductLive, ClientError> {
-        let path = live_path(&request).ok_or(TransportError::Configuration)?;
+        let path = live_rules::live_path(&request.products, request.device_id.as_deref(), request.idle)
+            .ok_or(TransportError::Configuration)?;
         // Listening begins before the session is read, so no change falls in between.
         let (account_events, generation) = self.watch_account();
         let (session, opened_for) = self.session_headers(account)?;
         let call = ProductCall::new(Method::Get, path, session, Vec::new());
-        let opening = self.transport().open_live(call, MAX_FRAME_BYTES).await?;
+        let opening = self.transport().open_live(call, live_rules::LIVE_MAX_FRAME_BYTES).await?;
         if opened_for != self.generation() {
             return Err(ClientError::StaleAccount);
         }
         match opening {
             LiveOpening::Open(socket) => {
-                let silence = if request.idle { SILENCE_IDLE } else { SILENCE };
+                let silence = Duration::from_millis(live_rules::live_silence_ms(request.idle));
                 Ok(ProductLive {
                     socket: Some(socket),
                     end: None,
@@ -383,23 +370,6 @@ impl Client {
             }),
         }
     }
-}
-
-/// The address of the socket. Everything in it is a slug, an id or a digit; the session never is.
-fn live_path(request: &LiveRequest) -> Option<String> {
-    let products = &request.products;
-    if products.is_empty() || products.len() > MAX_PRODUCTS || !products.iter().all(|slug| is_product_slug(slug)) {
-        return None;
-    }
-    let mut path = format!("/api/v1/live?products={}", products.join(","));
-    if let Some(device_id) = &request.device_id {
-        let device_id = uuid::Uuid::parse_str(device_id).ok()?;
-        path.push_str(&format!("&device={}", device_id.hyphenated()));
-    }
-    if request.idle {
-        path.push_str("&idle=1");
-    }
-    Some(path)
 }
 
 /// A fresh `Sec-WebSocket-Key`.

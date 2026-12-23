@@ -121,9 +121,36 @@ server's catalogue; until then such an app names the plans and sells none.
 
 ## The live connection (P 15)
 
-`src/live_rules.rs`
+`src/live_rules.rs`. The rules only: the packages keep their own socket, clock and timer.
 
-- `LiveRules`: the rules for silence, close codes and coming back, for an app that has its own socket
+- `LiveRules::new() -> Arc<LiveRules>`
+- `LiveRules::request(products: Vec<String>, device_id: Option<String>, idle: bool) -> Option<LiveRequestFfi>`;
+  `LiveRequestFfi { path: String, silence_ms: u64, longest_frame_bytes: u32 }`
+- `LiveRules::read_frame(text: String) -> Option<LiveFrameFfi>`; `LiveFrameFfi { kind: String, data_json: String, ack_text: Option<String> }`
+- `LiveRules::closed(close_code: Option<u16>, held_ms: u64, random: u32) -> LiveNextFfi`
+- `LiveRules::silent(held_ms: u64, random: u32) -> LiveNextFfi`
+- `LiveRules::refused(status: u16, retry_after_secs: Option<u64>, random: u32) -> LiveNextFfi`
+- `LiveRules::reset()`
+- `LiveNextFfi { ComeBack { after_ms: u64 }, ReadAgain { after_ms: u64 }, Wait { after_ms: u64 }, WhenUsed,
+  AskWho { after_ms: u64, install_refused: bool }, NotThere { after_ms: u64 } }`
+
+How an app uses it. Nothing here is slow.
+
+- `new`: one object for one connection that is kept open, for as long as it is; it counts the failures in a row.
+- `request`: before each connection. Send the session in the `Authorization` header, never in the path. Nil: no product, more than six, or a
+  slug or device id that is not one; do not connect.
+- `read_frame`: each text that comes. Nil: pass it over. After fetching what a `wake` stands for, send `ack_text` over the same socket; on a
+  later one or for another account it would acknowledge something else, so do not keep it longer than the socket.
+- `closed`, `silent`, `refused`: exactly one of them, once, after each end; never for an end the app made itself (another session or network,
+  nobody listens). `held_ms` counts from the opening, on a clock that goes on while the device sleeps. `random` is 0 to 999, drawn each time.
+  `closed` with nil and 0 is also for a try that got no answer at all. A minute of being connected begins the waiting at one second again.
+- `reset`: after another session or another network, then connect at once.
+- After every new connection the app reads everything once, whatever the last end was: the server keeps only a `wake`.
+- Only another session ends every wait. Another network or using the app again also ends that of `ComeBack` and `ReadAgain`, never that of `Wait`.
+- `AskWho`: one `GET /api/v1/products`; `session_answer_meaning` says what its answer means. Do not sign out on the close code alone.
+
+Not made: `product_live` with a socket in Rust. Both packages have a socket of their own that follows the network and the state of the app, and
+core's other flows have no network code either.
 
 ## Fields core reads that a server may not send yet
 
