@@ -180,17 +180,48 @@ Not made:
 
 ## Creating and recovering an account (A 7, 8, 9, 28, 29; P 10, 11, 12)
 
-`src/signup_flow.rs`
+`src/signup_flow.rs`. The errors are `SignupFlowFfiError.Flow { code, retry_after_secs }`.
 
 - `signup_policy_parse(response: AuthHttpResponse) -> Result<SignupPolicyFfi, SignupFlowFfiError>`;
-  `SignupPolicyFfi { min_length, code_length, code_ttl_secs, resend_after_secs: u32, terms_version, terms_url, privacy_url: Option<String> }`
-- `SignupFlowHandle::check_password(password, confirmation) -> Result<PasswordEvaluationDto, …>`
-- `SignupFlowHandle::on_register_unanswered(session: Option<AuthHttpResponse>) -> Result<Option<SignupCreatedFfi>, …>`
-- `SignupFlowHandle::set_hardware_id(hardware_id: String) -> Result<(), …>`
-- New codes: `signup_web_only`, `region_unavailable`, `disposable_email`, `account_exists`, `terms_version_stale`; `pilot_key_required` also from `on_code_sent`
-- `PhraseRecoveryHandle::on_finalize_unanswered(session: Option<AuthHttpResponse>) -> Result<Option<RecoveredFfi>, …>`
+  `SignupPolicyFfi { min_length, code_length, code_ttl_secs, resend_after_secs: u32, terms_version, terms_url, privacy_url: Option<String> }`.
+  Give it the answer to `signup_policy_request()`, and give the same answer to the constructor of the flow. A link is none when it is not ours.
+- `SignupFlowHandle::check_password(password, confirmation) -> Result<PasswordEvaluationDto, …>`.
+  In any step, after `breach_request` and `on_breach_response` for the same password. It keeps nothing: the app holds the password until
+  `set_password` after the words, and lets go of it there. Each new `breach_request` replaces the one before it.
+- `SignupFlowHandle::set_hardware_id(hardware_id: String) -> Result<(), …>`.
+  A UUID, always the same on this device, once before `on_register_start`; a server can refuse to make an account without it. Anything else
+  is `invalid_hardware_id`. `wipe()` forgets it.
+- `SignupFlowHandle::on_register_unanswered(session: Option<AuthHttpResponse>) -> Result<Option<SignupCreatedFfi>, …>`.
+  When the request of `on_register_start` got no answer: sign in with the new password (`SignInFlow`). It worked: give the last answer of that
+  sign-in, unchanged, and store what comes back once `KeyProofFlow` has proven the key. `invalid_credentials`: give none, then `register_start()`
+  again; the words and the password are kept. No answer to the sign-in either: call nothing yet and sign in again later. With none it also
+  serves a lost answer to `register_start()`.
+- Codes that trying again does not change, from `on_code_sent`, `on_code_verified`, `on_register_start` and `on_register_finish`:
+  `signup_web_only`, `region_unavailable`, `disposable_email`, `account_exists` (go to signing in), `terms_version_stale`,
+  `pilot_key_required`. After `terms_version_stale` a new flow is needed: read the policy again and show the new terms.
+- `PhraseRecoveryHandle::on_finalize_unanswered(session: Option<AuthHttpResponse>) -> Result<Option<RecoveredFfi>, …>`.
+  The same for the request of `on_register_response`. The sign-in may end in `SecondFactor`: that answer is given here as well, and
+  `RecoveredFfi::SecondFactor` comes back. After none, `set_password` can be called again with the same words; `recovery_expired` then says that
+  the server had finished after all, so sign in with the new password or start the recovery again. With none it also serves a lost answer to
+  `set_password`.
 - Two-factor after a new password: `RecoveredFfi::SecondFactor`, then `PhraseRecoveryHandle::verify_request(code: String) -> Result<AuthHttpRequest, …>` and
-  `on_verify_response(response) -> Result<RecoveredFfi, …>`. `RecoveredFfi::SignInRequired` stays for an older server.
+  `on_verify_response(response) -> Result<RecoveredFfi, …>`, which gives `SignedIn` with the session and the key.
+  The app MUST send `capabilities` of the request that `on_register_response` gives; without that header the answer is `SignInRequired`. The code
+  is 6 digits or a backup code of 8, else `invalid_input` and nothing is sent. The step lasts five minutes on the server. After `wrong_code`,
+  `rate_limited`, `password_locked` and `server` the next code can follow; `partial_token_expired` and `account_deleted` end the flow and wipe the
+  key. The password is changed by then, so signing in is always the way on; offer it next to a wrong code. Keep the handle, not the key.
+- `RecoveredFfi::SignInRequired` stays for an older server and for a request without the header.
+- Slow (roughly a second, not on the main thread): `phrase_words()` the first time, `adopt_phrase`, the constructor of `PhraseRecoveryHandle`, and
+  `on_register_start` and `on_register_response` (the password is stretched).
+
+For Rust (`beebeeb_account`): `recovery::recover_finish` fails with `second_factor_required` and `recovery::recover_verify(http, code)` goes on. A
+transport says that it can with `AccountHttp::declares_capabilities() -> true`, once its `request_with_headers` sends the header and its app calls
+`recover_verify`. The default is no: nothing is declared and it stays `sign_in_required`.
+For the web: `PhraseRecovery.onFinalizeResponse` can give `{kind: "second_factor"}`, then `verifyRequest(code)` and `onVerifyResponse(…)`; only for a page
+that sends `capabilities` of the request as the header.
+
+Not made: the emailed way to a new password (`/api/v1/auth/set-password-opaque-register` and `set-password-finish`). Core sends it nowhere, so there
+is nothing to declare; it belongs to the web page that the link opens.
 
 ## Account settings and deleting (A 15 to 21, 27, 30, 31; P 25, 26, 27, 31 to 36)
 
@@ -296,3 +327,8 @@ Signing in and confirming, all of them the code of a refusal, in `error` or `cod
   `-finish`, `POST /api/v1/auth/confirm-passkey-start` and `-finish`: `password_locked` or `account_locked`, with the header `Retry-After` or
   `retry_after_secs` (whole seconds) beside the code.
 - `POST /api/v1/auth/2fa/verify`: `partial_token_expired`.
+
+Creating and recovering an account:
+
+- `POST /api/v1/auth/2fa/verify` during a recovery: `partial_token_expired`, as in signing in. Until it is sent an expired step is `wrong_code`, also for a
+  right code.
