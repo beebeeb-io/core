@@ -37,7 +37,8 @@
 //! is not ported. Web takes the same refusal when its upgrade runner is absent. Nothing is written.
 //!
 //! A host with a tree of its own names the rows it shows ([`FolderShare::take_only`]): only those
-//! get a key, whatever else the server lists.
+//! get a key, whatever else the server lists. A file that came through a file request gets none there
+//! either: its content is under a key of its sender, which no folder key opens.
 use std::collections::{HashMap, VecDeque};
 
 use serde_json::{Value, json};
@@ -187,7 +188,8 @@ pub struct FolderShare {
     active: Vec<SentInvite>,
     peer_key: PeerKeyExpectation,
     rows: FolderRows,
-    left_out: usize,
+    not_shown: usize,
+    under_senders_key: usize,
 }
 
 impl std::fmt::Debug for FolderShare {
@@ -251,12 +253,13 @@ impl FolderShare {
             active: Vec::new(),
             peer_key: PeerKeyExpectation::NotCompared,
             rows: FolderRows::AsListed,
-            left_out: 0,
+            not_shown: 0,
+            under_senders_key: 0,
         })
     }
 
     /// Says which rows get a key, right after the start. One that is left out is not looked into.
-    /// When the server lists rows and none of them is taken, the flow ends in
+    /// When the server lists rows and this device shows none of them, the flow ends in
     /// [`ShareFlowError::Protocol`] and nothing is shared.
     pub fn take_only(&mut self, rows: FolderRows) {
         self.rows = rows;
@@ -264,7 +267,7 @@ impl FolderShare {
 
     /// How many rows the server listed that got no key.
     pub fn left_out(&self) -> usize {
-        self.left_out
+        self.not_shown + self.under_senders_key
     }
 
     /// A person share of a folder (web `share-dialog.tsx` folder branch).
@@ -422,7 +425,11 @@ impl FolderShare {
                     let id = super::canonical_item_id(id, "child id")?.to_owned();
                     let is_folder = file.get("is_folder").and_then(Value::as_bool).unwrap_or(false);
                     if !self.rows.takes(&id, &parent, is_folder) {
-                        self.left_out += 1;
+                        self.not_shown += 1;
+                        continue;
+                    }
+                    if matches!(self.rows, FolderRows::Shown(_)) && is_under_senders_key(file) {
+                        self.under_senders_key += 1;
                         continue;
                     }
                     if is_folder {
@@ -447,7 +454,7 @@ impl FolderShare {
                         };
                         Ok(send(request))
                     }
-                    None if children.is_empty() && self.left_out > 0 => {
+                    None if children.is_empty() && self.not_shown > 0 => {
                         Err(ShareFlowError::Protocol("no listed row is shown here"))
                     }
                     None => self.finish(children),
@@ -658,6 +665,15 @@ impl FolderShare {
         self.stage = Stage::AwaitInvite;
         Ok(send(HttpRequest::post(INVITES_PATH, body, RequestAuth::Session)))
     }
+}
+
+/// A row of a file request, renamed or not: the server lists its sealed content key with it.
+fn is_under_senders_key(row: &Value) -> bool {
+    ["sender_ephemeral_pubkey", "wrapped_content_key"].iter().all(|name| {
+        row.get(name)
+            .and_then(Value::as_str)
+            .is_some_and(|value| !value.is_empty())
+    })
 }
 
 fn custody_blob(resp: &HttpResponse) -> Option<String> {

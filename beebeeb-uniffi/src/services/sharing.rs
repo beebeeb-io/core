@@ -56,7 +56,7 @@ pub struct CreatedLinkData {
     pub link: SecretString,
     pub display: SecretString,
     /// A folder link: how many items in the folder are not shared, because this device does not show
-    /// them there yet.
+    /// them there yet or because they came through a file request.
     pub left_out: u32,
 }
 
@@ -737,7 +737,7 @@ pub fn map_share_error(error: ShareServiceError) -> ServiceError {
                 ServiceError::Unavailable
             }
         },
-        ShareServiceError::KeyUnavailable => ServiceError::InvalidInput,
+        ShareServiceError::KeyUnavailable => ServiceError::KeyUnavailable,
         ShareServiceError::ContactKeyChanged => ServiceError::ShareRefused {
             code: "peer_key_changed".to_owned(),
         },
@@ -829,7 +829,7 @@ mod share_error_tests {
         ));
         assert!(matches!(
             map_share_error(ShareServiceError::KeyUnavailable),
-            ServiceError::InvalidInput
+            ServiceError::KeyUnavailable
         ));
         let expired = ClientError::Api(ApiError::Server(ServerError::parse_body(
             401,

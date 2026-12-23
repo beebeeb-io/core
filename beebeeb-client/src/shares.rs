@@ -43,8 +43,9 @@ pub enum ShareServiceError {
     Flow(#[from] ShareFlowError),
     #[error("the contact key changed; confirm the new identity before sharing")]
     ContactKeyChanged,
-    /// A foreign item's key comes from its owner envelope or a folder wrap, which this service does
-    /// not hold. It is never derived, so the item is not shared from here.
+    /// The item is not under the account's own key: a foreign item's key comes from its owner envelope
+    /// or a folder wrap and is never derived, and the content of a file request's file, renamed or
+    /// not, is under its sender's. It is not shared from here, and nothing was sent.
     #[error("the key of this item is not available to share it")]
     KeyUnavailable,
     /// The app could not record that it saw a folder's custody record, so the request that would use
@@ -115,7 +116,7 @@ fn is_past(at: Option<&str>) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InviteAnswer {
     /// `left_out`: how many items in a shared folder got no key, because this device does not show
-    /// them there.
+    /// them there or because they came through a file request.
     Stored {
         invite_id: String,
         state: LinkState,
@@ -144,6 +145,7 @@ impl Client {
     ) -> Result<CreatedLink, ShareServiceError> {
         self.person_call(crate::LockedAction::ShareFiles)?;
         let session_key = self.held_key()?;
+        self.require_own_key(session_key.generation(), file_id).await?;
         let (mut flow, mut request) = {
             let file_key = owned_file_key(session_key.master_key(), file_id)?;
             CreateLink::start(app_url, file_id, session_key.master_key(), &file_key, options)?
@@ -155,6 +157,18 @@ impl Client {
                 LinkStep::Created(created) => return Ok(created),
             }
         }
+    }
+
+    /// Refuses a file whose content is not under the key derived for it. What a list or a sync said
+    /// about the row counts; one this process has not read yet is read first.
+    async fn require_own_key(&self, generation: u64, file_id: &str) -> Result<(), ShareServiceError> {
+        if matches!(item_class(file_id), Ok(ItemClass::Owner)) && !self.row_is_known(file_id) {
+            self.read_file_row(generation, file_id).await?;
+        }
+        if self.row_is_special(file_id) {
+            return Err(ShareServiceError::KeyUnavailable);
+        }
+        Ok(())
     }
 
     pub async fn my_share_links(&self) -> Result<shares::List, ClientError> {
@@ -199,6 +213,7 @@ impl Client {
         peer_key: PeerKeyExpectation,
     ) -> Result<InviteOutcome, ShareServiceError> {
         let session_key = self.held_key()?;
+        self.require_own_key(session_key.generation(), file_id).await?;
         let (mut flow, mut request) = {
             let file_key = owned_file_key(session_key.master_key(), file_id)?;
             let target = ShareTarget {
@@ -353,6 +368,7 @@ impl Client {
     ) -> Result<[u8; 32], ShareServiceError> {
         self.person_call(crate::LockedAction::ShareFiles)?;
         let session_key = self.held_key()?;
+        self.require_own_key(session_key.generation(), file_id).await?;
         let SealedApproval {
             request,
             recipient_public_key,
