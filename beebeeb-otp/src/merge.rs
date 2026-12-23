@@ -495,8 +495,8 @@ fn fresh_by_name<'a>(
     by_name
 }
 
-/// The pairs, the one that was here first. Of several on the account the oldest is taken: that is the one that stays
-/// when they are twins of each other as well.
+/// The pairs, the one that was here first. Of several on the account one on the list goes before one in the Trash, and
+/// then the oldest is taken: that is the one that stays when they are twins of each other as well.
 fn twin_codes(data: &VaultData, fresh: &BTreeSet<String>) -> Vec<(String, String)> {
     let mut there = fresh_by_name(data, fresh);
     let mut pairs = Vec::new();
@@ -509,7 +509,7 @@ fn twin_codes(data: &VaultData, fresh: &BTreeSet<String>) -> Vec<(String, String
             .iter()
             .enumerate()
             .filter(|(_, twin)| twin.body.same_code(body.secret.bytes(), &body.options))
-            .min_by(|(_, a), (_, b)| age(a).cmp(&age(b)))
+            .min_by(|(_, a), (_, b)| (a.in_trash(), age(a)).cmp(&(b.in_trash(), age(b))))
             .map(|(at, _)| at);
         if let Some(at) = oldest {
             pairs.push((here.id.clone(), twins.swap_remove(at).id.clone()));
@@ -680,14 +680,20 @@ pub(crate) fn drop_copies(data: &mut VaultData, fresh: &BTreeSet<String>) {
                         && knows_note(&item.body, &body.note)
                 });
             if let Some(item) = double {
-                doubles.push((item.id.clone(), copy.id.clone(), copy.edits));
+                doubles.push((item.id.clone(), copy.id.clone(), copy.edits, copy.body.clone()));
             }
         }
     }
-    for (stays, copy, edits) in &doubles {
+    for (stays, copy, edits, body) in &doubles {
+        // An old export can have brought the code back with a counter that was used already.
+        if let Ok(item) = data.item_mut(stays)
+            && item.body.raise_counter(body)
+        {
+            item.count_edit();
+        }
         hold_in_backup(data, stays, copy, *edits);
     }
-    let copies: BTreeSet<&str> = doubles.iter().map(|(_, copy, _)| copy.as_str()).collect();
+    let copies: BTreeSet<&str> = doubles.iter().map(|(_, copy, ..)| copy.as_str()).collect();
     data.items.retain(|item| !copies.contains(item.id.as_str()));
 }
 
@@ -724,6 +730,7 @@ pub(crate) fn put_away(data: &mut VaultData, id: &str, record: Bytes, edits: u64
                         )
                 })
             {
+                other.body.raise_counter(&body);
                 bring_back(other, now_ms);
                 let stays = other.id.clone();
                 hold_in_backup(data, &stays, id, edits);
