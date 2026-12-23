@@ -64,6 +64,29 @@ sealed with `seal_for_device`.
 - `KeyProofFlow::new(master_key: Arc<MasterKeyHandle>) -> Arc<Self>`, `start() -> Result<AuthHttpRequest, …>`,
   `on_response(response) -> Result<KeyProofStepFfi, …>`; `KeyProofStepFfi { Send { request }, Proven }`
 
+How an app uses them. `account_id` is the user id of `GET /api/v1/auth/me`; capitals do not matter. Every request goes on the signed-in session.
+The order after a password sign-in: open the copy, prove the key, then store a copy when there was none that opened.
+
+- `password_wrap_request`: right after a password sign-in. The server releases the copy for 10 minutes after one, also to a session that is not
+  proven yet; never after a passkey sign-in or to a session made in another way.
+- `password_wrap_open`: with the answer and the password of that sign-in. Slow (a second or more, 256 MB) when there is a copy, quick when there
+  is none: never on the main thread. None: go on to the 12 words or another device. `password_wrap_unreadable`: the same, and store a new copy
+  afterwards. Do not keep the answer: whoever has it can try passwords on it.
+- `PasswordWrapFlow`: after the key came from the 12 words, another device or a new account, when the app still has the password in hand. Send
+  `start()`, then every request `on_response` gives, until it gives none: four requests. `on_response` is slow on the second and on the third answer.
+  With the server's key proof on, the session must be proven first: a session that is not is refused (`server`). `invalid_credentials`: the
+  password is wrong. `password_wrap_stale`: it changed meanwhile, nothing is stored; ask for the new one. Any error ends the flow, and a new try is
+  a new object. A failed copy never undoes a sign-in. Core drops the password and its copy of the key when the last request is made; the app
+  drops its own then, and never keeps the request bodies.
+- `KeyProofFlow`: `start()`, then `on_response` twice. Quick. Send the second request at once: a challenge lives a minute and takes one answer.
+  `phrase_not_accepted`: not the key of this account, or the challenge was too old. The server answers 401 to both and also to a session that
+  ended just then, so ask `GET /api/v1/auth/me` before telling the person that the words are wrong. `key_binding_missing`: the server has no public
+  key of this account, which says nothing about the key. An error ends the flow; a new try is a new object.
+- A 401 on the other requests of these flows is `server`, never a wrong password: `session_answer_meaning` tells what it is.
+
+Not made: the email code for a new device in the key proof (`email_code_ticket`, and `hardware_identity_secret` in the answer). The wishes do not
+ask for it and `SignInFlow` sends no hardware id. A server that has that check on refuses the proof on a new device with 403, here `server`.
+
 ## Signing in and confirming (A 5, 6, 24, 25, 30; P 13, 29, 30)
 
 `src/auth_flow.rs`, `src/passkey.rs`
@@ -230,3 +253,5 @@ Other devices:
 - `GET /api/v1/auth/cli-pubkey`: `request.unusual_place` and `request.same_network` (true or false), beside `request.ip` and `request.country`.
 - The last frame on the socket `/api/v1/auth/cli`: `approved_by` (a text, the name of the approving device), at the top beside `nonce_b64`,
   `encrypted_payload_b64` and `browser_ecdh_public_b64`.
+
+The password copy and the key proof: none. The server sends every field these read.
