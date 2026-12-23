@@ -704,13 +704,14 @@ fn core_calls_the_ungated_twin_never_the_gated_call() {
         .collect();
     // `cancel`: a platform canceller's, an extraction's and the archive service's own.
     // `create_folder`: the archive driver's own method of that name. `open`: other types'
-    // (a device link, a range opener, a file). None is a gated call of the client.
+    // (a device link, a range opener, a file, and in `row_keys/member.rs` a sender's trusted key and
+    // a shared folder). None is a gated call of the client.
     assert_eq!(
         called,
         [
             ("cancel".to_owned(), 4),
             ("create_folder".to_owned(), 2),
-            ("open".to_owned(), 4)
+            ("open".to_owned(), 8)
         ]
     );
 }
