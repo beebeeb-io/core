@@ -1244,11 +1244,7 @@ external fun uniffi_beebeeb_uniffi_checksum_func_key_owner_request(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_key_owner_verdict(
 ): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_linking_key(
-): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_linking_payload(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_linking_words(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_parse_linking_payload(
 ): Short
@@ -1434,7 +1430,11 @@ external fun uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_open_folder_act
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_open_legacy_child_key(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_open_photo_preview(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_seal_folder_actor_name(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_seal_photo_preview(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_unwrap_folder_child(
 ): Short
@@ -1780,6 +1780,12 @@ external fun uniffi_beebeeb_uniffi_checksum_method_keyentryflowhandle_store_draf
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_keyentryflowhandle_store_words(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_linkingsession_agree(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_linkingsession_open(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_linkingsession_public_key(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_lockflowhandle_lock(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_lockflowhandle_lock_after_away(
@@ -1984,6 +1990,8 @@ external fun uniffi_beebeeb_uniffi_checksum_method_filepagehandle_next_cursor(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_filepagehandle_records(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_check_name_in(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_children_page(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_conflict_state(
@@ -2000,9 +2008,19 @@ external fun uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_empty_trash
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_get(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_get_shared(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_keep_both_name_in(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_list_page(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_move_entry(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_photo_days(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_photos_page(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_remember(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_rename(
 ): Short
@@ -2012,11 +2030,13 @@ external fun uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_restore_ver
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_search_page(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_shared_folder_page(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_storage_by_kind(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_storage_usage(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_trash(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_trash_page(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_versions(
 ): Short
@@ -2082,6 +2102,8 @@ external fun uniffi_beebeeb_uniffi_checksum_method_settingsservicehandle_set_ver
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_contactservicehandle_accept(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_contactservicehandle_accept_sender(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_contactservicehandle_observe(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_answer_invite(
@@ -2118,7 +2140,11 @@ external fun uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_sent_invit
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_set_invite_permission(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_shared_names(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_downloadeventstreamhandle_next(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_downloadservicehandle_open_sealed_file(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_downloadservicehandle_cancel(
 ): Short
@@ -2128,9 +2154,13 @@ external fun uniffi_beebeeb_uniffi_checksum_method_downloadservicehandle_events(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_downloadservicehandle_open(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_downloadservicehandle_range_reader(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_downloadservicehandle_read_range(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_downloadservicehandle_save_to(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_rangereaderhandle_read(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_thumbnailservicehandle_clear(
 ): Short
@@ -2140,7 +2170,13 @@ external fun uniffi_beebeeb_uniffi_checksum_method_thumbnailservicehandle_get(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_thumbnailservicehandle_run_next(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_thumbnailservicehandle_run_next_own(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_uploadeventstreamhandle_next(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_publish_all_keys(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_waiting_key_count(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_cancel(
 ): Short
@@ -2154,7 +2190,11 @@ external fun uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_list(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_pause(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_publish_pending(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_resume(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_retry(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_run_next(
 ): Short
@@ -2218,11 +2258,15 @@ external fun uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_on_register_
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_phrase_words(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_pilot_key_required(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_register_start(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_send_code(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_set_password(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_set_pilot_key(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_terms_request(
 ): Short
@@ -2301,6 +2345,8 @@ external fun uniffi_beebeeb_uniffi_checksum_constructor_chunkdecryptorhandle_for
 external fun uniffi_beebeeb_uniffi_checksum_constructor_chunkdecryptorhandle_from_file(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_constructor_keyentryflowhandle_new(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_constructor_linkingsession_new(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_constructor_lockflowhandle_at_start(
 ): Short
@@ -2605,7 +2651,11 @@ external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_open_folder_actor_nam
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_open_legacy_child_key(`ptr`: Long,`frame`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_open_photo_preview(`ptr`: Long,`fileId`: RustBuffer.ByValue,`previewSealed`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_seal_folder_actor_name(`ptr`: Long,`sharedFolderId`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_seal_photo_preview(`ptr`: Long,`fileId`: RustBuffer.ByValue,`blurhash`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_unwrap_folder_child(`ptr`: Long,`sharedFolderId`: RustBuffer.ByValue,`itemId`: RustBuffer.ByValue,`kind`: Byte,`nonce`: RustBuffer.ByValue,`ciphertext`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
@@ -3077,6 +3127,18 @@ external fun uniffi_beebeeb_uniffi_fn_method_keyentryflowhandle_store_draft(`ptr
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_keyentryflowhandle_store_words(`ptr`: Long,`master`: Long,`words`: RustBuffer.ByValue,`email`: RustBuffer.ByValue,`apiBase`: RustBuffer.ByValue,`userId`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_clone_linkingsession(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_free_linkingsession(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_beebeeb_uniffi_fn_constructor_linkingsession_new(uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_method_linkingsession_agree(`ptr`: Long,`theirPublic`: RustBuffer.ByValue,`sessionId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_linkingsession_open(`ptr`: Long,`sealed`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_linkingsession_public_key(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_clone_lockflowhandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_free_lockflowhandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -3367,26 +3429,38 @@ external fun uniffi_beebeeb_uniffi_fn_clone_fileservicehandle(`handle`: Long,uni
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_free_fileservicehandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
+external fun uniffi_beebeeb_uniffi_fn_method_fileservicehandle_check_name_in(`ptr`: Long,`store`: Long,`parentId`: RustBuffer.ByValue,`except`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`extension`: RustBuffer.ByValue,`kind`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_fileservicehandle_children_page(`ptr`: Long,`store`: Long,`parentId`: RustBuffer.ByValue,`sort`: RustBuffer.ByValue,`after`: RustBuffer.ByValue,`limit`: Short,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_method_fileservicehandle_conflict_state(`ptr`: Long,`fileId`: RustBuffer.ByValue,`local`: RustBuffer.ByValue,`remote`: RustBuffer.ByValue,`base`: RustBuffer.ByValue,`detectedAt`: Long,`now`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_method_fileservicehandle_create_folder(`ptr`: Long,`name`: RustBuffer.ByValue,`parentId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+external fun uniffi_beebeeb_uniffi_fn_method_fileservicehandle_create_folder(`ptr`: Long,`name`: RustBuffer.ByValue,`parentId`: RustBuffer.ByValue,`sharedFolderId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_fileservicehandle_delete_entries_forever(`ptr`: Long,`ids`: RustBuffer.ByValue,`confirmToken`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_fileservicehandle_delete_forever(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
-external fun uniffi_beebeeb_uniffi_fn_method_fileservicehandle_duplicate(`ptr`: Long,`store`: Long,`downloads`: Long,`uploads`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+external fun uniffi_beebeeb_uniffi_fn_method_fileservicehandle_duplicate(`ptr`: Long,`store`: Long,`downloads`: Long,`uploads`: Long,`id`: RustBuffer.ByValue,`sharedFolderId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_fileservicehandle_empty_trash(`ptr`: Long,`confirmToken`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_fileservicehandle_get(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_fileservicehandle_get_shared(`ptr`: Long,`store`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_fileservicehandle_keep_both_name_in(`ptr`: Long,`store`: Long,`parentId`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`isFolder`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_fileservicehandle_list_page(`ptr`: Long,`parentId`: RustBuffer.ByValue,`trashed`: Byte,`cursor`: RustBuffer.ByValue,`limit`: Short,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
-external fun uniffi_beebeeb_uniffi_fn_method_fileservicehandle_move_entry(`ptr`: Long,`id`: RustBuffer.ByValue,`parentId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+external fun uniffi_beebeeb_uniffi_fn_method_fileservicehandle_move_entry(`ptr`: Long,`id`: RustBuffer.ByValue,`parentId`: RustBuffer.ByValue,`sharedFolderId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_fileservicehandle_photo_days(`ptr`: Long,`store`: Long,`folderIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_fileservicehandle_photos_page(`ptr`: Long,`store`: Long,`folderIds`: RustBuffer.ByValue,`fromMs`: RustBuffer.ByValue,`untilMs`: RustBuffer.ByValue,`after`: RustBuffer.ByValue,`limit`: Short,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_method_fileservicehandle_remember(`ptr`: Long,`store`: Long,`page`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
 external fun uniffi_beebeeb_uniffi_fn_method_fileservicehandle_rename(`ptr`: Long,`id`: RustBuffer.ByValue,`newName`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_fileservicehandle_restore(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -3395,12 +3469,14 @@ external fun uniffi_beebeeb_uniffi_fn_method_fileservicehandle_restore_version(`
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_fileservicehandle_search_page(`ptr`: Long,`store`: Long,`query`: RustBuffer.ByValue,`filter`: RustBuffer.ByValue,`after`: RustBuffer.ByValue,`limit`: Short,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
+external fun uniffi_beebeeb_uniffi_fn_method_fileservicehandle_shared_folder_page(`ptr`: Long,`store`: Long,`sharedFolderId`: RustBuffer.ByValue,`folderId`: RustBuffer.ByValue,`cursor`: RustBuffer.ByValue,`limit`: Short,`custodySeen`: RustBuffer.ByValue,`custodyUnreadable`: Byte,`custody`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_fileservicehandle_storage_by_kind(`ptr`: Long,`store`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_fileservicehandle_storage_usage(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_fileservicehandle_trash(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
-external fun uniffi_beebeeb_uniffi_fn_method_fileservicehandle_trash_page(`ptr`: Long,`store`: Long,`after`: RustBuffer.ByValue,`limit`: Short,uniffi_out_err: UniffiRustCallStatus, 
-): Long
 external fun uniffi_beebeeb_uniffi_fn_method_fileservicehandle_versions(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_clone_searchservicehandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -3485,7 +3561,9 @@ external fun uniffi_beebeeb_uniffi_fn_clone_contactservicehandle(`handle`: Long,
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_free_contactservicehandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
-external fun uniffi_beebeeb_uniffi_fn_method_contactservicehandle_accept(`ptr`: Long,`contactId`: RustBuffer.ByValue,`observedAt`: Long,uniffi_out_err: UniffiRustCallStatus, 
+external fun uniffi_beebeeb_uniffi_fn_method_contactservicehandle_accept(`ptr`: Long,`contactId`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`observedAt`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_beebeeb_uniffi_fn_method_contactservicehandle_accept_sender(`ptr`: Long,`email`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`observedAt`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 external fun uniffi_beebeeb_uniffi_fn_method_contactservicehandle_observe(`ptr`: Long,`contactId`: RustBuffer.ByValue,`observedAt`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -3493,7 +3571,7 @@ external fun uniffi_beebeeb_uniffi_fn_clone_shareservicehandle(`handle`: Long,un
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_free_shareservicehandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
-external fun uniffi_beebeeb_uniffi_fn_method_shareservicehandle_answer_invite(`ptr`: Long,`store`: Long,`inviteId`: RustBuffer.ByValue,`accept`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+external fun uniffi_beebeeb_uniffi_fn_method_shareservicehandle_answer_invite(`ptr`: Long,`store`: Long,`inviteId`: RustBuffer.ByValue,`accept`: Byte,`itemId`: RustBuffer.ByValue,`email`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_shareservicehandle_close_file_request(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
@@ -3501,7 +3579,7 @@ external fun uniffi_beebeeb_uniffi_fn_method_shareservicehandle_create_file_requ
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_shareservicehandle_create_folder_invite(`ptr`: Long,`store`: Long,`folderId`: RustBuffer.ByValue,`email`: RustBuffer.ByValue,`sharedFoldersWrite`: Byte,`custodySeen`: RustBuffer.ByValue,`custodyUnreadable`: Byte,`custody`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_method_shareservicehandle_create_folder_link(`ptr`: Long,`appUrl`: RustBuffer.ByValue,`folderId`: RustBuffer.ByValue,`accessLevel`: RustBuffer.ByValue,`label`: RustBuffer.ByValue,`expiresInHours`: RustBuffer.ByValue,`capBytes`: RustBuffer.ByValue,`maxOpens`: RustBuffer.ByValue,`passphrase`: RustBuffer.ByValue,`custodySeen`: RustBuffer.ByValue,`custodyUnreadable`: Byte,`custody`: Long,uniffi_out_err: UniffiRustCallStatus, 
+external fun uniffi_beebeeb_uniffi_fn_method_shareservicehandle_create_folder_link(`ptr`: Long,`store`: Long,`appUrl`: RustBuffer.ByValue,`folderId`: RustBuffer.ByValue,`accessLevel`: RustBuffer.ByValue,`label`: RustBuffer.ByValue,`expiresInHours`: RustBuffer.ByValue,`capBytes`: RustBuffer.ByValue,`maxOpens`: RustBuffer.ByValue,`passphrase`: RustBuffer.ByValue,`custodySeen`: RustBuffer.ByValue,`custodyUnreadable`: Byte,`custody`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_shareservicehandle_create_invite(`ptr`: Long,`store`: Long,`fileId`: RustBuffer.ByValue,`email`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -3513,7 +3591,7 @@ external fun uniffi_beebeeb_uniffi_fn_method_shareservicehandle_folder_activity(
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_shareservicehandle_folder_links(`ptr`: Long,`appUrl`: RustBuffer.ByValue,`folderId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_method_shareservicehandle_incoming_invites(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+external fun uniffi_beebeeb_uniffi_fn_method_shareservicehandle_incoming_invites(`ptr`: Long,`store`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_shareservicehandle_my_links(`ptr`: Long,`appUrl`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -3527,6 +3605,8 @@ external fun uniffi_beebeeb_uniffi_fn_method_shareservicehandle_sent_invites(`pt
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_shareservicehandle_set_invite_permission(`ptr`: Long,`inviteId`: RustBuffer.ByValue,`permission`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
+external fun uniffi_beebeeb_uniffi_fn_method_shareservicehandle_shared_names(`ptr`: Long,`store`: Long,`inviteIds`: RustBuffer.ByValue,`custodySeen`: RustBuffer.ByValue,`custodyUnreadable`: Byte,`custody`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_clone_downloadeventstreamhandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_free_downloadeventstreamhandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -3537,6 +3617,8 @@ external fun uniffi_beebeeb_uniffi_fn_clone_downloadservicehandle(`handle`: Long
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_free_downloadservicehandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
+external fun uniffi_beebeeb_uniffi_fn_method_downloadservicehandle_open_sealed_file(`ptr`: Long,`fileId`: RustBuffer.ByValue,`nameEncrypted`: RustBuffer.ByValue,`chunkSizeBytes`: Long,`sealedPath`: RustBuffer.ByValue,`outputPath`: RustBuffer.ByValue,`expectedSize`: RustBuffer.ByValue,`sharedWithMe`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
 external fun uniffi_beebeeb_uniffi_fn_method_downloadservicehandle_cancel(`ptr`: Long,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 external fun uniffi_beebeeb_uniffi_fn_method_downloadservicehandle_clear_cache(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -3545,9 +3627,17 @@ external fun uniffi_beebeeb_uniffi_fn_method_downloadservicehandle_events(`ptr`:
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_method_downloadservicehandle_open(`ptr`: Long,`file`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_downloadservicehandle_range_reader(`ptr`: Long,`file`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Long
 external fun uniffi_beebeeb_uniffi_fn_method_downloadservicehandle_read_range(`ptr`: Long,`file`: RustBuffer.ByValue,`start`: Long,`end`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_downloadservicehandle_save_to(`ptr`: Long,`file`: RustBuffer.ByValue,`directory`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_clone_rangereaderhandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_free_rangereaderhandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_beebeeb_uniffi_fn_method_rangereaderhandle_read(`ptr`: Long,`start`: Long,`end`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_clone_thumbnailservicehandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
@@ -3561,6 +3651,8 @@ external fun uniffi_beebeeb_uniffi_fn_method_thumbnailservicehandle_get(`ptr`: L
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_thumbnailservicehandle_run_next(`ptr`: Long,`network`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_thumbnailservicehandle_run_next_own(`ptr`: Long,`network`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_clone_uploadeventstreamhandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_free_uploadeventstreamhandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -3571,6 +3663,10 @@ external fun uniffi_beebeeb_uniffi_fn_clone_uploadservicehandle(`handle`: Long,u
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_free_uploadservicehandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
+external fun uniffi_beebeeb_uniffi_fn_method_uploadservicehandle_publish_all_keys(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Int
+external fun uniffi_beebeeb_uniffi_fn_method_uploadservicehandle_waiting_key_count(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Int
 external fun uniffi_beebeeb_uniffi_fn_method_uploadservicehandle_cancel(`ptr`: Long,`id`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 external fun uniffi_beebeeb_uniffi_fn_method_uploadservicehandle_enqueue(`ptr`: Long,`data`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -3583,7 +3679,11 @@ external fun uniffi_beebeeb_uniffi_fn_method_uploadservicehandle_list(`ptr`: Lon
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_uploadservicehandle_pause(`ptr`: Long,`id`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Byte
+external fun uniffi_beebeeb_uniffi_fn_method_uploadservicehandle_publish_pending(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
 external fun uniffi_beebeeb_uniffi_fn_method_uploadservicehandle_resume(`ptr`: Long,`id`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Byte
+external fun uniffi_beebeeb_uniffi_fn_method_uploadservicehandle_retry(`ptr`: Long,`id`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Byte
 external fun uniffi_beebeeb_uniffi_fn_method_uploadservicehandle_run_next(`ptr`: Long,`limit`: Int,`network`: RustBuffer.ByValue,`transport`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Int
@@ -3687,12 +3787,16 @@ external fun uniffi_beebeeb_uniffi_fn_method_signupflowhandle_on_register_start(
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_signupflowhandle_phrase_words(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_signupflowhandle_pilot_key_required(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Byte
 external fun uniffi_beebeeb_uniffi_fn_method_signupflowhandle_register_start(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_signupflowhandle_send_code(`ptr`: Long,`email`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_signupflowhandle_set_password(`ptr`: Long,`password`: RustBuffer.ByValue,`confirmation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_signupflowhandle_set_pilot_key(`ptr`: Long,`key`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
 external fun uniffi_beebeeb_uniffi_fn_method_signupflowhandle_terms_request(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_signupflowhandle_verify_code(`ptr`: Long,`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -3975,11 +4079,7 @@ external fun uniffi_beebeeb_uniffi_fn_func_key_owner_request(`check`: RustBuffer
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_key_owner_verdict(`check`: RustBuffer.ByValue,`key`: Long,`response`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_linking_key(`sharedSecret`: RustBuffer.ByValue,`sessionId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_linking_payload(`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_linking_words(`sharedSecret`: RustBuffer.ByValue,`sessionId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_parse_linking_payload(`scanned`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -4011,7 +4111,7 @@ external fun uniffi_beebeeb_uniffi_fn_func_passkey_unwrap_vault_key(`prfOutput`:
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_func_passkey_wrap_vault_key(`prfOutput`: RustBuffer.ByValue,`masterKey`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_plan_answer(`body`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+external fun uniffi_beebeeb_uniffi_fn_func_plan_answer(`document`: RustBuffer.ByValue,`subscription`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_plan_refusal(`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -4535,13 +4635,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_func_key_owner_verdict() != 1339.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_linking_key() != 44851.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_linking_payload() != 13715.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_linking_words() != 1733.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_parse_linking_payload() != 14109.toShort()) {
@@ -4589,7 +4683,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_func_passkey_wrap_vault_key() != 37439.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_plan_answer() != 20467.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_plan_answer() != 55157.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_plan_refusal() != 60427.toShort()) {
@@ -4820,7 +4914,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_open_legacy_child_key() != 30594.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_open_photo_preview() != 857.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_seal_folder_actor_name() != 60487.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_seal_photo_preview() != 46109.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_unwrap_folder_child() != 38035.toShort()) {
@@ -5339,6 +5439,15 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_keyentryflowhandle_store_words() != 33221.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_linkingsession_agree() != 32568.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_linkingsession_open() != 24683.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_linkingsession_public_key() != 42020.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_lockflowhandle_lock() != 58337.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -5645,13 +5754,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_filepagehandle_records() != 45978.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_check_name_in() != 29987.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_children_page() != 8622.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_conflict_state() != 25824.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_create_folder() != 3407.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_create_folder() != 8886.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_delete_entries_forever() != 24287.toShort()) {
@@ -5660,7 +5772,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_delete_forever() != 41752.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_duplicate() != 33253.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_duplicate() != 32562.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_empty_trash() != 9789.toShort()) {
@@ -5669,10 +5781,25 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_get() != 33560.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_get_shared() != 4930.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_keep_both_name_in() != 59033.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_list_page() != 41559.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_move_entry() != 5552.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_move_entry() != 5852.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_photo_days() != 20440.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_photos_page() != 64758.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_remember() != 24653.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_rename() != 28629.toShort()) {
@@ -5687,13 +5814,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_search_page() != 49303.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_shared_folder_page() != 48239.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_storage_by_kind() != 58198.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_storage_usage() != 54763.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_trash() != 20879.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_trash_page() != 45492.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_versions() != 50109.toShort()) {
@@ -5789,13 +5919,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_settingsservicehandle_set_version_history() != 35932.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_contactservicehandle_accept() != 40123.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_contactservicehandle_accept() != 20309.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_contactservicehandle_accept_sender() != 11625.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_contactservicehandle_observe() != 53748.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_answer_invite() != 21673.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_answer_invite() != 16249.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_close_file_request() != 38091.toShort()) {
@@ -5804,10 +5937,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_create_file_request() != 571.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_create_folder_invite() != 54223.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_create_folder_invite() != 44070.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_create_folder_link() != 12469.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_create_folder_link() != 42560.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_create_invite() != 7505.toShort()) {
@@ -5825,7 +5958,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_folder_links() != 50784.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_incoming_invites() != 19715.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_incoming_invites() != 11305.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_my_links() != 49293.toShort()) {
@@ -5846,7 +5979,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_set_invite_permission() != 13412.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_shared_names() != 29337.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_downloadeventstreamhandle_next() != 53361.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_downloadservicehandle_open_sealed_file() != 30386.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_downloadservicehandle_cancel() != 57975.toShort()) {
@@ -5861,10 +6000,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_downloadservicehandle_open() != 16739.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_downloadservicehandle_read_range() != 4801.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_downloadservicehandle_range_reader() != 7731.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_downloadservicehandle_read_range() != 2019.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_downloadservicehandle_save_to() != 56160.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_rangereaderhandle_read() != 61878.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_thumbnailservicehandle_clear() != 41568.toShort()) {
@@ -5876,13 +6021,22 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_thumbnailservicehandle_get() != 39173.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_thumbnailservicehandle_run_next() != 42806.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_thumbnailservicehandle_run_next() != 35207.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_thumbnailservicehandle_run_next_own() != 35565.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_uploadeventstreamhandle_next() != 6371.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_cancel() != 49349.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_publish_all_keys() != 37793.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_waiting_key_count() != 8075.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_cancel() != 34743.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_enqueue() != 38546.toShort()) {
@@ -5900,10 +6054,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_pause() != 62124.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_publish_pending() != 51773.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_resume() != 19695.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_run_next() != 45328.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_retry() != 1090.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_run_next() != 16993.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_createlinkflow_on_response() != 32540.toShort()) {
@@ -5996,6 +6156,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_phrase_words() != 24400.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_pilot_key_required() != 7952.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_register_start() != 1718.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -6003,6 +6166,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_set_password() != 29111.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_set_pilot_key() != 50425.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_terms_request() != 38757.toShort()) {
@@ -6120,6 +6286,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_constructor_keyentryflowhandle_new() != 58758.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_constructor_linkingsession_new() != 61248.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_constructor_lockflowhandle_at_start() != 55869.toShort()) {
@@ -12171,7 +12340,20 @@ public object FfiConverterTypeConstellationDecoderHandle: FfiConverter<Constella
 
 public interface ContactServiceHandleInterface {
     
-    fun `accept`(`contactId`: kotlin.String, `observedAt`: kotlin.Long)
+    /**
+     * For one contact by id, as `observe` has it; an invite compares the address too, so its warning
+     * is answered with `accept_sender`. `public_key` is the key the warning showed: what the server
+     * answers later is not accepted unseen.
+     */
+    fun `accept`(`contactId`: kotlin.String, `publicKey`: kotlin.ByteArray, `observedAt`: kotlin.Long)
+    
+    /**
+     * The person accepts the new key of an address: of who shares something with them, after
+     * `ShareRefused` with `peer_key_changed` (`ShareInviteData.email` and `sender_public_key`), or of
+     * who they invite, after `InviteAnswer.ContactKeyChanged` (its `public_key`). A key that is not
+     * the contact's by now is refused.
+     */
+    fun `acceptSender`(`email`: kotlin.String, `publicKey`: kotlin.ByteArray, `observedAt`: kotlin.Long)
     
     fun `observe`(`contactId`: kotlin.String, `observedAt`: kotlin.Long): kotlin.String
     
@@ -12275,13 +12457,37 @@ open class ContactServiceHandle: Disposable, AutoCloseable, ContactServiceHandle
     }
 
     
-    @Throws(ServiceException::class)override fun `accept`(`contactId`: kotlin.String, `observedAt`: kotlin.Long)
+    /**
+     * For one contact by id, as `observe` has it; an invite compares the address too, so its warning
+     * is answered with `accept_sender`. `public_key` is the key the warning showed: what the server
+     * answers later is not accepted unseen.
+     */
+    @Throws(ServiceException::class)override fun `accept`(`contactId`: kotlin.String, `publicKey`: kotlin.ByteArray, `observedAt`: kotlin.Long)
         = 
     callWithHandle {
     uniffiRustCallWithError(ServiceException) { _status ->
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_contactservicehandle_accept(
         it,
-        FfiConverterString.lower(`contactId`),FfiConverterLong.lower(`observedAt`),_status)
+        FfiConverterString.lower(`contactId`),FfiConverterByteArray.lower(`publicKey`),FfiConverterLong.lower(`observedAt`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * The person accepts the new key of an address: of who shares something with them, after
+     * `ShareRefused` with `peer_key_changed` (`ShareInviteData.email` and `sender_public_key`), or of
+     * who they invite, after `InviteAnswer.ContactKeyChanged` (its `public_key`). A key that is not
+     * the contact's by now is refused.
+     */
+    @Throws(ServiceException::class)override fun `acceptSender`(`email`: kotlin.String, `publicKey`: kotlin.ByteArray, `observedAt`: kotlin.Long)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(ServiceException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_contactservicehandle_accept_sender(
+        it,
+        FfiConverterString.lower(`email`),FfiConverterByteArray.lower(`publicKey`),FfiConverterLong.lower(`observedAt`),_status)
 }
     }
     
@@ -16592,6 +16798,20 @@ public object FfiConverterTypeDownloadEventStreamHandle: FfiConverter<DownloadEv
 
 public interface DownloadServiceHandleInterface {
     
+    /**
+     * Opens a sealed file the app keeps itself, an offline copy or an earlier version it fetched,
+     * with the key its row has: the account's, or that of a file request or a shared folder.
+     * `output_path` is written only once the whole file checked out; without one it is only
+     * checked. `name_encrypted` is the sealed name of that version; without one only a file of
+     * the first format under the account's key opens. A file of one chunk takes any
+     * `chunk_size_bytes` of at least its size. No request is sent for a file that opens with what
+     * this device has.
+     *
+     * `expected_size` is the size of the opened file where the app knows it: a copy that was cut
+     * off is refused. `shared_with_me` as in `DownloadData`.
+     */
+    fun `openSealedFile`(`fileId`: kotlin.String, `nameEncrypted`: kotlin.String?, `chunkSizeBytes`: kotlin.ULong, `sealedPath`: kotlin.String, `outputPath`: kotlin.String?, `expectedSize`: kotlin.ULong? = null, `sharedWithMe`: kotlin.Boolean = false)
+    
     fun `cancel`(`fileId`: kotlin.String)
     
     fun `clearCache`()
@@ -16601,7 +16821,13 @@ public interface DownloadServiceHandleInterface {
     fun `open`(`file`: DownloadData): DownloadOutcomeData
     
     /**
-     * The plaintext bytes from `start` up to `end`, for a video player.
+     * A reader of one file for a player: it keeps what it has opened, so frame 0 is not fetched
+     * again for every span.
+     */
+    fun `rangeReader`(`file`: DownloadData): RangeReaderHandle
+    
+    /**
+     * The plaintext bytes from `start` up to `end`, for one read ([`Self::range_reader`] for more).
      */
     fun `readRange`(`file`: DownloadData, `start`: kotlin.ULong, `end`: kotlin.ULong): kotlin.ByteArray
     
@@ -16710,6 +16936,31 @@ open class DownloadServiceHandle: Disposable, AutoCloseable, DownloadServiceHand
     }
 
     
+    /**
+     * Opens a sealed file the app keeps itself, an offline copy or an earlier version it fetched,
+     * with the key its row has: the account's, or that of a file request or a shared folder.
+     * `output_path` is written only once the whole file checked out; without one it is only
+     * checked. `name_encrypted` is the sealed name of that version; without one only a file of
+     * the first format under the account's key opens. A file of one chunk takes any
+     * `chunk_size_bytes` of at least its size. No request is sent for a file that opens with what
+     * this device has.
+     *
+     * `expected_size` is the size of the opened file where the app knows it: a copy that was cut
+     * off is refused. `shared_with_me` as in `DownloadData`.
+     */
+    @Throws(ServiceException::class)override fun `openSealedFile`(`fileId`: kotlin.String, `nameEncrypted`: kotlin.String?, `chunkSizeBytes`: kotlin.ULong, `sealedPath`: kotlin.String, `outputPath`: kotlin.String?, `expectedSize`: kotlin.ULong?, `sharedWithMe`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(ServiceException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_downloadservicehandle_open_sealed_file(
+        it,
+        FfiConverterString.lower(`fileId`),FfiConverterOptionalString.lower(`nameEncrypted`),FfiConverterULong.lower(`chunkSizeBytes`),FfiConverterString.lower(`sealedPath`),FfiConverterOptionalString.lower(`outputPath`),FfiConverterOptionalULong.lower(`expectedSize`),FfiConverterBoolean.lower(`sharedWithMe`),_status)
+}
+    }
+    
+    
+
+    
     @Throws(ServiceException::class)override fun `cancel`(`fileId`: kotlin.String)
         = 
     callWithHandle {
@@ -16764,7 +17015,25 @@ open class DownloadServiceHandle: Disposable, AutoCloseable, DownloadServiceHand
 
     
     /**
-     * The plaintext bytes from `start` up to `end`, for a video player.
+     * A reader of one file for a player: it keeps what it has opened, so frame 0 is not fetched
+     * again for every span.
+     */
+    @Throws(ServiceException::class)override fun `rangeReader`(`file`: DownloadData): RangeReaderHandle {
+            return FfiConverterTypeRangeReaderHandle.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ServiceException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_downloadservicehandle_range_reader(
+        it,
+        FfiConverterTypeDownloadData.lower(`file`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The plaintext bytes from `start` up to `end`, for one read ([`Self::range_reader`] for more).
      */
     @Throws(ServiceException::class)override fun `readRange`(`file`: DownloadData, `start`: kotlin.ULong, `end`: kotlin.ULong): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
@@ -17837,6 +18106,12 @@ public interface FileKeyHandleInterface {
     fun `openLegacyChildKey`(`frame`: kotlin.ByteArray): FileKeyHandle?
     
     /**
+     * Open a `preview_sealed` text and return the BlurHash. An error means it
+     * is not this file's preview: show none.
+     */
+    fun `openPhotoPreview`(`fileId`: kotlin.String, `previewSealed`: kotlin.String): kotlin.String
+    
+    /**
      * L16b: seal a guest's display name under the folder key, bound to the
      * shared root. Seals core's `kdf::sanitize_actor_name(name)`: NFC; the
      * display controls of its strip table removed (ZWNJ, ZWJ, variation
@@ -17847,6 +18122,15 @@ public interface FileKeyHandleInterface {
      * `ciphertext`.
      */
     fun `sealFolderActorName`(`sharedFolderId`: kotlin.String, `name`: kotlin.String): kotlin.String
+    
+    /**
+     * Seal this file's BlurHash into the text for `preview_sealed`: always 124
+     * base64url characters. This is the key the thumbnail is sealed with;
+     * `file_id` is the server's id in lowercase text (Swift's `uuidString` is
+     * uppercase and is refused). `InvalidInput` when `blurhash` is not a
+     * BlurHash of at most 64 characters: upload the thumbnail without a preview.
+     */
+    fun `sealPhotoPreview`(`fileId`: kotlin.String, `blurhash`: kotlin.String): kotlin.String
     
     fun `unwrapFolderChild`(`sharedFolderId`: kotlin.String, `itemId`: kotlin.String, `kind`: kotlin.UByte, `nonce`: kotlin.ByteArray, `ciphertext`: kotlin.ByteArray): FileKeyHandle
     
@@ -18343,6 +18627,24 @@ open class FileKeyHandle: Disposable, AutoCloseable, FileKeyHandleInterface
 
     
     /**
+     * Open a `preview_sealed` text and return the BlurHash. An error means it
+     * is not this file's preview: show none.
+     */
+    @Throws(CryptoException::class)override fun `openPhotoPreview`(`fileId`: kotlin.String, `previewSealed`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_filekeyhandle_open_photo_preview(
+        it,
+        FfiConverterString.lower(`fileId`),FfiConverterString.lower(`previewSealed`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * L16b: seal a guest's display name under the folder key, bound to the
      * shared root. Seals core's `kdf::sanitize_actor_name(name)`: NFC; the
      * display controls of its strip table removed (ZWNJ, ZWJ, variation
@@ -18359,6 +18661,27 @@ open class FileKeyHandle: Disposable, AutoCloseable, FileKeyHandleInterface
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_filekeyhandle_seal_folder_actor_name(
         it,
         FfiConverterString.lower(`sharedFolderId`),FfiConverterString.lower(`name`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Seal this file's BlurHash into the text for `preview_sealed`: always 124
+     * base64url characters. This is the key the thumbnail is sealed with;
+     * `file_id` is the server's id in lowercase text (Swift's `uuidString` is
+     * uppercase and is refused). `InvalidInput` when `blurhash` is not a
+     * BlurHash of at most 64 characters: upload the thumbnail without a preview.
+     */
+    @Throws(CryptoException::class)override fun `sealPhotoPreview`(`fileId`: kotlin.String, `blurhash`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_filekeyhandle_seal_photo_preview(
+        it,
+        FfiConverterString.lower(`fileId`),FfiConverterString.lower(`blurhash`),_status)
 }
     }
     )
@@ -19737,13 +20060,23 @@ public object FfiConverterTypeFileProviderServiceHandle: FfiConverter<FileProvid
 public interface FileServiceHandleInterface {
     
     /**
+     * [`check_new_name`] against the names a folder of the local store holds, without `except`
+     * (the item being renamed).
+     */
+    fun `checkNameIn`(`store`: StoreHandle, `parentId`: kotlin.String?, `except`: kotlin.String?, `name`: kotlin.String, `extension`: kotlin.String?, `kind`: NewItemKind): NewNameCheck
+    
+    /**
      * One page of a folder from the local store the sync handle fills.
      */
     fun `childrenPage`(`store`: StoreHandle, `parentId`: kotlin.String?, `sort`: FileSortKind, `after`: kotlin.String?, `limit`: kotlin.UShort): FilePageHandle
     
     fun `conflictState`(`fileId`: kotlin.String, `local`: VersionData, `remote`: VersionData, `base`: VersionData?, `detectedAt`: kotlin.ULong, `now`: kotlin.ULong): ConflictData
     
-    fun `createFolder`(`name`: kotlin.String, `parentId`: kotlin.String?): FileData
+    /**
+     * `shared_folder_id` is the shared folder the person was shown: `parent_id` itself or a folder
+     * above it. The new folder's key goes to its members only when this says so.
+     */
+    fun `createFolder`(`name`: kotlin.String, `parentId`: kotlin.String?, `sharedFolderId`: kotlin.String? = null): FileData
     
     /**
      * `confirm_token` is the step-up or device-owner token; it pays for one call.
@@ -19754,9 +20087,10 @@ public interface FileServiceHandleInterface {
     
     /**
      * Queues a copy of the file beside it, under the next free name. `None`:
-     * the file is too large to copy in this process.
+     * the file is too large to copy in this process. `shared_folder_id` as for
+     * `create_folder`: the shared folder the person was shown the file in.
      */
-    fun `duplicate`(`store`: StoreHandle, `downloads`: DownloadServiceHandle, `uploads`: UploadServiceHandle, `id`: kotlin.String): DuplicateData?
+    fun `duplicate`(`store`: StoreHandle, `downloads`: DownloadServiceHandle, `uploads`: UploadServiceHandle, `id`: kotlin.String, `sharedFolderId`: kotlin.String? = null): DuplicateData?
     
     /**
      * Deletes one batch of the Trash; see `more`.
@@ -19765,9 +20099,42 @@ public interface FileServiceHandleInterface {
     
     fun `get`(`id`: kotlin.String): FileData
     
+    /**
+     * An item the person opens from what others share with this account, itself or in a shared
+     * folder. `get` never opens one. `store` holds the keys this device remembers of people: when
+     * the sender has another one, the item is refused with `ShareRefused` `peer_key_changed`.
+     */
+    fun `getShared`(`store`: StoreHandle, `id`: kotlin.String): FileData
+    
+    /**
+     * [`keep_both_name`] against the names a folder of the local store holds.
+     */
+    fun `keepBothNameIn`(`store`: StoreHandle, `parentId`: kotlin.String?, `name`: kotlin.String, `isFolder`: kotlin.Boolean): kotlin.String
+    
     fun `listPage`(`parentId`: kotlin.String?, `trashed`: kotlin.Boolean, `cursor`: kotlin.String?, `limit`: kotlin.UShort): FilePageHandle
     
-    fun `moveEntry`(`id`: kotlin.String, `parentId`: kotlin.String?): FileData
+    /**
+     * `shared_folder_id` is the shared folder the person was shown as the destination: `parent_id`
+     * itself or a folder above it. The keys of what moved go to its members only when this says so.
+     */
+    fun `moveEntry`(`id`: kotlin.String, `parentId`: kotlin.String?, `sharedFolderId`: kotlin.String? = null): FileData
+    
+    /**
+     * The days [`Self::photos_page`] has something in, newest first, in the phone's time zone.
+     */
+    fun `photoDays`(`store`: StoreHandle, `folderIds`: List<kotlin.String>): List<PhotoDayData>
+    
+    /**
+     * One page of photos and videos, newest creation date first, under `folder_ids` (empty: the
+     * whole Drive), created inside `from_ms..until_ms`. Works offline.
+     */
+    fun `photosPage`(`store`: StoreHandle, `folderIds`: List<kotlin.String>, `fromMs`: kotlin.Long?, `untilMs`: kotlin.Long?, `after`: kotlin.String?, `limit`: kotlin.UShort): FilePageHandle
+    
+    /**
+     * Keeps the share counts and managing services of a server page (`list_page`) in the local
+     * store, so its own pages carry them: the sync answers give neither.
+     */
+    fun `remember`(`store`: StoreHandle, `page`: FilePageHandle)
     
     fun `rename`(`id`: kotlin.String, `newName`: kotlin.String): FileData
     
@@ -19780,11 +20147,27 @@ public interface FileServiceHandleInterface {
      */
     fun `searchPage`(`store`: StoreHandle, `query`: kotlin.String, `filter`: SearchFilterKind, `after`: kotlin.String?, `limit`: kotlin.UShort): FilePageHandle
     
+    /**
+     * One page of a folder somebody shares with this account, folders first, then newest first.
+     * `shared_folder_id` is the `item_id` of the approved incoming invite; `folder_id` a folder
+     * inside it at any depth, `None` for the shared folder itself. A row that does not open is
+     * named "Encrypted file" or "Encrypted folder". `custody_seen`, `custody_unreadable` and
+     * `custody` are the device's custody memory, as for a folder link.
+     *
+     * `ShareRefused` with `share_ended`: the folder is not shared with this account any more;
+     * with `folder_gone`: `folder_id` is not in it any more.
+     */
+    fun `sharedFolderPage`(`store`: StoreHandle, `sharedFolderId`: kotlin.String, `folderId`: kotlin.String?, `cursor`: kotlin.String?, `limit`: kotlin.UShort, `custodySeen`: List<kotlin.String>, `custodyUnreadable`: kotlin.Boolean, `custody`: FolderCustodyCallback): SharedFolderPageData
+    
+    /**
+     * What the files of the local store take up, by kind. The Trash and uploads that are not
+     * finished are not in it: the rest of [`Self::storage_usage`] is theirs.
+     */
+    fun `storageByKind`(`store`: StoreHandle): StorageByKindData
+    
     fun `storageUsage`(): StorageUsageData
     
     fun `trash`(`id`: kotlin.String)
-    
-    fun `trashPage`(`store`: StoreHandle, `after`: kotlin.String?, `limit`: kotlin.UShort): FilePageHandle
     
     fun `versions`(`id`: kotlin.String): List<FileVersionData>
     
@@ -19889,6 +20272,24 @@ open class FileServiceHandle: Disposable, AutoCloseable, FileServiceHandleInterf
 
     
     /**
+     * [`check_new_name`] against the names a folder of the local store holds, without `except`
+     * (the item being renamed).
+     */
+    @Throws(ServiceException::class)override fun `checkNameIn`(`store`: StoreHandle, `parentId`: kotlin.String?, `except`: kotlin.String?, `name`: kotlin.String, `extension`: kotlin.String?, `kind`: NewItemKind): NewNameCheck {
+            return FfiConverterTypeNewNameCheck.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ServiceException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_fileservicehandle_check_name_in(
+        it,
+        FfiConverterTypeStoreHandle.lower(`store`),FfiConverterOptionalString.lower(`parentId`),FfiConverterOptionalString.lower(`except`),FfiConverterString.lower(`name`),FfiConverterOptionalString.lower(`extension`),FfiConverterTypeNewItemKind.lower(`kind`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * One page of a folder from the local store the sync handle fills.
      */
     @Throws(ServiceException::class)override fun `childrenPage`(`store`: StoreHandle, `parentId`: kotlin.String?, `sort`: FileSortKind, `after`: kotlin.String?, `limit`: kotlin.UShort): FilePageHandle {
@@ -19919,13 +20320,17 @@ open class FileServiceHandle: Disposable, AutoCloseable, FileServiceHandleInterf
     
 
     
-    @Throws(ServiceException::class)override fun `createFolder`(`name`: kotlin.String, `parentId`: kotlin.String?): FileData {
+    /**
+     * `shared_folder_id` is the shared folder the person was shown: `parent_id` itself or a folder
+     * above it. The new folder's key goes to its members only when this says so.
+     */
+    @Throws(ServiceException::class)override fun `createFolder`(`name`: kotlin.String, `parentId`: kotlin.String?, `sharedFolderId`: kotlin.String?): FileData {
             return FfiConverterTypeFileData.lift(
     callWithHandle {
     uniffiRustCallWithError(ServiceException) { _status ->
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_fileservicehandle_create_folder(
         it,
-        FfiConverterString.lower(`name`),FfiConverterOptionalString.lower(`parentId`),_status)
+        FfiConverterString.lower(`name`),FfiConverterOptionalString.lower(`parentId`),FfiConverterOptionalString.lower(`sharedFolderId`),_status)
 }
     }
     )
@@ -19965,15 +20370,16 @@ open class FileServiceHandle: Disposable, AutoCloseable, FileServiceHandleInterf
     
     /**
      * Queues a copy of the file beside it, under the next free name. `None`:
-     * the file is too large to copy in this process.
+     * the file is too large to copy in this process. `shared_folder_id` as for
+     * `create_folder`: the shared folder the person was shown the file in.
      */
-    @Throws(ServiceException::class)override fun `duplicate`(`store`: StoreHandle, `downloads`: DownloadServiceHandle, `uploads`: UploadServiceHandle, `id`: kotlin.String): DuplicateData? {
+    @Throws(ServiceException::class)override fun `duplicate`(`store`: StoreHandle, `downloads`: DownloadServiceHandle, `uploads`: UploadServiceHandle, `id`: kotlin.String, `sharedFolderId`: kotlin.String?): DuplicateData? {
             return FfiConverterOptionalTypeDuplicateData.lift(
     callWithHandle {
     uniffiRustCallWithError(ServiceException) { _status ->
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_fileservicehandle_duplicate(
         it,
-        FfiConverterTypeStoreHandle.lower(`store`),FfiConverterTypeDownloadServiceHandle.lower(`downloads`),FfiConverterTypeUploadServiceHandle.lower(`uploads`),FfiConverterString.lower(`id`),_status)
+        FfiConverterTypeStoreHandle.lower(`store`),FfiConverterTypeDownloadServiceHandle.lower(`downloads`),FfiConverterTypeUploadServiceHandle.lower(`uploads`),FfiConverterString.lower(`id`),FfiConverterOptionalString.lower(`sharedFolderId`),_status)
 }
     }
     )
@@ -20012,6 +20418,42 @@ open class FileServiceHandle: Disposable, AutoCloseable, FileServiceHandleInterf
     
 
     
+    /**
+     * An item the person opens from what others share with this account, itself or in a shared
+     * folder. `get` never opens one. `store` holds the keys this device remembers of people: when
+     * the sender has another one, the item is refused with `ShareRefused` `peer_key_changed`.
+     */
+    @Throws(ServiceException::class)override fun `getShared`(`store`: StoreHandle, `id`: kotlin.String): FileData {
+            return FfiConverterTypeFileData.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ServiceException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_fileservicehandle_get_shared(
+        it,
+        FfiConverterTypeStoreHandle.lower(`store`),FfiConverterString.lower(`id`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * [`keep_both_name`] against the names a folder of the local store holds.
+     */
+    @Throws(ServiceException::class)override fun `keepBothNameIn`(`store`: StoreHandle, `parentId`: kotlin.String?, `name`: kotlin.String, `isFolder`: kotlin.Boolean): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ServiceException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_fileservicehandle_keep_both_name_in(
+        it,
+        FfiConverterTypeStoreHandle.lower(`store`),FfiConverterOptionalString.lower(`parentId`),FfiConverterString.lower(`name`),FfiConverterBoolean.lower(`isFolder`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(ServiceException::class)override fun `listPage`(`parentId`: kotlin.String?, `trashed`: kotlin.Boolean, `cursor`: kotlin.String?, `limit`: kotlin.UShort): FilePageHandle {
             return FfiConverterTypeFilePageHandle.lift(
     callWithHandle {
@@ -20026,17 +20468,73 @@ open class FileServiceHandle: Disposable, AutoCloseable, FileServiceHandleInterf
     
 
     
-    @Throws(ServiceException::class)override fun `moveEntry`(`id`: kotlin.String, `parentId`: kotlin.String?): FileData {
+    /**
+     * `shared_folder_id` is the shared folder the person was shown as the destination: `parent_id`
+     * itself or a folder above it. The keys of what moved go to its members only when this says so.
+     */
+    @Throws(ServiceException::class)override fun `moveEntry`(`id`: kotlin.String, `parentId`: kotlin.String?, `sharedFolderId`: kotlin.String?): FileData {
             return FfiConverterTypeFileData.lift(
     callWithHandle {
     uniffiRustCallWithError(ServiceException) { _status ->
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_fileservicehandle_move_entry(
         it,
-        FfiConverterString.lower(`id`),FfiConverterOptionalString.lower(`parentId`),_status)
+        FfiConverterString.lower(`id`),FfiConverterOptionalString.lower(`parentId`),FfiConverterOptionalString.lower(`sharedFolderId`),_status)
 }
     }
     )
     }
+    
+
+    
+    /**
+     * The days [`Self::photos_page`] has something in, newest first, in the phone's time zone.
+     */
+    @Throws(ServiceException::class)override fun `photoDays`(`store`: StoreHandle, `folderIds`: List<kotlin.String>): List<PhotoDayData> {
+            return FfiConverterSequenceTypePhotoDayData.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ServiceException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_fileservicehandle_photo_days(
+        it,
+        FfiConverterTypeStoreHandle.lower(`store`),FfiConverterSequenceString.lower(`folderIds`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * One page of photos and videos, newest creation date first, under `folder_ids` (empty: the
+     * whole Drive), created inside `from_ms..until_ms`. Works offline.
+     */
+    @Throws(ServiceException::class)override fun `photosPage`(`store`: StoreHandle, `folderIds`: List<kotlin.String>, `fromMs`: kotlin.Long?, `untilMs`: kotlin.Long?, `after`: kotlin.String?, `limit`: kotlin.UShort): FilePageHandle {
+            return FfiConverterTypeFilePageHandle.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ServiceException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_fileservicehandle_photos_page(
+        it,
+        FfiConverterTypeStoreHandle.lower(`store`),FfiConverterSequenceString.lower(`folderIds`),FfiConverterOptionalLong.lower(`fromMs`),FfiConverterOptionalLong.lower(`untilMs`),FfiConverterOptionalString.lower(`after`),FfiConverterUShort.lower(`limit`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Keeps the share counts and managing services of a server page (`list_page`) in the local
+     * store, so its own pages carry them: the sync answers give neither.
+     */
+    @Throws(ServiceException::class)override fun `remember`(`store`: StoreHandle, `page`: FilePageHandle)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(ServiceException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_fileservicehandle_remember(
+        it,
+        FfiConverterTypeStoreHandle.lower(`store`),FfiConverterTypeFilePageHandle.lower(`page`),_status)
+}
+    }
+    
     
 
     
@@ -20098,6 +20596,48 @@ open class FileServiceHandle: Disposable, AutoCloseable, FileServiceHandleInterf
     
 
     
+    /**
+     * One page of a folder somebody shares with this account, folders first, then newest first.
+     * `shared_folder_id` is the `item_id` of the approved incoming invite; `folder_id` a folder
+     * inside it at any depth, `None` for the shared folder itself. A row that does not open is
+     * named "Encrypted file" or "Encrypted folder". `custody_seen`, `custody_unreadable` and
+     * `custody` are the device's custody memory, as for a folder link.
+     *
+     * `ShareRefused` with `share_ended`: the folder is not shared with this account any more;
+     * with `folder_gone`: `folder_id` is not in it any more.
+     */
+    @Throws(ServiceException::class)override fun `sharedFolderPage`(`store`: StoreHandle, `sharedFolderId`: kotlin.String, `folderId`: kotlin.String?, `cursor`: kotlin.String?, `limit`: kotlin.UShort, `custodySeen`: List<kotlin.String>, `custodyUnreadable`: kotlin.Boolean, `custody`: FolderCustodyCallback): SharedFolderPageData {
+            return FfiConverterTypeSharedFolderPageData.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ServiceException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_fileservicehandle_shared_folder_page(
+        it,
+        FfiConverterTypeStoreHandle.lower(`store`),FfiConverterString.lower(`sharedFolderId`),FfiConverterOptionalString.lower(`folderId`),FfiConverterOptionalString.lower(`cursor`),FfiConverterUShort.lower(`limit`),FfiConverterSequenceString.lower(`custodySeen`),FfiConverterBoolean.lower(`custodyUnreadable`),FfiConverterTypeFolderCustodyCallback.lower(`custody`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * What the files of the local store take up, by kind. The Trash and uploads that are not
+     * finished are not in it: the rest of [`Self::storage_usage`] is theirs.
+     */
+    @Throws(ServiceException::class)override fun `storageByKind`(`store`: StoreHandle): StorageByKindData {
+            return FfiConverterTypeStorageByKindData.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ServiceException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_fileservicehandle_storage_by_kind(
+        it,
+        FfiConverterTypeStoreHandle.lower(`store`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(ServiceException::class)override fun `storageUsage`(): StorageUsageData {
             return FfiConverterTypeStorageUsageData.lift(
     callWithHandle {
@@ -20122,20 +20662,6 @@ open class FileServiceHandle: Disposable, AutoCloseable, FileServiceHandleInterf
 }
     }
     
-    
-
-    
-    @Throws(ServiceException::class)override fun `trashPage`(`store`: StoreHandle, `after`: kotlin.String?, `limit`: kotlin.UShort): FilePageHandle {
-            return FfiConverterTypeFilePageHandle.lift(
-    callWithHandle {
-    uniffiRustCallWithError(ServiceException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_method_fileservicehandle_trash_page(
-        it,
-        FfiConverterTypeStoreHandle.lower(`store`),FfiConverterOptionalString.lower(`after`),FfiConverterUShort.lower(`limit`),_status)
-}
-    }
-    )
-    }
     
 
     
@@ -20834,6 +21360,322 @@ public object FfiConverterTypeKeyEntryFlowHandle: FfiConverter<KeyEntryFlowHandl
     override fun allocationSize(value: KeyEntryFlowHandle) = 8UL
 
     override fun write(value: KeyEntryFlowHandle, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * One side of one transfer, with a key pair of its own.
+ */
+public interface LinkingSessionInterface {
+    
+    /**
+     * Agrees with the other device's key and answers the four words both devices show and a
+     * person compares. Once per session.
+     */
+    fun `agree`(`theirPublic`: kotlin.ByteArray, `sessionId`: kotlin.String): List<kotlin.String>
+    
+    /**
+     * Opens what the other device sealed (`nonce || ciphertext`), after [`Self::agree`].
+     */
+    fun `open`(`sealed`: kotlin.ByteArray): kotlin.ByteArray
+    
+    /**
+     * What goes to the other device.
+     */
+    fun `publicKey`(): kotlin.ByteArray
+    
+    companion object
+}
+
+/**
+ * One side of one transfer, with a key pair of its own.
+ */
+open class LinkingSession: Disposable, AutoCloseable, LinkingSessionInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+    constructor() :
+        this(UniffiWithHandle, 
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_constructor_linkingsession_new(
+    
+        _status)
+}
+    )
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_beebeeb_uniffi_fn_free_linkingsession(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_beebeeb_uniffi_fn_clone_linkingsession(handle, status)
+        }
+    }
+
+    
+    /**
+     * Agrees with the other device's key and answers the four words both devices show and a
+     * person compares. Once per session.
+     */
+    @Throws(CryptoException::class)override fun `agree`(`theirPublic`: kotlin.ByteArray, `sessionId`: kotlin.String): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_linkingsession_agree(
+        it,
+        FfiConverterByteArray.lower(`theirPublic`),FfiConverterString.lower(`sessionId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Opens what the other device sealed (`nonce || ciphertext`), after [`Self::agree`].
+     */
+    @Throws(CryptoException::class)override fun `open`(`sealed`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_linkingsession_open(
+        it,
+        FfiConverterByteArray.lower(`sealed`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * What goes to the other device.
+     */override fun `publicKey`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_linkingsession_public_key(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLinkingSession: FfiConverter<LinkingSession, Long> {
+    override fun lower(value: LinkingSession): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): LinkingSession {
+        return LinkingSession(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): LinkingSession {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: LinkingSession) = 8UL
+
+    override fun write(value: LinkingSession, buf: ByteBuffer) {
         buf.putLong(lower(value))
     }
 }
@@ -24674,6 +25516,263 @@ public object FfiConverterTypePhraseRecoveryHandle: FfiConverter<PhraseRecoveryH
 //
 
 
+public interface RangeReaderHandleInterface {
+    
+    /**
+     * The plaintext bytes from `start` up to `end`.
+     */
+    fun `read`(`start`: kotlin.ULong, `end`: kotlin.ULong): kotlin.ByteArray
+    
+    companion object
+}
+
+open class RangeReaderHandle: Disposable, AutoCloseable, RangeReaderHandleInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_beebeeb_uniffi_fn_free_rangereaderhandle(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_beebeeb_uniffi_fn_clone_rangereaderhandle(handle, status)
+        }
+    }
+
+    
+    /**
+     * The plaintext bytes from `start` up to `end`.
+     */
+    @Throws(ServiceException::class)override fun `read`(`start`: kotlin.ULong, `end`: kotlin.ULong): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ServiceException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_rangereaderhandle_read(
+        it,
+        FfiConverterULong.lower(`start`),FfiConverterULong.lower(`end`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRangeReaderHandle: FfiConverter<RangeReaderHandle, Long> {
+    override fun lower(value: RangeReaderHandle): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): RangeReaderHandle {
+        return RangeReaderHandle(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): RangeReaderHandle {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: RangeReaderHandle) = 8UL
+
+    override fun write(value: RangeReaderHandle, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
 public interface ReceivedLinkHandleInterface {
     
     /**
@@ -27506,9 +28605,11 @@ public interface ShareServiceHandleInterface {
     
     /**
      * Yes or no to an incoming invite (claim, decline) or to a claim of one of yours (approve,
-     * deny).
+     * deny). `item_id` and `email` are those of the invite the person was shown (`ShareInviteData`):
+     * only that item's key is ever shared, only with that address, and a claim cannot be approved
+     * without them (`InvalidInput`).
      */
-    fun `answerInvite`(`store`: StoreHandle, `inviteId`: kotlin.String, `accept`: kotlin.Boolean): InviteAnswer
+    fun `answerInvite`(`store`: StoreHandle, `inviteId`: kotlin.String, `accept`: kotlin.Boolean, `itemId`: kotlin.String?, `email`: kotlin.String?): InviteAnswer
     
     fun `closeFileRequest`(`id`: kotlin.String)
     
@@ -27520,15 +28621,18 @@ public interface ShareServiceHandleInterface {
     
     /**
      * A person share of a folder by email; set its level with `set_invite_permission`.
-     * `shared_folders_write` is the server's `shared_folders_v1` flag, read now.
+     * `shared_folders_write` is the server's `shared_folders_v1` flag, read now. What is shared as for
+     * `create_folder_link`.
      */
     fun `createFolderInvite`(`store`: StoreHandle, `folderId`: kotlin.String, `email`: kotlin.String, `sharedFoldersWrite`: kotlin.Boolean, `custodySeen`: List<kotlin.String>, `custodyUnreadable`: kotlin.Boolean, `custody`: FolderCustodyCallback): InviteAnswer
     
     /**
      * A live link to a folder; `access_level` is `view`, `add` or `edit`. `custody_seen` and
      * `custody_unreadable` are the device's custody memory. `too_many_links` is the server's limit.
+     * Only what this device shows in the folder is shared, `store` being its own; before its first
+     * sync ended, or when it shows nothing of what is there, the answer is `Unavailable`.
      */
-    fun `createFolderLink`(`appUrl`: kotlin.String, `folderId`: kotlin.String, `accessLevel`: kotlin.String, `label`: kotlin.String?, `expiresInHours`: kotlin.UInt?, `capBytes`: kotlin.ULong?, `maxOpens`: kotlin.UInt?, `passphrase`: SecretString?, `custodySeen`: List<kotlin.String>, `custodyUnreadable`: kotlin.Boolean, `custody`: FolderCustodyCallback): CreatedLinkData
+    fun `createFolderLink`(`store`: StoreHandle, `appUrl`: kotlin.String, `folderId`: kotlin.String, `accessLevel`: kotlin.String, `label`: kotlin.String?, `expiresInHours`: kotlin.UInt?, `capBytes`: kotlin.ULong?, `maxOpens`: kotlin.UInt?, `passphrase`: SecretString?, `custodySeen`: List<kotlin.String>, `custodyUnreadable`: kotlin.Boolean, `custody`: FolderCustodyCallback): CreatedLinkData
     
     /**
      * A person share of a file by email.
@@ -27555,7 +28659,11 @@ public interface ShareServiceHandleInterface {
      */
     fun `folderLinks`(`appUrl`: kotlin.String, `folderId`: kotlin.String?): List<ShareLinkData>
     
-    fun `incomingInvites`(): List<ShareInviteData>
+    /**
+     * What others share with this account, or offer to. A name is `None` until `shared_names`
+     * gives it. `store` is the device's own: what it kept of a share that ended is removed.
+     */
+    fun `incomingInvites`(`store`: StoreHandle): List<ShareInviteData>
     
     /**
      * The account's file and bundle links; `app_url` is the web origin they open.
@@ -27577,6 +28685,13 @@ public interface ShareServiceHandleInterface {
      * `permission` is `read`, `add`, `write` or `admin`.
      */
     fun `setInvitePermission`(`inviteId`: kotlin.String, `permission`: kotlin.String)
+    
+    /**
+     * The names of approved incoming invites, by invite id; one that does not open is left out.
+     * Every folder takes requests of its own: ask for a few invites at a time. The custody
+     * arguments as for `FileServiceHandle.shared_folder_page`.
+     */
+    fun `sharedNames`(`store`: StoreHandle, `inviteIds`: List<kotlin.String>, `custodySeen`: List<kotlin.String>, `custodyUnreadable`: kotlin.Boolean, `custody`: FolderCustodyCallback): Map<kotlin.String, kotlin.String>
     
     companion object
 }
@@ -27680,15 +28795,17 @@ open class ShareServiceHandle: Disposable, AutoCloseable, ShareServiceHandleInte
     
     /**
      * Yes or no to an incoming invite (claim, decline) or to a claim of one of yours (approve,
-     * deny).
+     * deny). `item_id` and `email` are those of the invite the person was shown (`ShareInviteData`):
+     * only that item's key is ever shared, only with that address, and a claim cannot be approved
+     * without them (`InvalidInput`).
      */
-    @Throws(ServiceException::class)override fun `answerInvite`(`store`: StoreHandle, `inviteId`: kotlin.String, `accept`: kotlin.Boolean): InviteAnswer {
+    @Throws(ServiceException::class)override fun `answerInvite`(`store`: StoreHandle, `inviteId`: kotlin.String, `accept`: kotlin.Boolean, `itemId`: kotlin.String?, `email`: kotlin.String?): InviteAnswer {
             return FfiConverterTypeInviteAnswer.lift(
     callWithHandle {
     uniffiRustCallWithError(ServiceException) { _status ->
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_shareservicehandle_answer_invite(
         it,
-        FfiConverterTypeStoreHandle.lower(`store`),FfiConverterString.lower(`inviteId`),FfiConverterBoolean.lower(`accept`),_status)
+        FfiConverterTypeStoreHandle.lower(`store`),FfiConverterString.lower(`inviteId`),FfiConverterBoolean.lower(`accept`),FfiConverterOptionalString.lower(`itemId`),FfiConverterOptionalString.lower(`email`),_status)
 }
     }
     )
@@ -27729,7 +28846,8 @@ open class ShareServiceHandle: Disposable, AutoCloseable, ShareServiceHandleInte
     
     /**
      * A person share of a folder by email; set its level with `set_invite_permission`.
-     * `shared_folders_write` is the server's `shared_folders_v1` flag, read now.
+     * `shared_folders_write` is the server's `shared_folders_v1` flag, read now. What is shared as for
+     * `create_folder_link`.
      */
     @Throws(ServiceException::class)override fun `createFolderInvite`(`store`: StoreHandle, `folderId`: kotlin.String, `email`: kotlin.String, `sharedFoldersWrite`: kotlin.Boolean, `custodySeen`: List<kotlin.String>, `custodyUnreadable`: kotlin.Boolean, `custody`: FolderCustodyCallback): InviteAnswer {
             return FfiConverterTypeInviteAnswer.lift(
@@ -27748,14 +28866,16 @@ open class ShareServiceHandle: Disposable, AutoCloseable, ShareServiceHandleInte
     /**
      * A live link to a folder; `access_level` is `view`, `add` or `edit`. `custody_seen` and
      * `custody_unreadable` are the device's custody memory. `too_many_links` is the server's limit.
+     * Only what this device shows in the folder is shared, `store` being its own; before its first
+     * sync ended, or when it shows nothing of what is there, the answer is `Unavailable`.
      */
-    @Throws(ServiceException::class)override fun `createFolderLink`(`appUrl`: kotlin.String, `folderId`: kotlin.String, `accessLevel`: kotlin.String, `label`: kotlin.String?, `expiresInHours`: kotlin.UInt?, `capBytes`: kotlin.ULong?, `maxOpens`: kotlin.UInt?, `passphrase`: SecretString?, `custodySeen`: List<kotlin.String>, `custodyUnreadable`: kotlin.Boolean, `custody`: FolderCustodyCallback): CreatedLinkData {
+    @Throws(ServiceException::class)override fun `createFolderLink`(`store`: StoreHandle, `appUrl`: kotlin.String, `folderId`: kotlin.String, `accessLevel`: kotlin.String, `label`: kotlin.String?, `expiresInHours`: kotlin.UInt?, `capBytes`: kotlin.ULong?, `maxOpens`: kotlin.UInt?, `passphrase`: SecretString?, `custodySeen`: List<kotlin.String>, `custodyUnreadable`: kotlin.Boolean, `custody`: FolderCustodyCallback): CreatedLinkData {
             return FfiConverterTypeCreatedLinkData.lift(
     callWithHandle {
     uniffiRustCallWithError(ServiceException) { _status ->
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_shareservicehandle_create_folder_link(
         it,
-        FfiConverterString.lower(`appUrl`),FfiConverterString.lower(`folderId`),FfiConverterString.lower(`accessLevel`),FfiConverterOptionalString.lower(`label`),FfiConverterOptionalUInt.lower(`expiresInHours`),FfiConverterOptionalULong.lower(`capBytes`),FfiConverterOptionalUInt.lower(`maxOpens`),FfiConverterOptionalTypeSecretString.lower(`passphrase`),FfiConverterSequenceString.lower(`custodySeen`),FfiConverterBoolean.lower(`custodyUnreadable`),FfiConverterTypeFolderCustodyCallback.lower(`custody`),_status)
+        FfiConverterTypeStoreHandle.lower(`store`),FfiConverterString.lower(`appUrl`),FfiConverterString.lower(`folderId`),FfiConverterString.lower(`accessLevel`),FfiConverterOptionalString.lower(`label`),FfiConverterOptionalUInt.lower(`expiresInHours`),FfiConverterOptionalULong.lower(`capBytes`),FfiConverterOptionalUInt.lower(`maxOpens`),FfiConverterOptionalTypeSecretString.lower(`passphrase`),FfiConverterSequenceString.lower(`custodySeen`),FfiConverterBoolean.lower(`custodyUnreadable`),FfiConverterTypeFolderCustodyCallback.lower(`custody`),_status)
 }
     }
     )
@@ -27848,13 +28968,17 @@ open class ShareServiceHandle: Disposable, AutoCloseable, ShareServiceHandleInte
     
 
     
-    @Throws(ServiceException::class)override fun `incomingInvites`(): List<ShareInviteData> {
+    /**
+     * What others share with this account, or offer to. A name is `None` until `shared_names`
+     * gives it. `store` is the device's own: what it kept of a share that ended is removed.
+     */
+    @Throws(ServiceException::class)override fun `incomingInvites`(`store`: StoreHandle): List<ShareInviteData> {
             return FfiConverterSequenceTypeShareInviteData.lift(
     callWithHandle {
     uniffiRustCallWithError(ServiceException) { _status ->
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_shareservicehandle_incoming_invites(
         it,
-        _status)
+        FfiConverterTypeStoreHandle.lower(`store`),_status)
 }
     }
     )
@@ -27948,6 +29072,25 @@ open class ShareServiceHandle: Disposable, AutoCloseable, ShareServiceHandleInte
 }
     }
     
+    
+
+    
+    /**
+     * The names of approved incoming invites, by invite id; one that does not open is left out.
+     * Every folder takes requests of its own: ask for a few invites at a time. The custody
+     * arguments as for `FileServiceHandle.shared_folder_page`.
+     */
+    @Throws(ServiceException::class)override fun `sharedNames`(`store`: StoreHandle, `inviteIds`: List<kotlin.String>, `custodySeen`: List<kotlin.String>, `custodyUnreadable`: kotlin.Boolean, `custody`: FolderCustodyCallback): Map<kotlin.String, kotlin.String> {
+            return FfiConverterMapStringString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ServiceException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_shareservicehandle_shared_names(
+        it,
+        FfiConverterTypeStoreHandle.lower(`store`),FfiConverterSequenceString.lower(`inviteIds`),FfiConverterSequenceString.lower(`custodySeen`),FfiConverterBoolean.lower(`custodyUnreadable`),FfiConverterTypeFolderCustodyCallback.lower(`custody`),_status)
+}
+    }
+    )
+    }
     
 
     
@@ -29119,11 +30262,22 @@ public interface SignupFlowHandleInterface {
      */
     fun `phraseWords`(): List<kotlin.String>
     
+    /**
+     * Whether sign-up on this server needs a pilot key: ask for it before the email.
+     */
+    fun `pilotKeyRequired`(): kotlin.Boolean
+    
     fun `registerStart`(): AuthHttpRequest
     
     fun `sendCode`(`email`: kotlin.String): AuthHttpRequest
     
     fun `setPassword`(`password`: kotlin.String, `confirmation`: kotlin.String): PasswordEvaluationDto
+    
+    /**
+     * The pilot key the person typed; empty takes it back. A wrong or missing one is refused with
+     * the code `pilot_key_required` at `on_code_sent`.
+     */
+    fun `setPilotKey`(`key`: kotlin.String)
     
     /**
      * Record the accepted terms version once signed in; `None` when the policy names none.
@@ -29465,6 +30619,23 @@ open class SignupFlowHandle: Disposable, AutoCloseable, SignupFlowHandleInterfac
     
 
     
+    /**
+     * Whether sign-up on this server needs a pilot key: ask for it before the email.
+     */
+    @Throws(SignupFlowFfiException::class)override fun `pilotKeyRequired`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SignupFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_signupflowhandle_pilot_key_required(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(SignupFlowFfiException::class)override fun `registerStart`(): AuthHttpRequest {
             return FfiConverterTypeAuthHttpRequest.lift(
     callWithHandle {
@@ -29504,6 +30675,23 @@ open class SignupFlowHandle: Disposable, AutoCloseable, SignupFlowHandleInterfac
     }
     )
     }
+    
+
+    
+    /**
+     * The pilot key the person typed; empty takes it back. A wrong or missing one is refused with
+     * the code `pilot_key_required` at `on_code_sent`.
+     */
+    @Throws(SignupFlowFfiException::class)override fun `setPilotKey`(`key`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(SignupFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_signupflowhandle_set_pilot_key(
+        it,
+        FfiConverterString.lower(`key`),_status)
+}
+    }
+    
     
 
     
@@ -31017,7 +32205,16 @@ public interface ThumbnailServiceHandleInterface {
     
     fun `get`(`fileId`: kotlin.String, `nameEncrypted`: kotlin.String, `variant`: kotlin.String): kotlin.String
     
+    /**
+     * The next thumbnail to make or to fetch, those of this device's own uploads first.
+     */
     fun `runNext`(`network`: NetworkSignal): kotlin.String?
+    
+    /**
+     * The next thumbnail of this device's own uploads, never one to fetch; `None` when none is left.
+     * Call it before the next upload, and `run_next` for the rest beside it.
+     */
+    fun `runNextOwn`(`network`: NetworkSignal): kotlin.String?
     
     companion object
 }
@@ -31160,11 +32357,32 @@ open class ThumbnailServiceHandle: Disposable, AutoCloseable, ThumbnailServiceHa
     
 
     
+    /**
+     * The next thumbnail to make or to fetch, those of this device's own uploads first.
+     */
     @Throws(ServiceException::class)override fun `runNext`(`network`: NetworkSignal): kotlin.String? {
             return FfiConverterOptionalString.lift(
     callWithHandle {
     uniffiRustCallWithError(ServiceException) { _status ->
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_thumbnailservicehandle_run_next(
+        it,
+        FfiConverterTypeNetworkSignal.lower(`network`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The next thumbnail of this device's own uploads, never one to fetch; `None` when none is left.
+     * Call it before the next upload, and `run_next` for the rest beside it.
+     */
+    @Throws(ServiceException::class)override fun `runNextOwn`(`network`: NetworkSignal): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ServiceException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_thumbnailservicehandle_run_next_own(
         it,
         FfiConverterTypeNetworkSignal.lower(`network`),_status)
 }
@@ -32030,6 +33248,20 @@ public object FfiConverterTypeUploadEventStreamHandle: FfiConverter<UploadEventS
 
 public interface UploadServiceHandleInterface {
     
+    /**
+     * Before a sign-out: tries every waiting key once, also one that was put off for a while, and
+     * answers how many still wait. Those are lost when the account's data leaves this device.
+     */
+    fun `publishAllKeys`(): kotlin.UInt
+    
+    /**
+     * How many items have a key that members of a shared folder still wait for.
+     */
+    fun `waitingKeyCount`(): kotlin.UInt
+    
+    /**
+     * Cancels the upload, deletes its staged chunks and tells the server to abandon it.
+     */
     fun `cancel`(`id`: kotlin.Long)
     
     fun `enqueue`(`data`: UploadEnqueueData): kotlin.Long
@@ -32045,8 +33277,28 @@ public interface UploadServiceHandleInterface {
     
     fun `pause`(`id`: kotlin.Long): kotlin.Boolean
     
+    /**
+     * Sends the keys of files added to a shared folder that still wait to reach its members.
+     * [`Self::run_next`] ends with it; call it when the app starts and when the network returns,
+     * so what a restart or a lost connection left behind goes out without a new upload.
+     */
+    fun `publishPending`()
+    
     fun `resume`(`id`: kotlin.Long): kotlin.Boolean
     
+    /**
+     * Queues a failed upload again without a new entry; `false` when it has not failed.
+     */
+    fun `retry`(`id`: kotlin.Long): kotlin.Boolean
+    
+    /**
+     * Sends up to `limit` chunks of the oldest upload whose turn it is, and says how many the
+     * server took. One run at a time: a second call while one goes on answers 0. An upload that
+     * met no network or a busy server waits a while by itself, without a counted try. One whose
+     * session ran out at the server, or that gets nowhere for some twenty waits, starts over from
+     * its source as one counted try; one the server refuses starts over once. The entry's
+     * `file_id` may change then, for a file added to someone else's folder.
+     */
     fun `runNext`(`limit`: kotlin.UInt, `network`: NetworkSignal, `transport`: ChunkTransport): kotlin.UInt
     
     companion object
@@ -32149,6 +33401,44 @@ open class UploadServiceHandle: Disposable, AutoCloseable, UploadServiceHandleIn
     }
 
     
+    /**
+     * Before a sign-out: tries every waiting key once, also one that was put off for a while, and
+     * answers how many still wait. Those are lost when the account's data leaves this device.
+     */
+    @Throws(ServiceException::class)override fun `publishAllKeys`(): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ServiceException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_uploadservicehandle_publish_all_keys(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * How many items have a key that members of a shared folder still wait for.
+     */
+    @Throws(ServiceException::class)override fun `waitingKeyCount`(): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ServiceException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_uploadservicehandle_waiting_key_count(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Cancels the upload, deletes its staged chunks and tells the server to abandon it.
+     */
     @Throws(ServiceException::class)override fun `cancel`(`id`: kotlin.Long)
         = 
     callWithHandle {
@@ -32234,6 +33524,24 @@ open class UploadServiceHandle: Disposable, AutoCloseable, UploadServiceHandleIn
     
 
     
+    /**
+     * Sends the keys of files added to a shared folder that still wait to reach its members.
+     * [`Self::run_next`] ends with it; call it when the app starts and when the network returns,
+     * so what a restart or a lost connection left behind goes out without a new upload.
+     */
+    @Throws(ServiceException::class)override fun `publishPending`()
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(ServiceException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_uploadservicehandle_publish_pending(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
     @Throws(ServiceException::class)override fun `resume`(`id`: kotlin.Long): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithHandle {
@@ -32248,6 +33556,31 @@ open class UploadServiceHandle: Disposable, AutoCloseable, UploadServiceHandleIn
     
 
     
+    /**
+     * Queues a failed upload again without a new entry; `false` when it has not failed.
+     */
+    @Throws(ServiceException::class)override fun `retry`(`id`: kotlin.Long): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ServiceException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_uploadservicehandle_retry(
+        it,
+        FfiConverterLong.lower(`id`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Sends up to `limit` chunks of the oldest upload whose turn it is, and says how many the
+     * server took. One run at a time: a second call while one goes on answers 0. An upload that
+     * met no network or a busy server waits a while by itself, without a counted try. One whose
+     * session ran out at the server, or that gets nowhere for some twenty waits, starts over from
+     * its source as one counted try; one the server refuses starts over once. The entry's
+     * `file_id` may change then, for a file added to someone else's folder.
+     */
     @Throws(ServiceException::class)override fun `runNext`(`limit`: kotlin.UInt, `network`: NetworkSignal, `transport`: ChunkTransport): kotlin.UInt {
             return FfiConverterUInt.lift(
     callWithHandle {
@@ -33055,6 +34388,12 @@ data class ArchiveExtractOptions (
      * The device's free disk (staged files need room for the largest one).
      */
     var `deviceFreeBytes`: kotlin.ULong?
+    , 
+    /**
+     * The shared folder the person was shown: the destination itself or a folder above it. The
+     * keys of what is extracted go to its members only when this says so.
+     */
+    var `sharedFolderId`: kotlin.String? = null 
     
 ){
     
@@ -33074,19 +34413,22 @@ public object FfiConverterTypeArchiveExtractOptions: FfiConverterRustBuffer<Arch
             FfiConverterOptionalSequenceString.read(buf),
             FfiConverterTypeArchiveDestination.read(buf),
             FfiConverterOptionalULong.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
     override fun allocationSize(value: ArchiveExtractOptions) = (
             FfiConverterOptionalSequenceString.allocationSize(value.`selection`) +
             FfiConverterTypeArchiveDestination.allocationSize(value.`destination`) +
-            FfiConverterOptionalULong.allocationSize(value.`deviceFreeBytes`)
+            FfiConverterOptionalULong.allocationSize(value.`deviceFreeBytes`) +
+            FfiConverterOptionalString.allocationSize(value.`sharedFolderId`)
     )
 
     override fun write(value: ArchiveExtractOptions, buf: ByteBuffer) {
             FfiConverterOptionalSequenceString.write(value.`selection`, buf)
             FfiConverterTypeArchiveDestination.write(value.`destination`, buf)
             FfiConverterOptionalULong.write(value.`deviceFreeBytes`, buf)
+            FfiConverterOptionalString.write(value.`sharedFolderId`, buf)
     }
 }
 
@@ -33685,6 +35027,12 @@ data class AuthHttpRequest (
      * Single-use step-up token for the `X-Confirm-Token` header; only on a claim request.
      */
     var `confirmToken`: kotlin.String?
+    , 
+    /**
+     * For the `X-Beebeeb-Pilot-Key` header; only on the sign-up requests of a server that asks
+     * for a pilot key.
+     */
+    var `pilotKey`: kotlin.String? = null 
     
 ){
     
@@ -33706,6 +35054,7 @@ public object FfiConverterTypeAuthHttpRequest: FfiConverterRustBuffer<AuthHttpRe
             FfiConverterOptionalString.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -33714,7 +35063,8 @@ public object FfiConverterTypeAuthHttpRequest: FfiConverterRustBuffer<AuthHttpRe
             FfiConverterString.allocationSize(value.`path`) +
             FfiConverterOptionalString.allocationSize(value.`bodyJson`) +
             FfiConverterBoolean.allocationSize(value.`needsSession`) +
-            FfiConverterOptionalString.allocationSize(value.`confirmToken`)
+            FfiConverterOptionalString.allocationSize(value.`confirmToken`) +
+            FfiConverterOptionalString.allocationSize(value.`pilotKey`)
     )
 
     override fun write(value: AuthHttpRequest, buf: ByteBuffer) {
@@ -33723,6 +35073,7 @@ public object FfiConverterTypeAuthHttpRequest: FfiConverterRustBuffer<AuthHttpRe
             FfiConverterOptionalString.write(value.`bodyJson`, buf)
             FfiConverterBoolean.write(value.`needsSession`, buf)
             FfiConverterOptionalString.write(value.`confirmToken`, buf)
+            FfiConverterOptionalString.write(value.`pilotKey`, buf)
     }
 }
 
@@ -35988,6 +37339,12 @@ data class CreatedLinkData (
     var `link`: SecretString
     , 
     var `display`: SecretString
+    , 
+    /**
+     * A folder link: how many items in the folder are not shared, because this device does not show
+     * them there yet.
+     */
+    var `leftOut`: kotlin.UInt
     
 ){
     
@@ -36007,19 +37364,22 @@ public object FfiConverterTypeCreatedLinkData: FfiConverterRustBuffer<CreatedLin
             FfiConverterString.read(buf),
             FfiConverterTypeSecretString.read(buf),
             FfiConverterTypeSecretString.read(buf),
+            FfiConverterUInt.read(buf),
         )
     }
 
     override fun allocationSize(value: CreatedLinkData) = (
             FfiConverterString.allocationSize(value.`shareId`) +
             FfiConverterTypeSecretString.allocationSize(value.`link`) +
-            FfiConverterTypeSecretString.allocationSize(value.`display`)
+            FfiConverterTypeSecretString.allocationSize(value.`display`) +
+            FfiConverterUInt.allocationSize(value.`leftOut`)
     )
 
     override fun write(value: CreatedLinkData, buf: ByteBuffer) {
             FfiConverterString.write(value.`shareId`, buf)
             FfiConverterTypeSecretString.write(value.`link`, buf)
             FfiConverterTypeSecretString.write(value.`display`, buf)
+            FfiConverterUInt.write(value.`leftOut`, buf)
     }
 }
 
@@ -36762,6 +38122,12 @@ data class DownloadData (
     var `chunkCount`: kotlin.UInt
     , 
     var `objectVersionId`: kotlin.String
+    , 
+    /**
+     * True for a file the person opens from what others share with this account, read with
+     * `files().get_shared`. Only then it opens with the key it was shared with.
+     */
+    var `sharedWithMe`: kotlin.Boolean = false 
     
 ){
     
@@ -36784,6 +38150,7 @@ public object FfiConverterTypeDownloadData: FfiConverterRustBuffer<DownloadData>
             FfiConverterULong.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -36793,7 +38160,8 @@ public object FfiConverterTypeDownloadData: FfiConverterRustBuffer<DownloadData>
             FfiConverterULong.allocationSize(value.`sizeBytes`) +
             FfiConverterULong.allocationSize(value.`chunkSizeBytes`) +
             FfiConverterUInt.allocationSize(value.`chunkCount`) +
-            FfiConverterString.allocationSize(value.`objectVersionId`)
+            FfiConverterString.allocationSize(value.`objectVersionId`) +
+            FfiConverterBoolean.allocationSize(value.`sharedWithMe`)
     )
 
     override fun write(value: DownloadData, buf: ByteBuffer) {
@@ -36803,6 +38171,7 @@ public object FfiConverterTypeDownloadData: FfiConverterRustBuffer<DownloadData>
             FfiConverterULong.write(value.`chunkSizeBytes`, buf)
             FfiConverterUInt.write(value.`chunkCount`, buf)
             FfiConverterString.write(value.`objectVersionId`, buf)
+            FfiConverterBoolean.write(value.`sharedWithMe`, buf)
     }
 }
 
@@ -37550,6 +38919,27 @@ data class FileData (
     var `isStarred`: kotlin.Boolean
     , 
     var `hasThumbnail`: kotlin.Boolean
+    , 
+    /**
+     * The large photo preview: whether there is one, its image type and its longest edge.
+     */
+    var `hasPreview`: kotlin.Boolean
+    , 
+    var `previewFormat`: kotlin.String?
+    , 
+    var `previewPx`: kotlin.UInt?
+    , 
+    /**
+     * For an item somebody else shares with this account: what they shared, that item itself or
+     * the folder it is in. Such an item is read-only here: nothing is added to it, and it is not
+     * renamed, moved or deleted. `None` for the account's own.
+     */
+    var `sharedRootId`: kotlin.String? = null 
+    , 
+    /**
+     * The sealed BlurHash next to the thumbnail: open it with `FileKeyHandle.open_photo_preview`.
+     */
+    var `previewSealed`: kotlin.String? = null 
     
 ){
     
@@ -37586,6 +38976,11 @@ public object FfiConverterTypeFileData: FfiConverterRustBuffer<FileData> {
             FfiConverterULong.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalUInt.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -37609,7 +39004,12 @@ public object FfiConverterTypeFileData: FfiConverterRustBuffer<FileData> {
             FfiConverterOptionalUInt.allocationSize(value.`chunkCount`) +
             FfiConverterULong.allocationSize(value.`shareCount`) +
             FfiConverterBoolean.allocationSize(value.`isStarred`) +
-            FfiConverterBoolean.allocationSize(value.`hasThumbnail`)
+            FfiConverterBoolean.allocationSize(value.`hasThumbnail`) +
+            FfiConverterBoolean.allocationSize(value.`hasPreview`) +
+            FfiConverterOptionalString.allocationSize(value.`previewFormat`) +
+            FfiConverterOptionalUInt.allocationSize(value.`previewPx`) +
+            FfiConverterOptionalString.allocationSize(value.`sharedRootId`) +
+            FfiConverterOptionalString.allocationSize(value.`previewSealed`)
     )
 
     override fun write(value: FileData, buf: ByteBuffer) {
@@ -37633,6 +39033,11 @@ public object FfiConverterTypeFileData: FfiConverterRustBuffer<FileData> {
             FfiConverterULong.write(value.`shareCount`, buf)
             FfiConverterBoolean.write(value.`isStarred`, buf)
             FfiConverterBoolean.write(value.`hasThumbnail`, buf)
+            FfiConverterBoolean.write(value.`hasPreview`, buf)
+            FfiConverterOptionalString.write(value.`previewFormat`, buf)
+            FfiConverterOptionalUInt.write(value.`previewPx`, buf)
+            FfiConverterOptionalString.write(value.`sharedRootId`, buf)
+            FfiConverterOptionalString.write(value.`previewSealed`, buf)
     }
 }
 
@@ -38702,6 +40107,47 @@ public object FfiConverterTypePendingDeviceLinkData: FfiConverterRustBuffer<Pend
             FfiConverterBoolean.write(value.`reportedByDevice`, buf)
             FfiConverterString.write(value.`createdAt`, buf)
             FfiConverterString.write(value.`expiresAt`, buf)
+    }
+}
+
+
+
+/**
+ * One day of the photo grid: its newest creation time and how many items it has.
+ */
+data class PhotoDayData (
+    var `newestMs`: kotlin.Long
+    , 
+    var `count`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePhotoDayData: FfiConverterRustBuffer<PhotoDayData> {
+    override fun read(buf: ByteBuffer): PhotoDayData {
+        return PhotoDayData(
+            FfiConverterLong.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PhotoDayData) = (
+            FfiConverterLong.allocationSize(value.`newestMs`) +
+            FfiConverterULong.allocationSize(value.`count`)
+    )
+
+    override fun write(value: PhotoDayData, buf: ByteBuffer) {
+            FfiConverterLong.write(value.`newestMs`, buf)
+            FfiConverterULong.write(value.`count`, buf)
     }
 }
 
@@ -39787,11 +41233,9 @@ data class ShareInviteData (
     var `expiresAt`: kotlin.Long?
     , 
     /**
-     * An incoming file share's sealed key, for `share_open_member_file_key`.
+     * The key an incoming share was sealed with, for `ContactServiceHandle.accept_sender`.
      */
     var `senderPublicKey`: kotlin.ByteArray?
-    , 
-    var `encryptedFileKey`: kotlin.ByteArray?
     
 ){
     
@@ -39819,7 +41263,6 @@ public object FfiConverterTypeShareInviteData: FfiConverterRustBuffer<ShareInvit
             FfiConverterOptionalLong.read(buf),
             FfiConverterOptionalLong.read(buf),
             FfiConverterOptionalByteArray.read(buf),
-            FfiConverterOptionalByteArray.read(buf),
         )
     }
 
@@ -39834,8 +41277,7 @@ public object FfiConverterTypeShareInviteData: FfiConverterRustBuffer<ShareInvit
             FfiConverterTypeLinkState.allocationSize(value.`state`) +
             FfiConverterOptionalLong.allocationSize(value.`createdAt`) +
             FfiConverterOptionalLong.allocationSize(value.`expiresAt`) +
-            FfiConverterOptionalByteArray.allocationSize(value.`senderPublicKey`) +
-            FfiConverterOptionalByteArray.allocationSize(value.`encryptedFileKey`)
+            FfiConverterOptionalByteArray.allocationSize(value.`senderPublicKey`)
     )
 
     override fun write(value: ShareInviteData, buf: ByteBuffer) {
@@ -39850,7 +41292,6 @@ public object FfiConverterTypeShareInviteData: FfiConverterRustBuffer<ShareInvit
             FfiConverterOptionalLong.write(value.`createdAt`, buf)
             FfiConverterOptionalLong.write(value.`expiresAt`, buf)
             FfiConverterOptionalByteArray.write(value.`senderPublicKey`, buf)
-            FfiConverterOptionalByteArray.write(value.`encryptedFileKey`, buf)
     }
 }
 
@@ -39985,6 +41426,64 @@ public object FfiConverterTypeShareLinkData: FfiConverterRustBuffer<ShareLinkDat
             FfiConverterOptionalULong.write(value.`sizeBytes`, buf)
             FfiConverterOptionalLong.write(value.`createdAt`, buf)
             FfiConverterOptionalLong.write(value.`expiresAt`, buf)
+    }
+}
+
+
+
+/**
+ * One page of a folder somebody shares with this account. Not a [`FilePageHandle`]: these rows are
+ * not the account's own, and never go into its search or its local store.
+ */
+data class SharedFolderPageData (
+    var `files`: List<FileData>
+    , 
+    var `nextCursor`: kotlin.String?
+    , 
+    /**
+     * What the share allows now: `read`, `add`, `write` or `admin`. This service only reads.
+     */
+    var `permission`: kotlin.String
+    , 
+    /**
+     * Not `Opened`: no row has a name, and the folder has to be shared again.
+     */
+    var `key`: SharedFolderKey
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSharedFolderPageData: FfiConverterRustBuffer<SharedFolderPageData> {
+    override fun read(buf: ByteBuffer): SharedFolderPageData {
+        return SharedFolderPageData(
+            FfiConverterSequenceTypeFileData.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterTypeSharedFolderKey.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SharedFolderPageData) = (
+            FfiConverterSequenceTypeFileData.allocationSize(value.`files`) +
+            FfiConverterOptionalString.allocationSize(value.`nextCursor`) +
+            FfiConverterString.allocationSize(value.`permission`) +
+            FfiConverterTypeSharedFolderKey.allocationSize(value.`key`)
+    )
+
+    override fun write(value: SharedFolderPageData, buf: ByteBuffer) {
+            FfiConverterSequenceTypeFileData.write(value.`files`, buf)
+            FfiConverterOptionalString.write(value.`nextCursor`, buf)
+            FfiConverterString.write(value.`permission`, buf)
+            FfiConverterTypeSharedFolderKey.write(value.`key`, buf)
     }
 }
 
@@ -40145,6 +41644,97 @@ public object FfiConverterTypeSignupCreatedFfi: FfiConverterRustBuffer<SignupCre
 
 
 
+data class StorageByKindData (
+    var `photos`: StorageKindData
+    , 
+    var `videos`: StorageKindData
+    , 
+    var `documents`: StorageKindData
+    , 
+    var `backups`: StorageKindData
+    , 
+    var `other`: StorageKindData
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeStorageByKindData: FfiConverterRustBuffer<StorageByKindData> {
+    override fun read(buf: ByteBuffer): StorageByKindData {
+        return StorageByKindData(
+            FfiConverterTypeStorageKindData.read(buf),
+            FfiConverterTypeStorageKindData.read(buf),
+            FfiConverterTypeStorageKindData.read(buf),
+            FfiConverterTypeStorageKindData.read(buf),
+            FfiConverterTypeStorageKindData.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: StorageByKindData) = (
+            FfiConverterTypeStorageKindData.allocationSize(value.`photos`) +
+            FfiConverterTypeStorageKindData.allocationSize(value.`videos`) +
+            FfiConverterTypeStorageKindData.allocationSize(value.`documents`) +
+            FfiConverterTypeStorageKindData.allocationSize(value.`backups`) +
+            FfiConverterTypeStorageKindData.allocationSize(value.`other`)
+    )
+
+    override fun write(value: StorageByKindData, buf: ByteBuffer) {
+            FfiConverterTypeStorageKindData.write(value.`photos`, buf)
+            FfiConverterTypeStorageKindData.write(value.`videos`, buf)
+            FfiConverterTypeStorageKindData.write(value.`documents`, buf)
+            FfiConverterTypeStorageKindData.write(value.`backups`, buf)
+            FfiConverterTypeStorageKindData.write(value.`other`, buf)
+    }
+}
+
+
+
+data class StorageKindData (
+    var `bytes`: kotlin.ULong
+    , 
+    var `count`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeStorageKindData: FfiConverterRustBuffer<StorageKindData> {
+    override fun read(buf: ByteBuffer): StorageKindData {
+        return StorageKindData(
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: StorageKindData) = (
+            FfiConverterULong.allocationSize(value.`bytes`) +
+            FfiConverterULong.allocationSize(value.`count`)
+    )
+
+    override fun write(value: StorageKindData, buf: ByteBuffer) {
+            FfiConverterULong.write(value.`bytes`, buf)
+            FfiConverterULong.write(value.`count`, buf)
+    }
+}
+
+
+
 data class StorageUsageData (
     var `usedBytes`: kotlin.Long
     , 
@@ -40244,6 +41834,11 @@ data class ThumbnailEnqueueData (
     var `variant`: kotlin.String
     , 
     var `createdAtMs`: kotlin.Long
+    , 
+    /**
+     * The picture's BlurHash from `FileKeyHandle.seal_photo_preview`, sent with the medium variant.
+     */
+    var `previewSealed`: kotlin.String? = null 
     
 ){
     
@@ -40265,6 +41860,7 @@ public object FfiConverterTypeThumbnailEnqueueData: FfiConverterRustBuffer<Thumb
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterLong.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -40273,7 +41869,8 @@ public object FfiConverterTypeThumbnailEnqueueData: FfiConverterRustBuffer<Thumb
             FfiConverterString.allocationSize(value.`nameEncrypted`) +
             FfiConverterString.allocationSize(value.`sourcePath`) +
             FfiConverterString.allocationSize(value.`variant`) +
-            FfiConverterLong.allocationSize(value.`createdAtMs`)
+            FfiConverterLong.allocationSize(value.`createdAtMs`) +
+            FfiConverterOptionalString.allocationSize(value.`previewSealed`)
     )
 
     override fun write(value: ThumbnailEnqueueData, buf: ByteBuffer) {
@@ -40282,6 +41879,7 @@ public object FfiConverterTypeThumbnailEnqueueData: FfiConverterRustBuffer<Thumb
             FfiConverterString.write(value.`sourcePath`, buf)
             FfiConverterString.write(value.`variant`, buf)
             FfiConverterLong.write(value.`createdAtMs`, buf)
+            FfiConverterOptionalString.write(value.`previewSealed`, buf)
     }
 }
 
@@ -40489,6 +42087,14 @@ data class UploadData (
     , 
     var `attempts`: kotlin.UInt
     , 
+    /**
+     * Why the upload failed, or what put it off last. "stale_base_version": a newer version of the
+     * file was saved than the one this replaces. "quota_exceeded", or a text that ends in it: the
+     * storage is full. "ended_elsewhere": the file was deleted, or its upload ended, somewhere else
+     * while it was sent; only `retry` starts it over. Others name what failed and end in the
+     * server's code or "http_" and the status ("upload initialization failed: billing_read_only"),
+     * or in "no_answer".
+     */
     var `lastError`: kotlin.String?
     , 
     /**
@@ -40552,6 +42158,12 @@ data class UploadEnqueueData (
     var `mimeType`: kotlin.String?
     , 
     var `parentId`: kotlin.String?
+    , 
+    /**
+     * The shared folder the person was shown when they added the file: `parent_id` itself or a
+     * folder above it. The file's key goes to its members only when this says so.
+     */
+    var `sharedFolderId`: kotlin.String? = null 
     
 ){
     
@@ -40572,6 +42184,7 @@ public object FfiConverterTypeUploadEnqueueData: FfiConverterRustBuffer<UploadEn
             FfiConverterString.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -40579,7 +42192,8 @@ public object FfiConverterTypeUploadEnqueueData: FfiConverterRustBuffer<UploadEn
             FfiConverterString.allocationSize(value.`sourcePath`) +
             FfiConverterString.allocationSize(value.`name`) +
             FfiConverterOptionalString.allocationSize(value.`mimeType`) +
-            FfiConverterOptionalString.allocationSize(value.`parentId`)
+            FfiConverterOptionalString.allocationSize(value.`parentId`) +
+            FfiConverterOptionalString.allocationSize(value.`sharedFolderId`)
     )
 
     override fun write(value: UploadEnqueueData, buf: ByteBuffer) {
@@ -40587,6 +42201,7 @@ public object FfiConverterTypeUploadEnqueueData: FfiConverterRustBuffer<UploadEn
             FfiConverterString.write(value.`name`, buf)
             FfiConverterOptionalString.write(value.`mimeType`, buf)
             FfiConverterOptionalString.write(value.`parentId`, buf)
+            FfiConverterOptionalString.write(value.`sharedFolderId`, buf)
     }
 }
 
@@ -45442,14 +47057,19 @@ public object FfiConverterTypeFolderStepFfi : FfiConverterRustBuffer<FolderStepF
 
 
 /**
- * `ContactKeyChanged`: nothing was sealed. Show the warning; after the person accepts
- * (`ContactServiceHandle::accept`), call again.
+ * `ContactKeyChanged`: nothing was sealed. Show the warning; after the person accepts `public_key`
+ * (`ContactServiceHandle.accept_sender`, with the address), call again. `contact_id` is `None` for
+ * someone who is no contact now, such as a person with a new account.
  */
 sealed class InviteAnswer {
     
+    /**
+     * `left_out` as `CreatedLinkData.left_out`.
+     */
     data class Stored(
         val `inviteId`: kotlin.String, 
-        val `state`: uniffi.beebeeb_uniffi.LinkState) : InviteAnswer()
+        val `state`: uniffi.beebeeb_uniffi.LinkState, 
+        val `leftOut`: kotlin.UInt) : InviteAnswer()
         
     {
         
@@ -45458,7 +47078,8 @@ sealed class InviteAnswer {
     }
     
     data class ContactKeyChanged(
-        val `contactId`: kotlin.String) : InviteAnswer()
+        val `contactId`: kotlin.String?, 
+        val `publicKey`: kotlin.ByteArray) : InviteAnswer()
         
     {
         
@@ -45485,9 +47106,11 @@ public object FfiConverterTypeInviteAnswer : FfiConverterRustBuffer<InviteAnswer
             1 -> InviteAnswer.Stored(
                 FfiConverterString.read(buf),
                 FfiConverterTypeLinkState.read(buf),
+                FfiConverterUInt.read(buf),
                 )
             2 -> InviteAnswer.ContactKeyChanged(
-                FfiConverterString.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterByteArray.read(buf),
                 )
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
         }
@@ -45500,13 +47123,15 @@ public object FfiConverterTypeInviteAnswer : FfiConverterRustBuffer<InviteAnswer
                 4UL
                 + FfiConverterString.allocationSize(value.`inviteId`)
                 + FfiConverterTypeLinkState.allocationSize(value.`state`)
+                + FfiConverterUInt.allocationSize(value.`leftOut`)
             )
         }
         is InviteAnswer.ContactKeyChanged -> {
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
                 4UL
-                + FfiConverterString.allocationSize(value.`contactId`)
+                + FfiConverterOptionalString.allocationSize(value.`contactId`)
+                + FfiConverterByteArray.allocationSize(value.`publicKey`)
             )
         }
     }
@@ -45517,11 +47142,13 @@ public object FfiConverterTypeInviteAnswer : FfiConverterRustBuffer<InviteAnswer
                 buf.putInt(1)
                 FfiConverterString.write(value.`inviteId`, buf)
                 FfiConverterTypeLinkState.write(value.`state`, buf)
+                FfiConverterUInt.write(value.`leftOut`, buf)
                 Unit
             }
             is InviteAnswer.ContactKeyChanged -> {
                 buf.putInt(2)
-                FfiConverterString.write(value.`contactId`, buf)
+                FfiConverterOptionalString.write(value.`contactId`, buf)
+                FfiConverterByteArray.write(value.`publicKey`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -47324,6 +48951,26 @@ sealed class ServiceException: kotlin.Exception() {
             get() = ""
     }
     
+    /**
+     * The file came through a file request or a shared folder, and the key it was sealed with
+     * cannot be read on this account. The other items are unaffected.
+     */
+    class KeyUnavailable(
+        ) : ServiceException() {
+        override val message
+            get() = ""
+    }
+    
+    /**
+     * A newer version of the file was saved than the one this upload replaces. The upload is
+     * failed, with "stale_base_version" as its `last_error`.
+     */
+    class StaleBaseVersion(
+        ) : ServiceException() {
+        override val message
+            get() = ""
+    }
+    
 
     
 
@@ -47379,6 +49026,8 @@ public object FfiConverterTypeServiceError : FfiConverterRustBuffer<ServiceExcep
                 )
             24 -> ServiceException.ScreenLocked()
             25 -> ServiceException.VaultClosed()
+            26 -> ServiceException.KeyUnavailable()
+            27 -> ServiceException.StaleBaseVersion()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -47488,6 +49137,14 @@ public object FfiConverterTypeServiceError : FfiConverterRustBuffer<ServiceExcep
                 4UL
             )
             is ServiceException.VaultClosed -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is ServiceException.KeyUnavailable -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is ServiceException.StaleBaseVersion -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
@@ -47602,6 +49259,14 @@ public object FfiConverterTypeServiceError : FfiConverterRustBuffer<ServiceExcep
                 buf.putInt(25)
                 Unit
             }
+            is ServiceException.KeyUnavailable -> {
+                buf.putInt(26)
+                Unit
+            }
+            is ServiceException.StaleBaseVersion -> {
+                buf.putInt(27)
+                Unit
+            }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
     }
 
@@ -47636,7 +49301,9 @@ enum class ServiceErrorKind {
     EMAIL_NOT_SENT,
     SHARE_REFUSED,
     SCREEN_LOCKED,
-    VAULT_CLOSED;
+    VAULT_CLOSED,
+    KEY_UNAVAILABLE,
+    STALE_BASE_VERSION;
 
     
 
@@ -47773,6 +49440,46 @@ public object FfiConverterTypeShareFlowFfiError : FfiConverterRustBuffer<ShareFl
     }
 
 }
+
+
+
+/**
+ * How the key of a folder that others share opened. `DoesNotOpen`: none of the keys shared with
+ * this account is the folder's. `FormatRefused`: the folder's keys are not in the format this
+ * device knows it has.
+ */
+
+enum class SharedFolderKey {
+    
+    OPENED,
+    DOES_NOT_OPEN,
+    FORMAT_REFUSED;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSharedFolderKey: FfiConverterRustBuffer<SharedFolderKey> {
+    override fun read(buf: ByteBuffer) = try {
+        SharedFolderKey.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: SharedFolderKey) = 4UL
+
+    override fun write(value: SharedFolderKey, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
 
 
 
@@ -52421,6 +54128,34 @@ public object FfiConverterSequenceTypePendingDeviceLinkData: FfiConverterRustBuf
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypePhotoDayData: FfiConverterRustBuffer<List<PhotoDayData>> {
+    override fun read(buf: ByteBuffer): List<PhotoDayData> {
+        val len = buf.getInt()
+        return List<PhotoDayData>(len) {
+            FfiConverterTypePhotoDayData.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<PhotoDayData>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypePhotoDayData.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<PhotoDayData>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypePhotoDayData.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeSearchFileEntry: FfiConverterRustBuffer<List<SearchFileEntry>> {
     override fun read(buf: ByteBuffer): List<SearchFileEntry> {
         val len = buf.getInt()
@@ -52775,6 +54510,45 @@ public object FfiConverterSequenceSequenceTypeBackupMergeEntry: FfiConverterRust
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterSequenceTypeBackupMergeEntry.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.String, kotlin.String>> {
+    override fun read(buf: ByteBuffer): Map<kotlin.String, kotlin.String> {
+        val len = buf.getInt()
+        return buildMap<kotlin.String, kotlin.String>(len) {
+            repeat(len) {
+                val k = FfiConverterString.read(buf)
+                val v = FfiConverterString.read(buf)
+                this[k] = v
+            }
+        }
+    }
+
+    override fun allocationSize(value: Map<kotlin.String, kotlin.String>): ULong {
+        val spaceForMapSize = 4UL
+        val spaceForChildren = value.map { (k, v) ->
+            FfiConverterString.allocationSize(k) +
+            FfiConverterString.allocationSize(v)
+        }.sum()
+        return spaceForMapSize + spaceForChildren
+    }
+
+    override fun write(value: Map<kotlin.String, kotlin.String>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        // The parens on `(k, v)` here ensure we're calling the right method,
+        // which is important for compatibility with older android devices.
+        // Ref https://blog.danlew.net/2017/03/16/kotlin-puzzler-whose-line-is-it-anyways/
+        value.forEach { (k, v) ->
+            FfiConverterString.write(k, buf)
+            FfiConverterString.write(v, buf)
         }
     }
 }
@@ -54674,20 +56448,6 @@ public typealias FfiConverterTypeSecretString = FfiConverterString
     
 
         /**
-         * The AES-256-GCM key of this transfer.
-         */
-    @Throws(CryptoException::class) fun `linkingKey`(`sharedSecret`: kotlin.ByteArray, `sessionId`: kotlin.String): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_linking_key(
-    
-        FfiConverterByteArray.lower(`sharedSecret`),FfiConverterString.lower(`sessionId`),_status)
-}
-    )
-    }
-    
-
-        /**
          * The text to show as the QR; `None` when `code` is not the server's six digits.
          */ fun `linkingPayload`(`code`: kotlin.String): kotlin.String? {
             return FfiConverterOptionalString.lift(
@@ -54695,20 +56455,6 @@ public typealias FfiConverterTypeSecretString = FfiConverterString
     UniffiLib.uniffi_beebeeb_uniffi_fn_func_linking_payload(
     
         FfiConverterString.lower(`code`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * The four words both devices show and a person compares.
-         */
-    @Throws(CryptoException::class) fun `linkingWords`(`sharedSecret`: kotlin.ByteArray, `sessionId`: kotlin.String): List<kotlin.String> {
-            return FfiConverterSequenceString.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_linking_words(
-    
-        FfiConverterByteArray.lower(`sharedSecret`),FfiConverterString.lower(`sessionId`),_status)
 }
     )
     }
@@ -54923,14 +56669,14 @@ public typealias FfiConverterTypeSecretString = FfiConverterString
     
 
         /**
-         * From the body of `GET /api/v1/onboarding` or `GET /api/v1/billing/subscription`. `None`
-         * means the body says nothing usable: ask the other one, else keep the last answer.
-         */ fun `planAnswer`(`body`: kotlin.String): PlanAnswer? {
+         * From the bodies of `GET /api/v1/onboarding` (`document`) and `GET /api/v1/billing/subscription`;
+         * pass what answered. `None` means neither says anything usable: keep the last answer.
+         */ fun `planAnswer`(`document`: kotlin.String?, `subscription`: kotlin.String?): PlanAnswer? {
             return FfiConverterOptionalTypePlanAnswer.lift(
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_beebeeb_uniffi_fn_func_plan_answer(
     
-        FfiConverterString.lower(`body`),_status)
+        FfiConverterOptionalString.lower(`document`),FfiConverterOptionalString.lower(`subscription`),_status)
 }
     )
     }
