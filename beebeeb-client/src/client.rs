@@ -12,7 +12,8 @@ use std::time::Duration;
 use beebeeb_api::RawEndpoint;
 use beebeeb_api::flows::{AppLockDevice, CallRefused, LockFlow, LockState, StartFacts, call_may_run};
 pub use beebeeb_api::flows::{Call, LockedAction};
-use beebeeb_api::{ApiError, ClientIdentity, Endpoint, RequestBuilder};
+use beebeeb_api::{Answer, ApiError, ClientIdentity, Endpoint, Header, RequestBuilder};
+use beebeeb_core::api_error::ServerError;
 use beebeeb_core::kdf::MasterKey;
 use serde::{Serialize, de::DeserializeOwned};
 use zeroize::Zeroizing;
@@ -128,7 +129,8 @@ pub struct Client {
     config: ClientConfig,
     transport: Arc<dyn Transport>,
     authentication: Mutex<Option<Authentication>>,
-    generation: AtomicU64,
+    /// Shared with the live sockets, which end when it moves.
+    generation: Arc<AtomicU64>,
     /// How often this process signed out: of the app, and of the whole device. An install
     /// that was refused reads them to learn whether a sign-out is what overtook it.
     sign_outs: AtomicU64,
@@ -138,6 +140,9 @@ pub struct Client {
     /// refusal of the old session that arrives in that window (a sync poll, an upload chunk)
     /// is the change's own doing and must not close the vault under it.
     password_change_in_flight: std::sync::atomic::AtomicBool,
+    /// Whether the session this process held last was ended on purpose, from another device
+    /// ([`Client::device_revoked`]).
+    device_revoked: std::sync::atomic::AtomicBool,
     /// The host's statement that this device is a Mac without Touch ID
     /// ([`Client::set_app_lock_device`]): what an absent app lock entry reads as follows it.
     mac_without_touch_id: std::sync::atomic::AtomicBool,
@@ -199,10 +204,11 @@ impl Client {
             config,
             transport,
             authentication: Mutex::new(None),
-            generation: AtomicU64::new(0),
+            generation: Arc::new(AtomicU64::new(0)),
             sign_outs: AtomicU64::new(0),
             device_sign_outs: AtomicU64::new(0),
             password_change_in_flight: std::sync::atomic::AtomicBool::new(false),
+            device_revoked: std::sync::atomic::AtomicBool::new(false),
             mac_without_touch_id: std::sync::atomic::AtomicBool::new(false),
             lock: Mutex::new(LockCell {
                 flow: LockFlow::at_start(StartFacts {
@@ -297,6 +303,7 @@ impl Client {
             }
             let before = flow.clone();
             let generation = self.advance_generation();
+            self.device_revoked.store(false, Ordering::Release);
             *authentication = Some(Authentication {
                 token: Zeroizing::new(token),
                 expected_user,
@@ -422,6 +429,7 @@ impl Client {
 
     fn put_session(&self, authentication: &mut Option<Authentication>, session: &Session) -> u64 {
         let generation = self.advance_generation();
+        self.device_revoked.store(false, Ordering::Release);
         let key_bytes = Zeroizing::new(*session.master_key().to_bytes());
         *authentication = Some(Authentication {
             token: Zeroizing::new(session.token().to_owned()),
@@ -532,6 +540,7 @@ impl Client {
     pub(crate) fn sign_out_authentication(&self) -> Result<u64, ClientError> {
         let generation = self.drop_session(|flow| {
             self.sign_outs.fetch_add(1, Ordering::AcqRel);
+            self.device_revoked.store(false, Ordering::Release);
             flow.signed_out();
         });
         if generation.is_err() {
@@ -648,6 +657,85 @@ impl Client {
             self.events.emit(EngineEvent::WorkStopped);
         }
         self.events.emit(EngineEvent::SessionExpired);
+    }
+
+    /// Whether somebody signed this device out: the server refused the session this process held last with
+    /// `device_revoked`. It is set before the `EngineEvent::SessionExpired` that every ended session raises, so a host
+    /// reads it when that event comes. True: what belongs to the account leaves this device (`sign_out_this_app`, whose
+    /// own logout request is then refused too, which changes nothing), and the app shows signing in. False: the session
+    /// just ended; the app stays locked, keeps everything and asks to sign in. False again from the next sign-in or
+    /// sign-out on. It is not stored: after a restart the first request says it again.
+    pub fn device_revoked(&self) -> bool {
+        self.device_revoked.load(Ordering::Acquire)
+    }
+
+    /// [`Self::session_expired`], for a 401 whose answer is at hand: it says whether the device was signed out on
+    /// purpose. The refusal of an older session, or one that a password change caused itself, says nothing about this one.
+    fn session_refused(&self, error: &ServerError, generation: u64) {
+        if error.is_code("device_revoked") && !self.password_change_in_flight.load(Ordering::Acquire) {
+            let _ = self.with_session(|authentication, _| {
+                if authentication
+                    .as_ref()
+                    .is_some_and(|authentication| authentication.generation == generation)
+                {
+                    self.device_revoked.store(true, Ordering::Release);
+                }
+            });
+        }
+        self.session_expired(generation);
+    }
+
+    pub(crate) fn transport(&self) -> &dyn Transport {
+        self.transport.as_ref()
+    }
+
+    /// What tells a live socket that the account moved: the events that wake it, and the generation it compares.
+    #[cfg(feature = "native-transport")]
+    pub(crate) fn watch_account(&self) -> (tokio::sync::broadcast::Receiver<EngineEvent>, Arc<AtomicU64>) {
+        (self.events.subscribe(), self.generation.clone())
+    }
+
+    /// The session and the labels of this app, for a request outside the typed routes, with the account generation they
+    /// belong to. With `account`, only while that is the account signed in. They are taken from a typed request, so
+    /// both kinds go out with the same headers, checked in the same place.
+    pub(crate) fn session_headers(&self, account: Option<&str>) -> Result<(Vec<Header>, u64), ClientError> {
+        let (builder, generation) = {
+            let authentication = self.authentication.lock().map_err(|_| ClientError::State)?;
+            let authentication = authentication.as_ref().ok_or(ClientError::InvalidAuthentication)?;
+            if authentication.generation != self.generation()
+                || account.is_some_and(|account| account != authentication.expected_user)
+            {
+                return Err(ClientError::StaleAccount);
+            }
+            (
+                self.request_builder()
+                    .with_auth(authentication.token.as_str(), authentication.expected_user.clone()),
+                authentication.generation,
+            )
+        };
+        let typed = beebeeb_api::routes::auth::me().build(&builder, &())?;
+        let headers = typed
+            .headers()
+            .iter()
+            .filter(|header| !header.name.eq_ignore_ascii_case("content-type"))
+            .cloned()
+            .collect();
+        Ok((headers, generation))
+    }
+
+    /// What an answer outside the typed routes says about the session it was asked with: the same steps as for every
+    /// other request. The refusal, when it is one.
+    pub(crate) fn heed_answer(&self, answer: &Answer, generation: u64) -> Option<ServerError> {
+        if (200..=299).contains(&answer.status) {
+            return None;
+        }
+        let error = ServerError::parse_body(answer.status, &String::from_utf8_lossy(&answer.body));
+        if error.is_code("account_mismatch") {
+            self.events.emit(EngineEvent::AccountMismatch);
+        } else if error.status == 401 {
+            self.session_refused(&error, generation);
+        }
+        Some(error)
     }
 
     /// Invalidate in-flight work while retaining the current credentials long
@@ -850,7 +938,7 @@ impl Client {
             Err(ApiError::Server(error))
                 if error.status == 401 && carried_session_authentication && !endpoint.is_step_up() =>
             {
-                self.session_expired(captured_generation);
+                self.session_refused(&error, captured_generation);
                 Err(ClientError::Api(ApiError::Server(error)))
             }
             result => result.map(|parsed| (parsed, headers)).map_err(ClientError::Api),
@@ -896,7 +984,7 @@ impl Client {
                 return Err(ClientError::Api(ApiError::Server(error)));
             }
             if error.status == 401 && carried_session_authentication {
-                self.session_expired(generation);
+                self.session_refused(&error, generation);
                 return Err(ClientError::Api(ApiError::Server(error)));
             }
         }
@@ -958,7 +1046,7 @@ impl Client {
                 Err(ClientError::Api(ApiError::Server(error)))
             }
             Err(ApiError::Server(error)) if error.status == 401 => {
-                self.session_expired(captured_generation);
+                self.session_refused(&error, captured_generation);
                 Err(ClientError::Api(ApiError::Server(error)))
             }
             result => result.map_err(ClientError::Api),
@@ -1003,7 +1091,7 @@ impl Client {
                 Err(ClientError::Api(ApiError::Server(error)))
             }
             Err(ApiError::Server(error)) if error.status == 401 => {
-                self.session_expired(captured_generation);
+                self.session_refused(&error, captured_generation);
                 Err(ClientError::Api(ApiError::Server(error)))
             }
             result => result.map_err(ClientError::Api),
@@ -1043,7 +1131,7 @@ impl Client {
                     Err(ClientError::Api(ApiError::Server(error)))
                 }
                 Err(ApiError::Server(error)) if error.status == 401 && carried_session_authentication => {
-                    self.session_expired(captured_generation);
+                    self.session_refused(&error, captured_generation);
                     Err(ClientError::Api(ApiError::Server(error)))
                 }
                 Err(error) => Err(ClientError::Api(error)),
