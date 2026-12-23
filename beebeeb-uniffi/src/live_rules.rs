@@ -21,7 +21,7 @@ pub struct LiveFrameFfi {
     pub kind: String,
     /// A JSON object with the numbers and ids that belong to it; `{}` when there are none.
     pub data_json: String,
-    /// On a `wake`: the text to send over this same socket after fetching what it stands for.
+    /// On a `wake`: the text to send after fetching what it stands for, over a socket of the same install and account.
     pub ack_text: Option<String>,
 }
 

@@ -285,8 +285,8 @@ How an app uses it. Nothing here is slow.
 - `new`: one object for one connection that is kept open, for as long as it is; it counts the failures in a row.
 - `request`: before each connection. Send the session in the `Authorization` header, never in the path. Nil: no product, more than six, or a
   slug or device id that is not one; do not connect.
-- `read_frame`: each text that comes. Nil: pass it over. After fetching what a `wake` stands for, send `ack_text` over the same socket; on a
-  later one or for another account it would acknowledge something else, so do not keep it longer than the socket.
+- `read_frame`: each text that comes. Nil: pass it over. After fetching what a `wake` stands for, send `ack_text` once, over this socket or a later
+  one of the same install and account. The numbers are counted per install: never send it for another install or account, and never store it.
 - `closed`, `silent`, `refused`: exactly one of them, once, after each end; never for an end the app made itself (another session or network,
   nobody listens). `held_ms` counts from the opening, on a clock that goes on while the device sleeps. `random` is 0 to 999, drawn each time.
   `closed` with nil and 0 is also for a try that got no answer at all. A minute of being connected begins the waiting at one second again.
@@ -318,6 +318,8 @@ Other devices:
 - `GET /api/v1/auth/cli-pubkey`: `request.unusual_place` and `request.same_network` (true or false), beside `request.ip` and `request.country`.
 - The last frame on the socket `/api/v1/auth/cli`: `approved_by` (a text, the name of the approving device), at the top beside `nonce_b64`,
   `encrypted_payload_b64` and `browser_ecdh_public_b64`.
+
+The live connection: none.
 
 The password copy and the key proof: none. The server sends every field these read.
 
