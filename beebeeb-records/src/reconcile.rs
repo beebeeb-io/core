@@ -141,8 +141,9 @@ fn both_have_it(
         return (Some(row), Effect::Nothing);
     }
 
+    // The same counter and other bytes: two edits of which neither knew the other, so theirs is not built on what is here.
+    let forked = other_past || row.mark.forked || edit.counter == row.mark.seen;
     // Nothing new was written here since both agreed, and this came after that.
-    let forked = other_past || row.mark.forked;
     if !forked && !row.edited() {
         return (Some(adopt(edit, revision, row.mark.used)), Effect::Changed);
     }
@@ -351,6 +352,18 @@ mod tests {
         assert_eq!(effect, Effect::Nothing);
         assert_eq!(text(&kept).as_deref(), Some("a"));
         assert_eq!(kept.unwrap().mark.seen, 5);
+    }
+
+    #[test]
+    fn another_edit_with_the_counter_that_was_seen_does_not_replace_what_is_here() {
+        for mine in ["a", "c"] {
+            let (merged, effect) = run(Some(row(Some(mine), Some("a"))), theirs(11, 5, OTHER, "b"), &join);
+            assert_eq!(effect, Effect::Merged);
+            assert_eq!(text(&merged), Some(format!("-|{mine}|b")));
+            let merged = merged.unwrap();
+            assert!(merged.waiting() && !merged.mark.forked);
+            assert_eq!((merged.mark.revision, merged.mark.seen), (11, 5));
+        }
     }
 
     #[test]

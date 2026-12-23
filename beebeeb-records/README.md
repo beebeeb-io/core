@@ -349,6 +349,7 @@ fn sync(db: &mut Db, http: &Http, config: RunConfig, merge: &dyn Merge) -> Resul
 - **The database of the server was put back to an earlier moment** (another `store`, or a counter below what this device saw): nothing was deleted;
   what is missing there is sent again, and what was written there since is merged in the same way, without a `base`.
 - **The server hands out an older edit than this device has seen**: this device keeps its own and sends it again, also when the old one happens to say the same.
+  Another edit with the same counter (one that was never taken, or did not get an answer) is merged without a `base`, also when nobody changed the record here.
 - **A record does not open**: the copy here stays, nothing of it is sent over the one on the account, and the report counts it.
 - **The merge says it cannot**: both sides stay as they are, the row waits, and every run tries it once more.
 - **The account is full, or a record is too large**: it waits here; deletes always go first.
@@ -396,6 +397,6 @@ sign-in, always in the same spelling: it is compared as text. Signing out: drop 
   zeros up to a multiple of 256 bytes
 - edit counter: 1 + the highest of the counter of the version this device and the account last agreed on and the highest revision of the account this device
   ever saw. So it is never above the revision its version is stored at, every later version has a higher one, and a lower one is an old copy. An edit that is sealed
-  again because it was not taken does not move it. A version that is sent again unchanged keeps its counter
+  again because it was not taken does not move it, so two edits can carry the same counter: the same counter with other bytes is merged without a `base`. A version that is sent again unchanged keeps its counter
 
 Vectors: `test-vectors/records_v1.json`.
