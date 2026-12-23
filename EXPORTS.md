@@ -871,3 +871,25 @@ Additive: removed 0, changed 0 signatures. `retryDecide` keeps its signature; it
 | WASM | Rust | Meaning |
 |---|---|---|
 | `rateLimitWaitMs(streak, retryAfterSeconds \| null, jitterPermille)` | `beebeeb_core::retry::rate_limit_wait_ms` | The client pause after a 429 in ms: a 2 s floor doubling per 429 in a row (cap 60 s), a longer `Retry-After` winning (cap 300 s), plus 0-25 % jitter from the permille sample. |
+
+## Records exports
+
+Additive: removed 0, changed 0 signatures. Small encrypted records that stay the same on every device of an account. What each
+call promises and the loop an app writes are in `beebeeb-records/README.md`; Rust calls the crate itself. An id is a lower-case
+hyphenated UUID and any other spelling is `bad_input`: an app looks its row up by that text. Errors are codes only.
+
+| UniFFI | WASM | Meaning |
+|---|---|---|
+| `RecordsRun::new(account_id, product, device_id, master_key: MasterKeyHandle, merger: RecordsMerger, state)` | `new RecordsRun(accountId, product, deviceId, masterKey, merge, state?)` | One run. |
+| `RecordsRun::next`, `answer(AuthHttpResponse)`, `failed`, `commit(state, rows)`, `stored` | `next()`, `answer(status, body, retryAfterSecs?)`, `failed()`, `commit(state, rows)`, `stored()`, `free()` | The steps `send`, `store`, `wait`, `done` and what the app says about them. |
+| `records_new_id`, `records_max_body_bytes`, `records_row_waiting`, `records_behind` | `recordsNewId`, `recordsMaxBodyBytes`, `recordsRowWaiting`, `recordsBehind` | A new id, the longest body, "the account does not have this row yet", "this revision is new here". |
+| `records_answer_emptied`, `records_start_over` | `recordsAnswerEmptied`, `recordsStartOver` | The answer after another device emptied the account; forget the account and keep the bodies. |
+| `records_wipe_request`, `records_after_wipe` | `recordsWipeRequest`, `recordsAfterWipe` | Remove a product from the account (needs a step-up token) and what follows. |
+
+- **The merge function** runs inside `commit`. In Swift and Kotlin `RecordsMerger.merge` may throw, and in Kotlin also an exception
+  that is not declared; an implementation that does not throw needs no `throws`. A throw, `nil` / `null` and (web) anything that is no
+  `Uint8Array` all mean "cannot": the row waits. What was thrown is dropped unread, since it may hold a record.
+- **Calling the run from the merge function** never blocks: UniFFI answers `wrong_order` (`next` says to wait a second), WASM throws.
+- **Web rows** need all three fields: `body: null` is a delete, a missing `body` is refused.
+- **Types that were there already:** `AuthHttpRequest` and `AuthHttpResponse` carry the confirm token and `Retry-After`; in WASM the
+  request `body` is JSON text, unlike the `Auth*` classes, whose `body` is an object.

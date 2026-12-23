@@ -28,6 +28,7 @@ bash scripts/check-core-pins-documented.sh
 - `beebeeb-backup`: the desktop and CLI backup pass over a client's `BackupHost`, on core's pure
   `backup` rules.
 - `beebeeb-account`: account flows (offers, sign-up, recovery, step-up, delete, plan state) over `AccountHttp`; no crypto, wasm-safe.
+- `beebeeb-records`: small encrypted records that stay the same on every device; sealing and a sync engine without network, storage or clock. Its `README.md` is the contract with the apps.
 - `beebeeb-wasm` and `beebeeb-uniffi`: web, Swift, and Kotlin bindings.
 - `beebeeb-upload` and `beebeeb-sync`: legacy compatibility crates; do not build new products on them.
 
