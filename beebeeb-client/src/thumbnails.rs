@@ -276,10 +276,14 @@ impl ThumbnailService {
         Ok(id)
     }
 
-    /// Runs the next job: the thumbnails of this device's own uploads before those it fetches.
+    /// Runs the next job: the thumbnails of this device's own uploads before those it fetches. A
+    /// locked screen stores no readable thumbnail, so nothing is fetched then.
     pub async fn run_next(&self, network: NetworkKind, now_ms: i64) -> Result<Option<PathBuf>, ThumbnailServiceError> {
         self.client.work_call()?;
         for kind in [THUMBNAIL_KIND, FETCH_KIND] {
+            if kind == FETCH_KIND && self.client.person_call(crate::LockedAction::ViewFiles).is_err() {
+                break;
+            }
             if let Some(path) = self.run_next_of(kind, network, now_ms).await? {
                 return Ok(Some(path));
             }
@@ -408,6 +412,18 @@ impl ThumbnailService {
                 });
                 Ok(Some(path))
             }
+            Err(error @ ThumbnailServiceError::Client(ClientError::ScreenLocked)) => {
+                // Locked before it was stored here: one of an own upload is at the server and done,
+                // one that was fetched is fetched again later.
+                let mut store = self.store.lock().map_err(|_| ThumbnailServiceError::State)?;
+                if transfer.kind == THUMBNAIL_KIND {
+                    store.mark_transfer_succeeded(transfer.id, now_ms)
+                } else {
+                    store.release_transfer(transfer.id, now_ms)
+                }
+                .map_err(|_| ThumbnailServiceError::State)?;
+                Err(error)
+            }
             Err(error) => {
                 if self.put_off(transfer.id, &error, now_ms)? {
                     self.emit(ThumbnailEvent::Retry { id: transfer.id });
@@ -468,6 +484,7 @@ impl ThumbnailService {
                 .await
             {
                 Ok(path) => return Ok(path),
+                Err(error @ ThumbnailServiceError::Client(ClientError::ScreenLocked)) => return Err(error),
                 Err(error) => last_error = error,
             }
         }
@@ -602,6 +619,7 @@ impl ThumbnailService {
         self.cache_plaintext(file_id, variant, &plain, mode, now_ms)
     }
 
+    /// Stores a readable thumbnail, unless the screen was locked since the call began.
     fn cache_plaintext(
         &self,
         file_id: &str,
@@ -610,6 +628,7 @@ impl ThumbnailService {
         mode: BoundedInsert,
         now_ms: i64,
     ) -> Result<PathBuf, ThumbnailServiceError> {
+        self.client.person_call(crate::LockedAction::ViewFiles)?;
         let directory = TrustedDirectory::open(&self.cache_root).map_err(|_| ThumbnailServiceError::State)?;
         let name = format!("{file_id}.{}.thumb", variant.as_str());
         directory
