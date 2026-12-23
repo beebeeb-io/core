@@ -92,6 +92,9 @@ pub struct UploadRequest {
     /// The shared folder the person was shown when they added the file: that folder itself or one
     /// above `parent_id`. The file's key goes to its members only when this says so.
     pub shared_folder_id: Option<String>,
+    /// The folders between the two as the person was shown them; `None` reads them when the file is
+    /// queued.
+    pub(crate) shared_way: Option<Vec<String>>,
     pub wifi_only: bool,
     pub disk_limit: u64,
     pub(crate) backup_local_identifier: Option<String>,
@@ -121,6 +124,7 @@ impl UploadRequest {
             mime_type,
             parent_id,
             shared_folder_id: None,
+            shared_way: None,
             wifi_only: true,
             disk_limit: DEFAULT_DISK_LIMIT,
             backup_local_identifier: None,
@@ -142,6 +146,7 @@ impl UploadRequest {
             mime_type,
             parent_id: None,
             shared_folder_id: None,
+            shared_way: None,
             wifi_only: true,
             disk_limit: DEFAULT_DISK_LIMIT,
             backup_local_identifier: None,
@@ -288,6 +293,9 @@ struct UploadRecord {
     /// [`UploadRequest::shared_folder_id`], or the one its folder moved to since.
     #[serde(default)]
     shared_folder_id: Option<String>,
+    /// The folders from `parent_id` up to that one, as the person was shown them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    shared_way: Vec<String>,
     wifi_only: bool,
     disk_limit: u64,
     file_id: String,
@@ -338,6 +346,11 @@ struct UploadRecord {
 }
 
 impl UploadRecord {
+    fn set_place(&mut self, place: SharedPlace) {
+        self.shared_folder_id = place.shared_folder_id;
+        self.shared_way = place.shared_way;
+    }
+
     /// Whether a session that is gone now cannot have run out by itself.
     fn within_lease(&self, now_ms: i64) -> bool {
         self.alive_ms
@@ -438,18 +451,20 @@ fn encode_record(record: &UploadRecord) -> Result<Vec<u8>, UploadServiceError> {
 fn decode_record(bytes: &[u8]) -> Result<UploadRecord, UploadServiceError> {
     serde_json::from_slice(bytes).map_err(|_| UploadServiceError::State)
 }
-/// [`UploadRecord::shared_folder_id`] of the upload `id` as the store has it now.
-fn stored_shared_folder(store: &Store, id: i64) -> Result<Option<String>, UploadServiceError> {
-    #[derive(Deserialize)]
-    struct Place {
-        #[serde(default)]
-        shared_folder_id: Option<String>,
-    }
+/// The shared folder an upload goes to, and the way to it.
+#[derive(Deserialize)]
+struct SharedPlace {
+    #[serde(default)]
+    shared_folder_id: Option<String>,
+    #[serde(default)]
+    shared_way: Vec<String>,
+}
+
+/// The [`SharedPlace`] of the upload `id` as the store has it now.
+fn stored_place(store: &Store, id: i64) -> Result<SharedPlace, UploadServiceError> {
     let transfer = store.transfer(id).map_err(|_| UploadServiceError::State)?;
     let transfer = transfer.ok_or(UploadServiceError::NotActive)?;
-    serde_json::from_slice::<Place>(&transfer.payload)
-        .map(|place| place.shared_folder_id)
-        .map_err(|_| UploadServiceError::State)
+    serde_json::from_slice(&transfer.payload).map_err(|_| UploadServiceError::State)
 }
 fn map_background(_error: BackgroundError) -> UploadServiceError {
     UploadServiceError::State

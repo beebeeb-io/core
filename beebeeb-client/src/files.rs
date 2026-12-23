@@ -454,7 +454,13 @@ impl Client {
         Ok(None)
     }
 
-    fn queue_moved_keys(&self, _: Option<&()>, _: Option<&str>, _: Option<&str>) {}
+    fn shown_way(&self, _: Option<&str>, _: Option<&str>) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn queue_folder_key(&self, _: &str, _: Option<&str>, _: Option<&str>, _: Vec<String>) {}
+
+    fn queue_moved_keys(&self, _: Option<&()>, _: Option<&str>, _: Option<&str>, _: Vec<String>) {}
 
     fn drop_trashed_keys(&self, _: Option<&()>) {}
 }
@@ -578,8 +584,7 @@ impl Client {
         parent_id: Option<String>,
         shared_folder_id: Option<&str>,
     ) -> Result<FileRecord, FileServiceError> {
-        #[cfg(not(all(feature = "store", feature = "uploads")))]
-        let _ = shared_folder_id;
+        let way = self.shown_way(parent_id.as_deref(), shared_folder_id);
         self.check_backup_create_in(parent_id.as_deref()).await?;
         let (item, name_encrypted) = session.seal_new_folder(name)?;
         let request = api::CreateFolder {
@@ -591,8 +596,7 @@ impl Client {
         if entry.id != item.as_str() {
             return Err(FileServiceError::ItemIdMismatch);
         }
-        #[cfg(all(feature = "store", feature = "uploads"))]
-        self.queue_folder_key(item.as_str(), request.parent_id.as_deref(), shared_folder_id);
+        self.queue_folder_key(item.as_str(), request.parent_id.as_deref(), shared_folder_id, way);
         self.open_record(session, entry).await
     }
 
@@ -669,6 +673,7 @@ impl Client {
     ) -> Result<FileRecord, FileServiceError> {
         // What goes along is what the person sees in it now, whatever the server says later.
         let shown = self.shown_item(&entry.id, entry.is_folder)?;
+        let way = self.shown_way(parent_id.as_deref(), shared_folder_id);
         refuse_managed(entry)?;
         self.check_backup_mutation(rule, &entry.id, Mutation::Move).await?;
         self.check_backup_create_in(parent_id.as_deref()).await?;
@@ -685,7 +690,7 @@ impl Client {
             )
             .await
             .map_err(map_client_error)?;
-        self.queue_moved_keys(shown.as_ref(), parent_id.as_deref(), shared_folder_id);
+        self.queue_moved_keys(shown.as_ref(), parent_id.as_deref(), shared_folder_id, way);
         same_item(entry, &updated)?;
         self.open_record(session, updated).await
     }

@@ -8,8 +8,9 @@
 //! A key is sealed only for the shared folder the person was shown when they added the item, only
 //! while this account shares it, and only into a place that is proven to be in it: the shared folder
 //! itself, or a folder whose own key the shared folder holds. A folder on the way down to it that
-//! has no key there yet, made by another app or an older version, gets it in the same call, when this
-//! device shows it there too. Without a shared folder shown nothing is kept and nothing is sent.
+//! has no key there yet, made by another app or an older version, gets it in the same call, when it
+//! was on that way as the person added the item and this device still shows it there. Without a
+//! shared folder shown nothing is kept and nothing is sent.
 
 use std::collections::HashSet;
 
@@ -35,6 +36,9 @@ use super::run::{RUN_LEASE_MS, later, passing, wait_ms};
 use super::*;
 use crate::row_keys::{RowFacts, RowKeyError, is_foreign, not_shared};
 
+#[cfg(test)]
+mod tests;
+
 pub(super) const PUBLISH_KIND: &str = "folder-key-publish-v1";
 const PUBLISH_FOR_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 const PUBLISH_PER_CALL: usize = 20;
@@ -53,6 +57,10 @@ pub(super) struct PendingKey {
     /// The shared folder the person was shown: only its key ever seals this one. An entry without
     /// it does not read, and is given up.
     pub(super) shared_folder_id: String,
+    /// The folders from `parent_id` up to the shared folder when the person added the item there:
+    /// what turns up between them later was not theirs to give. Without it none of them gets a key.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) way: Vec<String>,
     is_folder: bool,
     /// What goes with a folder that was moved: the ids this device showed below it at that moment.
     /// What turns up there later was not the person's to give.
@@ -63,11 +71,18 @@ pub(super) struct PendingKey {
 }
 
 impl PendingKey {
-    pub(super) fn new(item_id: &str, parent_id: &str, shared_folder_id: &str, is_folder: bool) -> Self {
+    pub(super) fn new(
+        item_id: &str,
+        parent_id: &str,
+        shared_folder_id: &str,
+        way: Vec<String>,
+        is_folder: bool,
+    ) -> Self {
         Self {
             item_id: item_id.to_ascii_lowercase(),
             parent_id: parent_id.to_ascii_lowercase(),
             shared_folder_id: shared_folder_id.to_ascii_lowercase(),
+            way,
             is_folder,
             shown: HashSet::new(),
             waits: 0,
@@ -113,6 +128,22 @@ fn way_up(store: &Store, shared_folder_id: &str, folder_id: &str) -> Result<Opti
         at = parent.to_string();
     }
     Ok(Some(way))
+}
+
+/// The way of an item a person puts in `parent_id`, shown in that shared folder. Empty where this
+/// device cannot tell: then only the item gets a key.
+fn shown_way(store: &Store, parent_id: Option<&str>, shared_folder_id: Option<&str>) -> Vec<String> {
+    let Some((parent_id, shared_folder_id)) = parent_id.zip(shared_folder_id) else {
+        return Vec::new();
+    };
+    way_up(
+        store,
+        &shared_folder_id.to_ascii_lowercase(),
+        &parent_id.to_ascii_lowercase(),
+    )
+    .ok()
+    .flatten()
+    .unwrap_or_default()
 }
 
 /// A sealed value or an answer that does not read, or a place that is not proven: tried again, as
@@ -167,14 +198,32 @@ impl Client {
         self.waiting_keys.lock().ok()?.upgrade()
     }
 
+    /// The folders from `parent_id` up to the shared folder as this device shows them now, read
+    /// before the first request of what the person does there.
+    pub(crate) fn shown_way(&self, parent_id: Option<&str>, shared_folder_id: Option<&str>) -> Vec<String> {
+        let Some(store) = self.waiting_key_store() else {
+            return Vec::new();
+        };
+        store
+            .lock()
+            .map(|store| shown_way(&store, parent_id, shared_folder_id))
+            .unwrap_or_default()
+    }
+
     /// Remembers that the key of a new folder in `parent_id` has to go to the members of the shared
-    /// folder `shared_folder_id`.
-    pub(crate) fn queue_folder_key(&self, folder_id: &str, parent_id: Option<&str>, shared_folder_id: Option<&str>) {
+    /// folder `shared_folder_id`, `way` up from there.
+    pub(crate) fn queue_folder_key(
+        &self,
+        folder_id: &str,
+        parent_id: Option<&str>,
+        shared_folder_id: Option<&str>,
+        way: Vec<String>,
+    ) {
         if let (Some(store), Some(parent_id), Some(shared_folder_id)) =
             (self.waiting_key_store(), parent_id, shared_folder_id)
             && let Ok(mut store) = store.lock()
         {
-            let pending = PendingKey::new(folder_id, parent_id, shared_folder_id, true);
+            let pending = PendingKey::new(folder_id, parent_id, shared_folder_id, way, true);
             // The folder exists: a store that cannot be written does not undo that.
             let _ = enqueue(&mut store, &pending, chrono::Utc::now().timestamp_millis());
         }
@@ -182,6 +231,14 @@ impl Client {
 }
 
 impl UploadService {
+    /// [`Client::shown_way`] for a file.
+    pub(crate) fn shown_way(&self, parent_id: Option<&str>, shared_folder_id: Option<&str>) -> Vec<String> {
+        self.store
+            .lock()
+            .map(|store| shown_way(&store, parent_id, shared_folder_id))
+            .unwrap_or_default()
+    }
+
     /// Remembers that the key of a new file has to go to the members of the shared folder it was
     /// added to, or that it is in now.
     pub(super) fn queue_key_publication(
@@ -194,11 +251,11 @@ impl UploadService {
             return Ok(());
         }
         let mut store = self.store.lock().map_err(|_| UploadServiceError::State)?;
-        let place = record.parent_id.as_deref().zip(stored_shared_folder(&store, id)?);
-        let Some((parent_id, shared_folder_id)) = place else {
+        let place = stored_place(&store, id)?;
+        let Some((parent_id, shared_folder_id)) = record.parent_id.as_deref().zip(place.shared_folder_id) else {
             return Ok(());
         };
-        let pending = PendingKey::new(&record.file_id, parent_id, &shared_folder_id, false);
+        let pending = PendingKey::new(&record.file_id, parent_id, &shared_folder_id, place.shared_way, false);
         enqueue(&mut store, &pending, now_ms)
     }
 
@@ -344,7 +401,7 @@ impl UploadService {
             entry,
         };
         let mut keys = Vec::new();
-        if !self.open_way(&root, &pending.parent_id, &mut keys).await? {
+        if !self.open_way(&root, pending, &mut keys).await? {
             return Err(unread());
         }
         root.seal(&item, &mut keys)?;
@@ -469,7 +526,8 @@ impl UploadService {
         };
         let way = way_up(&store, &pending.shared_folder_id, &pending.parent_id)?.unwrap_or_default();
         keys.retain(|key| {
-            key.file_id == pending.item_id || pending.shown.contains(&key.file_id) || way.contains(&key.file_id)
+            let id = &key.file_id;
+            *id == pending.item_id || pending.shown.contains(id) || (pending.way.contains(id) && way.contains(id))
         });
         Ok(true)
     }
@@ -502,15 +560,17 @@ impl UploadService {
         }
     }
 
-    /// Whether members can open `folder_id` once `keys` are sent. Adds the keys the shared folder
-    /// misses on the way down to it, for folders of this account that this device shows there.
+    /// Whether members can open the folder the item is in once `keys` are sent. Adds the keys the
+    /// shared folder misses on the way down to it, for folders of this account that the person was
+    /// shown there and that this device still shows there.
     async fn open_way(
         &self,
         root: &SharedRoot<'_>,
-        folder_id: &str,
+        pending: &PendingKey,
         keys: &mut Vec<shared_folders::ItemKey>,
     ) -> Result<bool, ClientError> {
-        if root.id == folder_id {
+        let folder_id = &pending.parent_id;
+        if root.id == *folder_id {
             return Ok(true);
         }
         let way = {
@@ -523,7 +583,7 @@ impl UploadService {
         };
         let is_shown_there = |row: &FileEntry, at: usize| {
             let parent = way.get(at + 1).unwrap_or(&root.id);
-            !row.is_trashed && row.parent_id.as_deref() == Some(parent.as_str())
+            pending.way.contains(&row.id) && !row.is_trashed && row.parent_id.as_deref() == Some(parent.as_str())
         };
         match place {
             Place::In => {}
@@ -532,7 +592,8 @@ impl UploadService {
         }
         // A folder higher up that is not the account's own does not hold back what is below it.
         for (at, above) in way.iter().enumerate().skip(1) {
-            if let Some(Place::KeyMissing(row)) = there(self.place_of(root, above).await)?
+            if pending.way.contains(above)
+                && let Some(Place::KeyMissing(row)) = there(self.place_of(root, above).await)?
                 && is_shown_there(&row, at)
             {
                 root.seal(&row, keys)?;

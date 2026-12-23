@@ -103,6 +103,10 @@ impl UploadService {
             return Err(UploadServiceError::Source);
         }
         let session_key = self.client.held_key()?;
+        let shared_way = request
+            .shared_way
+            .take()
+            .unwrap_or_else(|| self.shown_way(request.parent_id.as_deref(), request.shared_folder_id.as_deref()));
         if let Some(replacement) = request.replacement.as_mut() {
             let metadata = beebeeb_core::encrypt::decrypt_file_metadata(
                 session_key.master_key(),
@@ -151,6 +155,7 @@ impl UploadService {
             mime_type: request.mime_type,
             parent_id: request.parent_id,
             shared_folder_id: request.shared_folder_id,
+            shared_way,
             wifi_only: request.wifi_only,
             disk_limit: request.disk_limit,
             file_id,
@@ -716,7 +721,7 @@ impl UploadService {
         {
             // One hold, so no run claims the entry with its old record, and a move is not undone.
             let mut store = self.store.lock().map_err(|_| UploadServiceError::State)?;
-            record.shared_folder_id = stored_shared_folder(&store, id)?;
+            record.set_place(stored_place(&store, id)?);
             let payload = encode_record(&record)?;
             if !store
                 .retry_transfer(id, now_ms)

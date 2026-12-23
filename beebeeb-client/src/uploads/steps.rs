@@ -689,7 +689,7 @@ impl UploadService {
     /// upload goes on.
     pub(super) fn persist(&self, id: i64, record: &mut UploadRecord, now_ms: i64) -> Result<(), UploadServiceError> {
         let mut store = self.store.lock().map_err(|_| UploadServiceError::State)?;
-        record.shared_folder_id = stored_shared_folder(&store, id)?;
+        record.set_place(stored_place(&store, id)?);
         let payload = encode_record(record)?;
         if !store
             .update_transfer_payload(id, &payload, now_ms)

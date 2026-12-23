@@ -42,6 +42,9 @@ pub(super) struct Driver {
     reader: RangeReader,
     control: mpsc::UnboundedReceiver<Control>,
     options: ExtractOptions,
+    /// The folders from the destination up to the shared folder when the person asked for this run.
+    /// What the run makes below it sends its own key.
+    shared_way: Vec<String>,
     /// Created folders: plan node → remote id.
     folders: HashMap<u32, String>,
     /// Files being staged, by plan node.
@@ -64,6 +67,7 @@ impl Driver {
         reader: RangeReader,
         control: mpsc::UnboundedReceiver<Control>,
         options: ExtractOptions,
+        shared_way: Vec<String>,
     ) -> Self {
         Self {
             inner,
@@ -75,6 +79,7 @@ impl Driver {
             reader,
             control,
             options,
+            shared_way,
             folders: HashMap::new(),
             staged: HashMap::new(),
             uploading: HashMap::new(),
@@ -254,7 +259,11 @@ impl Driver {
             },
         };
         let shared_folder_id = self.options.shared_folder_id.as_deref();
-        match self.inner.create_folder(name, parent, shared_folder_id).await {
+        match self
+            .inner
+            .create_folder(name, parent, shared_folder_id, self.shared_way.clone())
+            .await
+        {
             Ok(remote) => {
                 self.folders.insert(node, remote.clone());
                 self.with_run(|run| run.extraction.folder_created(node, remote));
@@ -335,6 +344,7 @@ impl Driver {
         let mut request = UploadRequest::new(&staged.path, staged.name.clone(), mime, staged.parent.clone());
         request.wifi_only = self.options.wifi_only;
         request.shared_folder_id = self.options.shared_folder_id.clone();
+        request.shared_way = Some(self.shared_way.clone());
         if let Some(limit) = self.options.upload_disk_limit {
             request.disk_limit = limit;
         }

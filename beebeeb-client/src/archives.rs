@@ -385,6 +385,10 @@ impl ArchiveService {
             ExtractDestination::NextToArchive => archive_parent,
             ExtractDestination::Folder(folder) => folder.clone(),
         };
+        let shared_way = self
+            .inner
+            .uploads
+            .shown_way(parent.as_deref(), options.shared_folder_id.as_deref());
         let destination = self.inner.destination_info(parent.as_deref()).await?;
         let usage = self.inner.client.storage_usage_inner().await?;
         let free = usage.plan_limit_bytes.saturating_sub(usage.used_bytes).max(0);
@@ -443,6 +447,7 @@ impl ArchiveService {
             reader,
             receiver,
             options,
+            shared_way,
         );
         tokio::spawn(async move {
             driver.drive().await;
@@ -736,6 +741,7 @@ impl Inner {
         name: &str,
         parent: Option<String>,
         shared_folder_id: Option<&str>,
+        shared_way: Vec<String>,
     ) -> Result<String, ArchiveServiceError> {
         self.client
             .check_backup_create_in(parent.as_deref())
@@ -764,8 +770,12 @@ impl Inner {
         if entry.id != item.as_str() {
             return Err(ArchiveServiceError::State);
         }
-        self.client
-            .queue_folder_key(item.as_str(), request.parent_id.as_deref(), shared_folder_id);
+        self.client.queue_folder_key(
+            item.as_str(),
+            request.parent_id.as_deref(),
+            shared_folder_id,
+            shared_way,
+        );
         Ok(entry.id)
     }
 
