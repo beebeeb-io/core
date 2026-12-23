@@ -258,10 +258,12 @@ pub async fn delete_forever_confirmed(
 
 /// Deletes the first batch of the Trash for good. `true`: more is left, so ask
 /// for a new token and call again. What may not be deleted (a service's folder,
-/// a row of the Backups tree) stays and does not stop the rest.
+/// a row of the Backups tree) stays, does not stop the rest and is named in
+/// `refused` by the last call.
 pub async fn empty_trash(client: &Client, confirmation: &str) -> Result<(BulkFileResult, bool), FileServiceError> {
     client.person_call(crate::LockedAction::MutateFiles)?;
     let mut cursor: Option<String> = None;
+    let mut left_out = Vec::new();
     loop {
         let listing: ListResponse = client
             .execute(&api::list_page(None, true, cursor.as_deref(), Some(TRASH_BATCH)), &())
@@ -274,6 +276,7 @@ pub async fn empty_trash(client: &Client, confirmation: &str) -> Result<(BulkFil
         let mut entries = Vec::new();
         for entry in listing.files {
             if refuse_managed(&entry).is_err() {
+                left_out.push(entry.id);
                 continue;
             }
             match client
@@ -281,19 +284,27 @@ pub async fn empty_trash(client: &Client, confirmation: &str) -> Result<(BulkFil
                 .await
             {
                 Ok(()) => entries.push(entry),
-                Err(GuardError::Refused(_)) => {}
+                Err(GuardError::Refused(_)) => left_out.push(entry.id),
                 Err(error) => return Err(error.into()),
             }
         }
         if !entries.is_empty() {
-            let result = client.send_delete_forever(&entries, Some(confirmation)).await?;
+            let mut result = client.send_delete_forever(&entries, Some(confirmation)).await?;
             let more = listing.next_cursor.is_some() && !result.completed.is_empty();
+            // The last call met all of them; an earlier one would name them twice.
+            if !more {
+                result.refused.extend(left_out);
+            }
             return Ok((result, more));
         }
         // A page with nothing to delete must not hide the pages after it.
         match listing.next_cursor {
             Some(next) if cursor.as_ref() != Some(&next) => cursor = Some(next),
-            _ => return Ok((bulk_result(&Value::Null, "", "", ""), false)),
+            _ => {
+                let mut result = bulk_result(&Value::Null, "", "", "");
+                result.refused = left_out;
+                return Ok((result, false));
+            }
         }
     }
 }
@@ -398,6 +409,9 @@ pub struct DuplicateResult {
 
 /// Duplicate by opening authenticated plaintext and queuing a fresh upload.
 /// Ciphertext is never copied because v2 authenticates the original file id.
+/// The upload reads the opened file in the preview cache: the caller keeps that
+/// file (no `clear_cache`, no newer version opened) until the upload has
+/// succeeded, or copies it and queues that copy itself.
 #[cfg(all(feature = "store", feature = "downloads", feature = "uploads"))]
 pub async fn duplicate_file(
     downloads: &crate::downloads::DownloadService,
@@ -854,7 +868,10 @@ impl Client {
 
     /// Restore historical content while publishing fresh authenticated current
     /// metadata. The restored chunks keep their original frame-zero version id,
-    /// while the counter advances beyond every version this device can see.
+    /// while the counter advances beyond every version this device can see. An
+    /// earlier version whose metadata does not open is left out of that count:
+    /// the current version and the highest one this device remembers always
+    /// count, so the counter never goes below either.
     #[cfg(feature = "store")]
     pub async fn restore_version(
         &self,
@@ -903,7 +920,9 @@ impl Client {
             .iter()
             .filter_map(|version| version.version_metadata_encrypted.as_deref())
         {
-            if let Some(commitment) = decrypt_file_metadata(session.master_key(), file_id, encrypted)?.version {
+            if let Ok(metadata) = decrypt_file_metadata(session.master_key(), file_id, encrypted)
+                && let Some(commitment) = metadata.version
+            {
                 highest = Some(highest.map_or(commitment.counter, |value| value.max(commitment.counter)));
             }
         }

@@ -37,7 +37,8 @@
 //! key in a [`MasterKey`] (zeroized on drop). The moment the phrase is confirmed
 //! no call can read it again: the words move to a private buffer that only
 //! [`SignupCeremony::key_entry_draft`] uses, once, after the account exists, to
-//! seal the key entry; it wipes them. The master key derived from them is kept (so a retry
+//! seal the key entry; it wipes them. A client that makes no key entry calls
+//! [`SignupCeremony::skip_key_entry`] or [`SignupCeremony::wipe`] instead. The master key derived from them is kept (so a retry
 //! after a rejected `register-finish` does not force the user to write down a
 //! different phrase) until [`SignupCeremony::account_created`] hands it to the
 //! caller. The password is kept until then for the same retry reason, because
@@ -618,8 +619,10 @@ impl SignupCeremony {
     }
 
     /// The server accepted `register-finish`. Ends the ceremony and hands the
-    /// master key to the caller, who now owns it. Everything else the ceremony
-    /// held is wiped.
+    /// master key to the caller, who now owns it. The password is wiped. The
+    /// confirmed words and the Pass subkey stay, unreadable to any caller, for
+    /// [`key_entry_draft`](Self::key_entry_draft): until that is called, or
+    /// [`skip_key_entry`](Self::skip_key_entry), [`wipe`](Self::wipe) or a drop.
     pub fn account_created(&mut self) -> Result<MasterKey, CeremonyError> {
         if !matches!(self.registration, Registration::Finished) {
             return Err(CeremonyError::InvalidState {
@@ -647,9 +650,15 @@ impl SignupCeremony {
         };
         let draft =
             KeyEntryDraft::seal(root, words, account).map_err(|_| CoreError::Encryption("key entry draft".into()))?;
+        self.skip_key_entry();
+        Ok(Some(draft))
+    }
+
+    /// Wipes what is kept for [`key_entry_draft`](Self::key_entry_draft), for a client that makes no
+    /// key entry: that answers `None` from then on.
+    pub fn skip_key_entry(&mut self) {
         self.kept_words = None;
         self.pass_root = None;
-        Ok(Some(draft))
     }
 }
 

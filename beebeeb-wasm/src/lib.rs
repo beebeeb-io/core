@@ -1609,7 +1609,9 @@ impl WasmSignupCeremony {
 
     /// The server accepted `register-finish`. Returns the 32-byte master key as
     /// `Uint8Array`; the caller owns it and must wipe it when done (the same
-    /// contract as `generate_recovery_phrase`). The ceremony wipes the rest.
+    /// contract as `generate_recovery_phrase`). The ceremony wipes the password and keeps the
+    /// confirmed words, unreadable, for `keyEntryDraft`: until that is called, or `abandon` or
+    /// `free`. A page that makes no key entry calls `abandon` right after this.
     /// The only Rust-side copy of the key is a `Zeroizing` temporary that is
     /// wiped as soon as the bytes have been copied into the JS array.
     #[wasm_bindgen(js_name = accountCreated)]

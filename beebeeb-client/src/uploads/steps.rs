@@ -685,8 +685,8 @@ impl UploadService {
             .ok_or(UploadServiceError::NotActive)
     }
 
-    /// Writes the record, with the shared folder the stored one has: a move changes that while the
-    /// upload goes on.
+    /// Writes the record, with the folder and the shared folder the stored one has: a move changes
+    /// them while the upload goes on.
     pub(super) fn persist(&self, id: i64, record: &mut UploadRecord, now_ms: i64) -> Result<(), UploadServiceError> {
         let mut store = self.store.lock().map_err(|_| UploadServiceError::State)?;
         record.set_place(stored_place(&store, id)?);

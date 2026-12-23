@@ -652,6 +652,8 @@ that sends a person's upload through `enqueue_work` or a person's cancel through
 through the file provider's `fetch_contents` / `create_file` / `modify` / `delete`, or reads the
 thumbnail path `ThumbnailService::run_next` returns for a job it queued, is not stopped by core. Those
 calls are for sync, backup and the operating system's file provider, never for the window.
+While the screen is locked `ThumbnailService` stores no readable thumbnail: `run_next` still makes and
+sends those of the device's own uploads and fetches none.
 `enqueue_work` is not bound to a sync root: core holds no list of roots, and one supplied by the host
 would be the same word.
 

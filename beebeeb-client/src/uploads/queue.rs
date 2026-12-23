@@ -843,7 +843,12 @@ impl UploadService {
                     return None;
                 }
                 let kind = match transfer.state {
-                    TransferState::Succeeded if record.remote_completed => BackupUploadOutcomeKind::Completed,
+                    // The file is there, also when a step after the upload failed.
+                    TransferState::Succeeded | TransferState::Failed | TransferState::Cancelled
+                        if record.remote_completed =>
+                    {
+                        BackupUploadOutcomeKind::Completed
+                    }
                     TransferState::Failed => BackupUploadOutcomeKind::Failed,
                     TransferState::Cancelled => BackupUploadOutcomeKind::Cancelled,
                     _ => return None,

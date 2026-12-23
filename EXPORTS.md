@@ -117,8 +117,13 @@ device: then the app signs out and removes what it keeps. `key_owner_check`,
 another, not for account keys. `UploadServiceHandle.run_next` sends what is due,
 `publish_pending` is for the app's start, a returning network and after a new folder or a move;
 `waiting_key_count` and `publish_all_keys` are for a sign-out. `ThumbnailServiceHandle.run_next_own` makes the
-thumbnails of the app's own uploads and leaves those to fetch to `run_next`. `DownloadServiceHandle.open_sealed_file`
+thumbnails of the app's own uploads and leaves those to fetch to `run_next`. `RetryAfter` from
+`run_next_own` means that those left were put off: keep their sources and ask again; `None` means that none is left. `DownloadServiceHandle.open_sealed_file`
 opens an offline copy or an earlier version the app fetched itself (pass `expected_size` when it is known).
+`FileServiceHandle.duplicate` queues an upload that reads the opened file in the preview cache: keep that file (no
+`clear_cache`, not on a lock either, and no newer version opened) until the upload has succeeded, or copy it and
+queue the copy with `UploadServiceHandle.enqueue`. `empty_trash` names in `refused` of its last call, the one with
+`more` false, what core leaves in the Trash.
 Adding, moving, copying or extracting into a shared folder takes `shared_folder_id`, the shared folder the
 person was shown; without it the members get no key. `ShareServiceHandle.create_folder_link` and
 `create_folder_invite` share what this device shows in the folder and count the rest in `left_out`. What others share with this account opens only through

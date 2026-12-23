@@ -43,6 +43,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `SignupFlow::set_pilot_key` and `SignupPolicy::pilot_key_required` (uniffi `SignupFlowHandle.set_pilot_key`, `pilot_key_required`): `X-Beebeeb-Pilot-Key` on the sign-up requests of a server that asks for it, carried by `AuthHttpRequest.pilot_key`.
 - The sealed photo preview comes with the lists and goes with the thumbnail: `TreeNode.preview_sealed` (from the snapshot, a listing or the row of a new photo; it goes when the file gets another version), uniffi `FileData.preview_sealed` and `ThumbnailEnqueueData.preview_sealed`, sent as a query field of the medium thumbnail. A `file_update` that names `has_thumbnail` sets it on the local row. `routes::thumbnails::put` and `ThumbnailJob` take the preview.
 - Swift, header, modulemap and Kotlin bindings regenerated from the default surface.
+- An upload that still goes on takes over the folder its file was moved to, also outside shared folders, for a host that uses `publish_for_client`: one that starts over puts the file there, and its key goes to the members of the shared folder it is in then.
+- `files::empty_trash` (uniffi `FileServiceHandle.empty_trash`) names what core leaves in the Trash, a row of a service or of the Backups tree, in `refused` of the last call, the one with `more` false.
+- Thumbnails: no answer, a 408, a 429 or a 5xx puts a job off for a while without a counted try (a server that keeps answering so counts again after twenty waits). `run_next_own` answers `ThumbnailServiceError::Waiting` (uniffi `ServiceError.RetryAfter`) while the thumbnails that are left were put off: keep their sources and ask again later; `None` still means that none is left.
+- Thumbnails: a queued fetch of a size a person asked for makes room in a full cache, the oldest first; the first sync still stops at the limit.
+- Thumbnails: the screen lock is asked again just before a readable thumbnail is stored; on a locked screen nothing is stored and the call answers `ScreenLocked`. `run_next` fetches none then and still makes and sends those of the device's own uploads.
+- `Client::restore_version` leaves other versions whose metadata does not open out of the count of the highest version counter; the current version and the highest counter this device remembers always count.
+- Backup: an upload whose file is published counts as completed, also when a later step failed or it was cancelled; the mark is sent again at each pass until the server took it, and does not hold up the pass. When the file was deleted for good in the meantime, the photo counts as removed elsewhere and is backed up again once it changes.
+- `SignupCeremony::skip_key_entry` wipes what the ceremony keeps for `key_entry_draft`. uniffi `SignupCeremonyHandle.account_created` and `beebeeb_client` sign-up, which give no draft, call it; a web page that makes no key entry calls `abandon` after `accountCreated`.
+- `files::duplicate_file` and EXPORTS.md say that the caller keeps the opened source of a copy until its upload has succeeded.
 
 ### Added (key entry)
 

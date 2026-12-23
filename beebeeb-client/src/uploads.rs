@@ -23,7 +23,7 @@ use crate::{Client, ClientError};
 mod moved;
 mod publish;
 mod queue;
-mod run;
+pub(crate) mod run;
 mod steps;
 
 pub use beebeeb_transfer::background::{
@@ -347,6 +347,7 @@ struct UploadRecord {
 
 impl UploadRecord {
     fn set_place(&mut self, place: SharedPlace) {
+        self.parent_id = place.parent_id;
         self.shared_folder_id = place.shared_folder_id;
         self.shared_way = place.shared_way;
     }
@@ -451,9 +452,11 @@ fn encode_record(record: &UploadRecord) -> Result<Vec<u8>, UploadServiceError> {
 fn decode_record(bytes: &[u8]) -> Result<UploadRecord, UploadServiceError> {
     serde_json::from_slice(bytes).map_err(|_| UploadServiceError::State)
 }
-/// The shared folder an upload goes to, and the way to it.
+/// The folder an upload goes to, the shared folder that is in, and the way to it.
 #[derive(Deserialize)]
 struct SharedPlace {
+    #[serde(default)]
+    parent_id: Option<String>,
     #[serde(default)]
     shared_folder_id: Option<String>,
     #[serde(default)]
