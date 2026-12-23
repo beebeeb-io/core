@@ -195,6 +195,10 @@ enum OtpAccountRisk { None, NoOtherCopy { id: String } }
 Contract with the server: `contracts/records.yaml` in the server repository, product `twofa`. Sealing is done by the crate `beebeeb-records`.
 The run makes the requests, the app only sends them (`AccountClient.send` on Android, the account kit on iPhone).
 
+**Only on the session of the account the run was made for.** A request holds the codes of one account, sealed with its key. The app compares the
+account that is signed in with that of the run before every `Send`, also after a `Wait`, and before the request that empties the account. Another one, or
+nobody: do not send, drop the run.
+
 What to read, send and store is decided by `beebeeb_records::Run`. This crate adds what is about codes: merging two versions of one, the 30 days in the
 Trash, one code that was added on two phones, and what the person is asked. What a step stores goes into the vault file in one write.
 
@@ -206,6 +210,9 @@ struct OtpSyncReport { outcome: OtpSyncOutcome, added: u32, changed: u32, remove
     // added, changed and removed are codes on this phone; removed: to the Trash, because the account says they are deleted.
     // sent and waiting are changes and deletes, those of groups too.
 enum OtpSyncOutcome { UpToDate, ReadOnly { reason: String }, NotEnabled, SignedOut, EmptiedElsewhere, LimitReached, KeyChanged, Trouble { code: String } }
+    // ReadOnly: codes come in, changes wait here. reason "product_not_enabled": the plan has ended, deletes still go. "account_frozen": the account is
+    // frozen, by the person or by us; deletes wait too. Any other reason: the text of the first.
+    // NotEnabled: sync is not open for this account, so nothing is read either.
     // KeyChanged: not one record on the account opens with this key. The 12 words give the same key, so recovery does not cause it.
     // When only some do not open it is not KeyChanged: they are left alone and nothing is wiped.
     // SignedOut: also when the account has a new key and this phone still holds the old one; signing in again gives it.
