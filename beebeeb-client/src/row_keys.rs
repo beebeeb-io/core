@@ -148,7 +148,7 @@ impl RowFacts {
     }
 
     /// Whether the content is under the key a file request's sender made.
-    #[cfg(feature = "uploads")]
+    #[cfg(all(feature = "uploads", feature = "store"))]
     pub(crate) fn is_request(&self) -> bool {
         self.request.is_some()
     }
