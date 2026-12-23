@@ -3,10 +3,11 @@
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::fmt;
+use std::ops::Deref;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de, ser};
 use serde_json::{Map, Value};
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
@@ -260,36 +261,89 @@ impl fmt::Debug for Secret {
 
 impl Serialize for Secret {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&Zeroizing::new(BASE64.encode(self.bytes())))
+        write_base64(self.bytes(), serializer)
     }
 }
 
 impl<'de> Deserialize<'de> for Secret {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct Base64Text;
-
-        impl de::Visitor<'_> for Base64Text {
-            type Value = Secret;
-
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a setup key in base64")
-            }
-
-            fn visit_str<E: de::Error>(self, text: &str) -> Result<Secret, E> {
-                // The error of the decoder can name a character of the key: say only that it is wrong.
-                match BASE64.decode(text) {
-                    Ok(bytes) if !bytes.is_empty() => Ok(Secret(Zeroizing::new(bytes))),
-                    _ => Err(E::custom("the setup key is not valid")),
-                }
-            }
+        let bytes = read_base64(deserializer)?;
+        if bytes.is_empty() {
+            return Err(de::Error::custom("the setup key is empty"));
         }
-
-        deserializer.deserialize_str(Base64Text)
+        Ok(Self(bytes))
     }
 }
 
+/// Bytes that can hold a setup key somewhere inside: wiped when dropped, never in `Debug`, base64 in JSON.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Bytes(Zeroizing<Vec<u8>>);
+
+impl Bytes {
+    pub fn new(bytes: Vec<u8>) -> Self {
+        Self(Zeroizing::new(bytes))
+    }
+
+    /// The bytes themselves; whoever takes them wipes them.
+    pub fn into_vec(mut self) -> Vec<u8> {
+        std::mem::take(&mut *self.0)
+    }
+}
+
+impl Deref for Bytes {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl fmt::Debug for Bytes {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Bytes(..)")
+    }
+}
+
+impl Serialize for Bytes {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        write_base64(self, serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Bytes {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        read_base64(deserializer).map(Self)
+    }
+}
+
+fn write_base64<S: Serializer>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(&Zeroizing::new(BASE64.encode(bytes)))
+}
+
+fn read_base64<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Zeroizing<Vec<u8>>, D::Error> {
+    struct Base64Text;
+
+    impl de::Visitor<'_> for Base64Text {
+        type Value = Zeroizing<Vec<u8>>;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("base64")
+        }
+
+        fn visit_str<E: de::Error>(self, text: &str) -> Result<Self::Value, E> {
+            // The error of the decoder can name a character of a key: say only that it is wrong.
+            BASE64
+                .decode(text)
+                .map(Zeroizing::new)
+                .map_err(|_| E::custom("not base64"))
+        }
+    }
+
+    deserializer.deserialize_str(Base64Text)
+}
+
 /// What one code is: the part that every phone and the backup file agree on. Local matters of one phone stand in
-/// `Stored`. Every edit goes through `Stored::edited`.
+/// `Stored`. Every edit goes with `Stored::edited`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ItemBody {
     #[serde(default)]
@@ -433,55 +487,137 @@ impl GroupBody {
 }
 
 /// One record in the vault: its content and what this phone knows about the copy on the account.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+///
+/// In the file the content stands as the exact bytes of the record. `beebeeb-records` compares bytes, so what nobody
+/// changed here must never be written in another way, also not by a version of the app that would do so.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Stored<T> {
     pub id: String,
+    /// Every change of it goes with `edited`, or it is not saved.
     pub body: T,
-    /// The edit counter, sealed with the record: one up with every edit.
-    pub s: u64,
-    /// The highest `s` this phone has seen from the account for this id. An older one is refused.
-    #[serde(default)]
-    pub seen_s: u64,
-    /// The revision on the account; 0 when it was never sent.
-    #[serde(default)]
-    pub revision: u64,
-    /// Changed here since phone and account last agreed. Also set while sync is off.
-    #[serde(default)]
-    pub dirty: bool,
-    /// The content phone and account last agreed on.
-    pub base: Option<T>,
+    /// The bytes `body` was read from; none since a change here.
+    record: Option<Bytes>,
+    /// One up with every change of the content, by a person here or by a sync. Only this phone counts: a backup file
+    /// tells by it what changed since.
+    pub edits: u64,
+    /// Made here, and another phone can have added the same thing without knowing of this one. See `join_twins`.
+    pub unmet: bool,
+    /// A copy in the Trash of something the account says is deleted: it stays on this phone and is never sent.
+    pub only_here: bool,
+    /// What `beebeeb-records` knows of this record; empty as long as the account never heard of it.
+    pub sync: Bytes,
 }
 
 pub type StoredItem = Stored<ItemBody>;
 pub type StoredGroup = Stored<GroupBody>;
 
-impl<T> Stored<T> {
-    /// A record that is new and not sent yet.
+impl<T: RecordBody> Stored<T> {
+    /// A record that is made here.
     pub fn new(id: String, body: T) -> Self {
         Self {
             id,
             body,
-            s: 1,
-            seen_s: 0,
-            revision: 0,
-            dirty: true,
-            base: None,
+            record: None,
+            edits: 1,
+            unmet: true,
+            only_here: false,
+            sync: Bytes::default(),
         }
     }
 
-    /// Counts one edit. The caller changes `body` and its times.
-    fn count_edit(&mut self) {
-        self.s = self.s.max(self.seen_s).saturating_add(1);
-        self.dirty = true;
+    /// A record as the account has it: `body` is what `record` says.
+    pub(crate) fn from_account(id: String, body: T, record: Bytes, sync: Bytes) -> Self {
+        Self {
+            record: Some(record),
+            unmet: false,
+            sync,
+            ..Self::new(id, body)
+        }
     }
 
-    /// Whether the account ever had this record: deleting it must then be told to the account.
-    pub fn was_sent(&self) -> bool {
-        self.revision > 0
+    /// The exact bytes of this record, in the vault file and on the account.
+    pub fn record(&self) -> Result<Bytes, OtpError> {
+        match &self.record {
+            Some(record) => Ok(record.clone()),
+            None => self.body.to_record(),
+        }
+    }
+
+    /// Counts a change of the content. For an edit of a person `edited` does this.
+    pub(crate) fn count_edit(&mut self) {
+        self.edits = self.edits.saturating_add(1);
+        self.record = None;
+    }
+}
+
+#[derive(Serialize)]
+struct ToFile<'a> {
+    id: &'a str,
+    record: Bytes,
+    edits: u64,
+    unmet: bool,
+    only_here: bool,
+    sync: &'a Bytes,
+}
+
+#[derive(Deserialize)]
+struct FromFile {
+    id: String,
+    record: Bytes,
+    #[serde(default)]
+    edits: u64,
+    #[serde(default)]
+    unmet: bool,
+    #[serde(default)]
+    only_here: bool,
+    #[serde(default)]
+    sync: Bytes,
+}
+
+impl<T: RecordBody> Serialize for Stored<T> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        ToFile {
+            id: &self.id,
+            record: self.record().map_err(<S::Error as ser::Error>::custom)?,
+            edits: self.edits,
+            unmet: self.unmet,
+            only_here: self.only_here,
+            sync: &self.sync,
+        }
+        .serialize(serializer)
+    }
+}
+
+impl<'de, T: RecordBody> Deserialize<'de> for Stored<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let stored = FromFile::deserialize(deserializer)?;
+        let body = T::of(Record::read(&stored.record))
+            .ok_or_else(|| <D::Error as de::Error>::custom("a record this version cannot read"))?;
+        Ok(Self {
+            id: stored.id,
+            body,
+            record: Some(stored.record),
+            edits: stored.edits,
+            unmet: stored.unmet,
+            only_here: stored.only_here,
+            sync: stored.sync,
+        })
     }
 }
 
 impl Stored<ItemBody> {
+    /// A copy in the Trash of a code that the account says is deleted. The id is a new one, for when it is restored: a
+    /// deleted id is not used again.
+    pub(crate) fn kept_here(id: String, mut body: ItemBody, gone_at_ms: i64, edits: u64) -> Self {
+        body.trashed_at_ms = Some(gone_at_ms);
+        Self {
+            edits,
+            unmet: false,
+            only_here: true,
+            ..Self::new(id, body)
+        }
+    }
+
     /// Call once with every edit made by a person or an import.
     pub fn edited(&mut self, now_ms: i64) {
         self.count_edit();
@@ -543,29 +679,29 @@ impl Stored<GroupBody> {
     }
 }
 
-/// A record of a kind this version does not know, from a newer one: never shown, never changed, never deleted.
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
+/// A record that this version cannot read, from a newer one: never shown, never changed, never deleted here.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StoredOther {
     pub id: String,
+    pub record: Bytes,
     #[serde(default)]
-    pub revision: u64,
+    pub sync: Bytes,
+    /// Deleted on the account since then: only this phone keeps it, for as long as something stays in the Trash.
     #[serde(default)]
-    pub s: u64,
+    pub gone_at_ms: Option<i64>,
 }
 
-impl fmt::Debug for StoredOther {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "StoredOther({})", self.id)
-    }
-}
-
-/// A record that was deleted here for good and that the account still has.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// A record that is gone here and that the account still has, or may have.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Deletion {
     pub id: String,
-    pub revision: u64,
+    pub sync: Bytes,
+    /// The record it went into, when two were the same code or the same group.
     #[serde(default)]
-    pub s: u64,
+    pub into: Option<String>,
+    /// Its bytes as long as `into` is not on the account: until then it stays there too.
+    #[serde(default)]
+    pub record: Option<Bytes>,
 }
 
 /// What this phone knows about sync.
@@ -575,28 +711,20 @@ pub struct SyncData {
     pub on: bool,
     #[serde(default)]
     pub user_id: Option<String>,
-    /// Where the next read starts; 0 for everything.
+    /// What `beebeeb-records` knows of this account; none before the first run.
     #[serde(default)]
-    pub next_since: u64,
+    pub state: Option<Bytes>,
     #[serde(default)]
     pub last_synced_ms: Option<i64>,
     #[serde(default)]
     pub outcome: Option<OtpSyncOutcome>,
-    /// The last `wiped_at` of the account this phone has dealt with, as the server wrote it.
-    #[serde(default)]
-    pub wiped_at: Option<String>,
-    /// When the access of this account was last read, and what it was.
-    #[serde(default)]
-    pub access_read_ms: Option<i64>,
-    #[serde(default)]
-    pub read_only_reason: Option<String>,
     #[serde(default)]
     pub deletions: Vec<Deletion>,
     #[serde(default)]
     pub others: Vec<StoredOther>,
 }
 
-/// What the backup files made on this phone hold. `s` of each code at that moment, by id.
+/// What the backup files made on this phone hold: `edits` of each code at that moment, by id.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct BackupData {
     #[serde(default)]
@@ -615,8 +743,6 @@ pub struct VaultData {
     #[serde(default)]
     pub version: u64,
     #[serde(default)]
-    pub device_id: String,
-    #[serde(default)]
     pub items: Vec<StoredItem>,
     #[serde(default)]
     pub groups: Vec<StoredGroup>,
@@ -629,10 +755,25 @@ pub struct VaultData {
 }
 
 impl VaultData {
-    pub fn new(device_id: String) -> Self {
-        Self {
-            device_id,
-            ..Self::default()
+    /// Puts records of a newer version among the rest, now that this version can read them. For right after reading the
+    /// file.
+    pub(crate) fn read_others(&mut self) {
+        for other in std::mem::take(&mut self.sync.others) {
+            match (Record::read(&other.record), other.gone_at_ms) {
+                (Record::Item(body), None) => {
+                    self.items
+                        .push(Stored::from_account(other.id, body, other.record, other.sync));
+                }
+                (Record::Item(body), Some(gone_at_ms)) => {
+                    self.items.push(StoredItem::kept_here(other.id, body, gone_at_ms, 1));
+                }
+                (Record::Group(body), None) => {
+                    self.groups
+                        .push(Stored::from_account(other.id, body, other.record, other.sync));
+                }
+                (Record::Group(_), Some(_)) => {}
+                (Record::Other, _) => self.sync.others.push(other),
+            }
         }
     }
 
@@ -667,9 +808,12 @@ impl VaultData {
         self.groups.iter().find(|group| group.body.name.to_lowercase() == name)
     }
 
-    /// Codes, groups and records of a newer version together.
+    /// What takes a place on an account: codes, groups and records of a newer version together, without the copies that
+    /// only this phone keeps.
     pub fn record_count(&self) -> usize {
-        self.items.len() + self.groups.len() + self.sync.others.len()
+        let items = self.items.iter().filter(|item| !item.only_here).count();
+        let others = self.sync.others.iter().filter(|other| other.gone_at_ms.is_none());
+        items + self.groups.len() + others.count()
     }
 
     /// The codes outside the Trash: favourites first, both parts in the person's order.
@@ -752,7 +896,7 @@ fn by_position(a: &str, a_id: &str, b: &str, b_id: &str) -> Ordering {
 
 // ---- The content of a record on the account ----
 
-/// The product's own bytes of a record (`b` in the envelope): JSON with the kind of the record in `t`.
+/// The product's own bytes of a record (`b` in the envelope), read: JSON with the kind of the record in `t`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Record {
     Item(ItemBody),
@@ -776,42 +920,60 @@ struct Tag {
     t: String,
 }
 
-impl ItemBody {
-    pub fn to_record(&self) -> Result<Zeroizing<Vec<u8>>, OtpError> {
+/// The content of a kind of record that this version reads and writes.
+pub trait RecordBody: Clone + PartialEq + Serialize {
+    const KIND: &'static str;
+
+    fn of(record: Record) -> Option<Self>;
+
+    /// The same bytes for the same content, always: the fields stand in the order of the type and those we do not know
+    /// after them, by name.
+    fn to_record(&self) -> Result<Bytes, OtpError> {
         to_json(&Tagged {
-            t: RECORD_ITEM,
+            t: Self::KIND,
             body: self,
         })
+        .map(Bytes)
     }
 }
 
-impl GroupBody {
-    pub fn to_record(&self) -> Result<Zeroizing<Vec<u8>>, OtpError> {
-        to_json(&Tagged {
-            t: RECORD_GROUP,
-            body: self,
-        })
+impl RecordBody for ItemBody {
+    const KIND: &'static str = RECORD_ITEM;
+
+    fn of(record: Record) -> Option<Self> {
+        match record {
+            Record::Item(body) => Some(body),
+            Record::Group(_) | Record::Other => None,
+        }
+    }
+}
+
+impl RecordBody for GroupBody {
+    const KIND: &'static str = RECORD_GROUP;
+
+    fn of(record: Record) -> Option<Self> {
+        match record {
+            Record::Group(body) => Some(body),
+            Record::Item(_) | Record::Other => None,
+        }
     }
 }
 
 impl Record {
-    /// `Damaged` when it is not JSON of ours at all.
-    pub fn read(bytes: &[u8]) -> Result<Self, OtpError> {
-        let tag: Tag = serde_json::from_slice(bytes).map_err(|_| OtpError::Damaged)?;
+    pub fn read(bytes: &[u8]) -> Self {
+        let Ok(tag) = serde_json::from_slice::<Tag>(bytes) else {
+            return Self::Other;
+        };
         match tag.t.as_str() {
-            RECORD_ITEM => Ok(
-                serde_json::from_slice::<ItemBody>(bytes).map_or(Self::Other, |mut body| {
-                    body.extra.0.remove("t");
-                    Self::Item(body)
-                }),
-            ),
-            RECORD_GROUP => Ok(
-                serde_json::from_slice::<GroupBody>(bytes).map_or(Self::Other, |mut body| {
-                    body.extra.0.remove("t");
-                    Self::Group(body)
-                }),
-            ),
-            _ => Ok(Self::Other),
+            RECORD_ITEM => serde_json::from_slice::<ItemBody>(bytes).map_or(Self::Other, |mut body| {
+                body.extra.0.remove("t");
+                Self::Item(body)
+            }),
+            RECORD_GROUP => serde_json::from_slice::<GroupBody>(bytes).map_or(Self::Other, |mut body| {
+                body.extra.0.remove("t");
+                Self::Group(body)
+            }),
+            _ => Self::Other,
         }
     }
 }

@@ -7,9 +7,10 @@ use sha2::{Digest, Sha256};
 
 use super::{ImportReport, ImportRow, ImportState, OtpImport, ParsedCode, Source};
 use crate::OtpError;
-use crate::edit::{add_parsed, insert_group};
+use crate::edit::{add_parsed, insert_group, still_fits};
 use crate::item::{OtpKind, OtpOptions, VaultData, clean_line, letter, tone};
 use crate::time::now_ms;
+use crate::trash::bring_back;
 use crate::vault::OtpVault;
 
 /// Stands for a key with its options, to look many codes up at once. Only in memory.
@@ -146,6 +147,7 @@ fn apply(
         groups.get(&group_key(name)).cloned()
     };
 
+    let before = data.record_count();
     for (id, entry) in back {
         let group_id = group_of(entry).filter(|_| !has_group(data, id));
         let item = data.item_mut(id)?;
@@ -153,14 +155,14 @@ fn apply(
             // Two rows of our own backup file can mean the same code.
             continue;
         }
-        item.body.trashed_at_ms = None;
         raise_counter(&mut item.body.options, &entry.options);
         if group_id.is_some() {
             item.body.group_id = group_id;
         }
-        item.edited(now);
+        bring_back(item, now);
         report.restored += 1;
     }
+    still_fits(data, before)?;
     for entry in new {
         let code = ParsedCode {
             options: entry.options,

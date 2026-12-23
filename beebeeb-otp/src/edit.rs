@@ -5,13 +5,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::OtpError;
 use crate::import::ParsedCode;
 use crate::item::{
-    Deletion, GroupBody, ItemBody, MAX_EARLIER, MAX_RECORDS, MAX_SITES, OtpDetails, OtpEarlier, OtpKind, OtpOptions,
-    OtpTextField, Secret, Stored, StoredGroup, StoredItem, VaultData, clean_line, clean_note, key_between, keys,
+    Bytes, Deletion, GroupBody, ItemBody, MAX_EARLIER, MAX_RECORDS, MAX_SITES, OtpDetails, OtpEarlier, OtpKind,
+    OtpOptions, OtpTextField, Secret, StoredGroup, StoredItem, VaultData, clean_line, clean_note, key_between, keys,
     new_id,
 };
 use crate::new_code::OtpNewCode;
 use crate::time::now_ms;
-use crate::trash::{bring_back, is_only_here};
+use crate::trash::bring_back;
 use crate::vault::{OtpVault, live, live_mut};
 
 impl OtpVault {
@@ -47,7 +47,10 @@ impl OtpVault {
                 if details.note.is_empty() {
                     details.note.clone_from(&known.body.note);
                 }
-                return put_details(data, &id, &details, Some(options), now);
+                let before = data.record_count();
+                put_details(data, &id, &details, Some(options), now)?;
+                still_fits(data, before)?;
+                return Ok(id);
             }
             details.group_id = details.group_id.take().filter(|id| data.group(id).is_ok());
             let body = ItemBody::new(
@@ -69,8 +72,7 @@ impl OtpVault {
         }
         self.with_data(|data| {
             live(data, id)?;
-            put_details(data, id, &details, None, now_ms())?;
-            Ok(())
+            put_details(data, id, &details, None, now_ms())
         })
     }
 
@@ -240,12 +242,12 @@ impl OtpVault {
                 .position(|group| group.id == id)
                 .ok_or(OtpError::NotFound)?;
             let group = data.groups.remove(index);
-            leave_deletion(data, &group);
+            leave_deletion(data, group.id, group.sync);
             let now = now_ms();
             for item in &mut data.items {
                 if item.body.group_id.as_deref() == Some(id) {
                     item.body.group_id = None;
-                    count_edit(item, now);
+                    item.edited(now);
                 }
             }
             Ok(())
@@ -374,17 +376,26 @@ pub(crate) fn change_items(
     if found { Ok(()) } else { Err(OtpError::NotFound) }
 }
 
-/// Remembers for the next sync that a record is gone, when the account ever had it.
-pub(crate) fn leave_deletion<T>(data: &mut VaultData, record: &Stored<T>) {
-    if !record.was_sent() {
-        return;
+/// Remembers for the next sync that a record is gone, unless the account never heard of it.
+pub(crate) fn leave_deletion(data: &mut VaultData, id: String, sync: Bytes) {
+    if !sync.is_empty() {
+        data.sync.deletions.push(Deletion {
+            id,
+            sync,
+            into: None,
+            record: None,
+        });
     }
-    data.sync.deletions.retain(|deletion| deletion.id != record.id);
-    data.sync.deletions.push(Deletion {
-        id: record.id.clone(),
-        revision: record.revision,
-        s: record.s.max(record.seen_s),
-    });
+}
+
+/// `TooMany` when a change made more records than an account holds. More than that from before it may stay: two phones
+/// that met can have them.
+pub(crate) fn still_fits(data: &VaultData, before: usize) -> Result<(), OtpError> {
+    let now = data.record_count();
+    if now > before && now > MAX_RECORDS {
+        return Err(OtpError::TooMany);
+    }
+    Ok(())
 }
 
 /// The host of an address, in lower case: without scheme, user, port, path and the dot at the end.
@@ -420,22 +431,15 @@ fn insert(data: &mut VaultData, id: String, mut body: ItemBody, now_ms: i64) -> 
     Ok(id)
 }
 
-/// `edited` for a change that comes along with another one: a copy that only this phone keeps is still not sent.
-fn count_edit(item: &mut StoredItem, now_ms: i64) {
-    if !is_only_here(item) {
-        item.edited(now_ms);
-    }
-}
-
-/// Gives a code these details, already cleaned, and says its id. With `back_with` it also comes out of the Trash, which
-/// can give it a new id; a counter then never goes back.
+/// Gives a code these details, already cleaned. With `back_with` it also comes out of the Trash; a counter then never
+/// goes back.
 fn put_details(
     data: &mut VaultData,
     id: &str,
     details: &OtpDetails,
     back_with: Option<OtpOptions>,
     now_ms: i64,
-) -> Result<String, OtpError> {
+) -> Result<(), OtpError> {
     let body = &data.item(id)?.body;
     let group_id = match &details.group_id {
         Some(group_id) => data.group(group_id).ok().map(|group| group.id.clone()),
@@ -464,13 +468,11 @@ fn put_details(
         {
             *counter = other.max(*counter);
         }
-    }
-    if back_with.is_some() {
         bring_back(item, now_ms);
     } else if item.body != before {
         item.edited(now_ms);
     }
-    Ok(item.id.clone())
+    Ok(())
 }
 
 // ---- Places in a list ----
@@ -523,7 +525,7 @@ fn place_item(data: &mut VaultData, order: &[(String, String)], id: &str, index:
         for item in &mut data.items {
             if let Some(position) = others.get(&item.id).filter(|new| **new != item.body.position) {
                 item.body.position.clone_from(position);
-                count_edit(item, now_ms);
+                item.edited(now_ms);
             }
         }
     }

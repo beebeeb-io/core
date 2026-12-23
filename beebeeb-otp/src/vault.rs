@@ -21,6 +21,7 @@ use rand::RngCore;
 use zeroize::Zeroizing;
 
 use crate::item::{OtpCode, OtpKind, OtpSnapshot, StoredItem, VaultData, to_json};
+use crate::sync::Turns;
 use crate::time::now_ms;
 use crate::{OtpError, base32, code, uri};
 
@@ -73,6 +74,8 @@ pub enum OtpAccountRisk {
 pub struct OtpVault {
     file: VaultFile,
     state: Mutex<State>,
+    /// Which sync run is busy with this vault.
+    pub(crate) turns: Mutex<Turns>,
 }
 
 /// What this process has read last.
@@ -114,7 +117,8 @@ impl fmt::Debug for OtpVault {
 }
 
 impl OtpVault {
-    /// Opens the vault, or makes an empty one when there is no file. `key` is 32 bytes.
+    /// Opens the vault, or makes an empty one when there is no file. `key` is 32 bytes. `device_id` is for sync alone and
+    /// is not in the file, so an older copy of the file never brings an old id back.
     /// A file that cannot be opened is never touched.
     pub fn open(path: &str, key: &[u8], device_id: &str) -> Result<Self, OtpError> {
         let file = VaultFile::new(path, key, device_id)?;
@@ -122,6 +126,7 @@ impl OtpVault {
         Ok(Self {
             file,
             state: Mutex::new(state),
+            turns: Mutex::default(),
         })
     }
 
@@ -134,6 +139,7 @@ impl OtpVault {
         Ok(Self {
             file,
             state: Mutex::new(state),
+            turns: Mutex::default(),
         })
     }
 
@@ -225,6 +231,10 @@ impl OtpVault {
         .ok()
         .flatten()
         .map_or(OtpAccountRisk::None, |id| OtpAccountRisk::NoOtherCopy { id })
+    }
+
+    pub(crate) fn device_id(&self) -> &str {
+        &self.file.device_id
     }
 
     /// Looks at what this process has read last; `refresh` brings it up to date.
@@ -387,7 +397,7 @@ impl VaultFile {
     }
 
     fn write_empty(&self) -> Result<State, OtpError> {
-        let data = VaultData::new(self.device_id.clone());
+        let data = VaultData::default();
         let (nonce, mark) = self.write(&data)?;
         Ok(State {
             data,
@@ -498,7 +508,7 @@ impl VaultFile {
         }
         // These bytes are whole and made with our key: what we cannot read in them was written by a newer version.
         let mut data: VaultData = serde_json::from_slice(&plain).map_err(|_| OtpError::NewerVersion)?;
-        data.device_id.clone_from(&self.device_id);
+        data.read_others();
         Ok(State {
             data,
             nonce: *nonce,

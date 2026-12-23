@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 
 use crate::OtpError;
-use crate::edit::{change_items, leave_deletion};
-use crate::item::{StoredItem, VaultData, new_id, trash_days_left};
+use crate::edit::{change_items, leave_deletion, still_fits};
+use crate::item::{StoredItem, VaultData, trash_days_left};
 use crate::time::now_ms;
 use crate::vault::OtpVault;
 
@@ -27,10 +27,11 @@ impl OtpVault {
         })
     }
 
-    /// Back to the place they had. A copy that only this phone kept gets a new id.
+    /// Back to the place they had. A copy that only this phone kept is sent as a new code. `TooMany` when it does not fit.
     pub fn restore(&self, ids: &[String]) -> Result<(), OtpError> {
         self.with_data(|data| {
             let now = now_ms();
+            let before = data.record_count();
             change_items(
                 data,
                 ids,
@@ -40,7 +41,8 @@ impl OtpVault {
                         bring_back(item, now);
                     }
                 },
-            )
+            )?;
+            still_fits(data, before)
         })
     }
 
@@ -67,38 +69,31 @@ impl OtpVault {
     pub fn clean_trash(&self) -> Result<u32, OtpError> {
         self.with_data(|data| {
             let now = now_ms();
-            Ok(remove_from_trash(data, |item| {
-                item.body
-                    .trashed_at_ms
-                    .is_some_and(|trashed_at| trash_days_left(trashed_at, now) == 0)
-            }))
+            let is_over = |since: Option<i64>| since.is_some_and(|since| trash_days_left(since, now) == 0);
+            data.sync.others.retain(|other| !is_over(other.gone_at_ms));
+            Ok(remove_from_trash(data, |item| is_over(item.body.trashed_at_ms)))
         })
     }
 
-    /// Everything on this phone, nothing on the account: sync is off after it and no deletion is left to send.
+    /// Everything on this phone, nothing on the account: sync is off after it, no deletion is left to send and nothing
+    /// is known of the account any more.
     pub fn erase_all(&self) -> Result<(), OtpError> {
         self.with_data(|data| {
             *data = VaultData {
                 version: data.version,
-                ..VaultData::new(std::mem::take(&mut data.device_id))
+                ..VaultData::default()
             };
             Ok(())
         })
     }
 }
 
-/// Whether this is a copy in the Trash of a code that the account says is deleted. It stays on this phone and is never
-/// sent. Sync makes one by setting `trashed_at_ms`, `revision` 0 and `dirty` false; no other code is like that, because
-/// a code that was never sent is always `dirty`.
-pub(crate) fn is_only_here(item: &StoredItem) -> bool {
-    item.in_trash() && !item.was_sent() && !item.dirty
-}
-
-/// Takes a code out of the Trash; counts as one edit. A copy that only this phone kept becomes a new record, as its old
-/// id is a deleted one on the account.
+/// Takes a code out of the Trash; counts as one edit. A copy that only this phone kept becomes a record like any other,
+/// under the new id it was given when it was put there.
 pub(crate) fn bring_back(item: &mut StoredItem, now_ms: i64) {
-    if is_only_here(item) {
-        *item = StoredItem::new(new_id(), item.body.clone());
+    if item.only_here {
+        item.only_here = false;
+        item.unmet = true;
     }
     item.body.trashed_at_ms = None;
     item.edited(now_ms);
@@ -109,8 +104,9 @@ fn remove_from_trash(data: &mut VaultData, is_chosen: impl Fn(&StoredItem) -> bo
         .into_iter()
         .partition(|item| item.in_trash() && is_chosen(item));
     data.items = kept;
-    for item in &gone {
-        leave_deletion(data, item);
+    let count = u32::try_from(gone.len()).unwrap_or(u32::MAX);
+    for item in gone {
+        leave_deletion(data, item.id, item.sync);
     }
-    u32::try_from(gone.len()).unwrap_or(u32::MAX)
+    count
 }

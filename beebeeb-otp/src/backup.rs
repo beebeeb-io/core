@@ -133,7 +133,7 @@ fn state_of(data: &VaultData) -> OtpBackupState {
     };
     for item in data.items.iter().filter(|item| !item.in_trash()) {
         state.codes = state.codes.saturating_add(1);
-        if data.backup.holds.get(&item.id) != Some(&item.s) {
+        if data.backup.holds.get(&item.id) != Some(&item.edits) {
             state.changed_since = state.changed_since.saturating_add(1);
         }
     }
@@ -144,7 +144,7 @@ fn held_now(data: &VaultData) -> BTreeMap<String, u64> {
     data.items
         .iter()
         .filter(|item| !item.in_trash())
-        .map(|item| (item.id.clone(), item.s))
+        .map(|item| (item.id.clone(), item.edits))
         .collect()
 }
 

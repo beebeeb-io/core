@@ -46,6 +46,9 @@ pub enum OtpError {
     SyncBusy,
     #[error("sync is off")]
     SyncOff,
+    /// This phone does not know yet what is on the account now: do a run, then ask again.
+    #[error("the account has to be read first")]
+    SyncFirst,
     #[error("internal error: {detail}")]
     Internal { detail: String },
 }
