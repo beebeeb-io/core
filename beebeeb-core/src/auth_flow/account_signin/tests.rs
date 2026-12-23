@@ -241,7 +241,13 @@ impl Relay {
         }
         match (req.method, action) {
             (Method::Post, "pake") => {
-                r.approver_pake = Some(req.body.as_ref().unwrap()["message"].as_str().unwrap().to_owned());
+                let message = req.body.as_ref().unwrap()["message"].as_str().unwrap().to_owned();
+                // The same message again is the same guess; another one is a second guess.
+                if r.approver_pake.as_ref().is_some_and(|stored| *stored != message) {
+                    r.state = State::Denied("failed".into());
+                    return bad(409, "signin_request_finished");
+                }
+                r.approver_pake = Some(message);
                 HttpResponse::new(200, json!({ "ok": true }))
             }
             (Method::Get, "pake") => HttpResponse::new(200, json!({ "message": r.device_pake })),
@@ -442,13 +448,15 @@ fn redirect_signs_in_with_the_code_and_verifier_only() {
     );
 }
 
-/// What a start gives when the server's authorize address is what `made` makes of the handoff id.
+/// What a start gives when the server's authorize address is what `made` makes of the handoff id. The
+/// page for the typed code is the right one.
 fn started_at(account_origin: Option<&str>, made: impl Fn(&str) -> String) -> Result<Shown, AuthFlowError> {
     let (mut flow, req) = SignIn::start(ClientInfo {
         account_origin: account_origin.map(str::to_owned),
         ..info(Some(REDIRECT))
     })?;
     let mut answer = Relay::default().device(&req);
+    answer.body["verification_uri"] = json!(format!("{}/device", account_origin.unwrap_or(ACCOUNT_PAGE_ORIGIN)));
     answer.body["authorization_uri"] = json!(made(&form_fields(&req)["handoff_id"]));
     flow.on_started(answer)
 }
@@ -486,6 +494,51 @@ fn the_qr_text_goes_to_the_account_page_only() {
                 Err(AuthFlowError::Protocol(_))
             ),
             "{page}"
+        );
+    }
+}
+
+#[test]
+fn the_code_is_typed_on_the_account_page_only() {
+    let started = |account_origin: Option<&str>, uri: &str| {
+        let (mut flow, req) = SignIn::start(ClientInfo {
+            account_origin: account_origin.map(str::to_owned),
+            ..info(None)
+        })
+        .unwrap();
+        let mut answer = Relay::default().device(&req);
+        answer.body["verification_uri"] = json!(uri);
+        flow.on_started(answer).map(|shown| shown.verification_uri)
+    };
+    let own = format!("{PAGE}/device");
+    let public = format!("{ACCOUNT_PAGE_ORIGIN}/device");
+    assert_eq!(started(Some(PAGE), &own), Ok(own.clone()));
+    assert_eq!(started(None, &public), Ok(public.clone()));
+    assert!(matches!(started(None, &own), Err(AuthFlowError::Protocol(_))));
+    for bad in [
+        public.as_str(),
+        "",
+        "http://localhost:5176",
+        "http://localhost:5176/",
+        "http://localhost:5176/device/",
+        "http://localhost:5176/device?code=1",
+        "http://localhost:5176/device#a",
+        "http://localhost:5176/devices",
+        "http://localhost:5176/authorize",
+        "http://localhost:5176//device",
+        "http://localhost:51760/device",
+        "http://localhost:5176@example.test/device",
+        "http://localhost:5176.example.test/device",
+        "HTTP://localhost:5176/device",
+        "https://localhost:5176/device",
+        " http://localhost:5176/device",
+        "//localhost:5176/device",
+        "/device",
+        "https://example.test/device",
+    ] {
+        assert!(
+            matches!(started(Some(PAGE), bad), Err(AuthFlowError::Protocol(_))),
+            "{bad}"
         );
     }
 }
@@ -868,6 +921,156 @@ fn typed_code_sends_four_characters_and_signs_in() {
     for seen in &relay.seen {
         assert!(!seen.contains(&secret_part), "the 8 characters never reach the server");
     }
+}
+
+#[test]
+fn a_part_of_a_shown_code_is_refused_before_any_request() {
+    for _ in 0..64 {
+        let mut relay = Relay::default();
+        let (_flow, shown) = start(&mut relay, None);
+        let code = shown.typed_code.replace('-', "");
+        assert_eq!(code.len(), 12);
+        let mut parts: Vec<String> = (0..=4).map(|from| code[from..from + 8].to_owned()).collect();
+        parts.push(format!("{}{}", &code[..4], &code[8..]));
+        for part in parts {
+            assert!(
+                matches!(Approval::from_typed(&part), Err(AuthFlowError::InvalidInput(_))),
+                "eight characters of a code of twelve"
+            );
+        }
+    }
+}
+
+/// A typed code up to the approver's SPAKE2 message, not sent yet.
+fn typed_message(relay: &mut Relay, shown: &Shown) -> (Approval, HttpRequest) {
+    let (mut approval, first) = Approval::from_typed(&shown.typed_code).unwrap();
+    let ApprovalStep::Send(message) = approval.on_response(relay.approver(&first)).unwrap() else {
+        panic!("no SPAKE2 message")
+    };
+    (approval, message)
+}
+
+#[test]
+fn a_spake2_message_without_a_good_answer_is_sent_again_and_is_no_second_guess() {
+    // Not stored, and stored with only the answer lost.
+    for stored in [false, true] {
+        let mut relay = Relay::default();
+        let (mut flow, shown) = start(&mut relay, None);
+        let (mut approval, message) = typed_message(&mut relay, &shown);
+        if stored {
+            assert!(relay.approver(&message).ok());
+        }
+        assert_eq!(
+            approval.on_response(bad(503, "unavailable")).unwrap_err(),
+            AuthFlowError::Server { status: 503 }
+        );
+        let again = approval.poll().unwrap();
+        assert_eq!((again.method, &again.path), (Method::Post, &message.path));
+        assert_eq!(again.body, message.body);
+        assert!(matches!(
+            approve_until(&mut relay, &mut approval, again, Some(&master())),
+            ApprovalStep::WaitForDevice { .. }
+        ));
+        poll(&mut relay, &mut flow);
+        poll(&mut relay, &mut flow);
+        let check = approval.poll().unwrap();
+        assert_eq!(check.method, Method::Get);
+        assert!(matches!(
+            approve_until(&mut relay, &mut approval, check, Some(&master())),
+            ApprovalStep::Approved { redirect_to: None }
+        ));
+        assert_signed_in(poll(&mut relay, &mut flow));
+    }
+    // The person can also refuse, and a request that is over ends the approval.
+    let mut relay = Relay::default();
+    let (mut flow, shown) = start(&mut relay, None);
+    let (mut approval, _) = typed_message(&mut relay, &shown);
+    approval.on_response(bad(503, "unavailable")).unwrap_err();
+    let refusal = approval.deny(DenyReason::Refused).unwrap();
+    approval.on_response(relay.approver(&refusal)).unwrap();
+    assert_eq!(ended(poll(&mut relay, &mut flow)), EndReason::Denied);
+    let (_flow, shown) = start(&mut relay, None);
+    let (mut approval, _) = typed_message(&mut relay, &shown);
+    assert_eq!(
+        approval.on_response(bad(409, "over")).unwrap_err(),
+        AuthFlowError::AlreadyHandled
+    );
+    assert_eq!(approval.poll().unwrap_err(), AuthFlowError::WrongState);
+}
+
+#[test]
+fn a_look_for_the_new_devices_answer_that_fails_is_done_again() {
+    let mut relay = Relay::default();
+    let (mut flow, shown) = start(&mut relay, None);
+    let (mut approval, message) = typed_message(&mut relay, &shown);
+    approve_until(&mut relay, &mut approval, message, Some(&master()));
+    poll(&mut relay, &mut flow);
+    poll(&mut relay, &mut flow);
+    for status in [503, 502, 401] {
+        approval.poll().unwrap();
+        approval.on_response(bad(status, "unavailable")).unwrap_err();
+    }
+    let mut limited = bad(429, "rate_limited");
+    limited.retry_after_secs = Some(5);
+    assert_eq!(
+        approval.on_response(limited).unwrap_err(),
+        AuthFlowError::RateLimited { retry_after_secs: 5 }
+    );
+    let check = approval.poll().unwrap();
+    assert!(matches!(
+        approve_until(&mut relay, &mut approval, check, Some(&master())),
+        ApprovalStep::Approved { redirect_to: None }
+    ));
+    assert_signed_in(poll(&mut relay, &mut flow));
+}
+
+#[test]
+fn a_proof_request_that_fails_drops_the_key_and_leaves_the_review() {
+    let mut relay = Relay::default();
+    let (mut flow, shown) = start(&mut relay, None);
+    let mut approval = reviewed(&mut relay, &shown);
+    for status in [503, 403, 401] {
+        let request = approval.approve(&master(), ACCOUNT_ID).unwrap();
+        approval.on_response(bad(status, "unavailable")).unwrap_err();
+        // Nothing is left to approve with: a good answer that comes now is not taken.
+        assert_eq!(
+            approval.on_response(relay.approver(&request)).unwrap_err(),
+            AuthFlowError::WrongState
+        );
+    }
+    let first = approval.approve(&master(), ACCOUNT_ID).unwrap();
+    assert!(matches!(
+        approve_until(&mut relay, &mut approval, first, None),
+        ApprovalStep::Approved { redirect_to: None }
+    ));
+    assert_signed_in(poll(&mut relay, &mut flow));
+
+    // A typed code stays confirmed; and the person can refuse instead.
+    let (mut flow, shown) = start(&mut relay, None);
+    let (mut approval, message) = typed_message(&mut relay, &shown);
+    approve_until(&mut relay, &mut approval, message, None);
+    poll(&mut relay, &mut flow);
+    poll(&mut relay, &mut flow);
+    let check = approval.poll().unwrap();
+    assert!(matches!(
+        approval.on_response(relay.approver(&check)).unwrap(),
+        ApprovalStep::Review(_)
+    ));
+    approval.approve(&master(), ACCOUNT_ID).unwrap();
+    approval.on_response(bad(503, "unavailable")).unwrap_err();
+    let first = approval.approve(&master(), ACCOUNT_ID).unwrap();
+    assert!(matches!(
+        approve_until(&mut relay, &mut approval, first, None),
+        ApprovalStep::Approved { redirect_to: None }
+    ));
+    assert_signed_in(poll(&mut relay, &mut flow));
+    let (mut flow, shown) = start(&mut relay, None);
+    let mut approval = reviewed(&mut relay, &shown);
+    approval.approve(&master(), ACCOUNT_ID).unwrap();
+    approval.on_response(bad(503, "unavailable")).unwrap_err();
+    let refusal = approval.deny(DenyReason::Refused).unwrap();
+    approval.on_response(relay.approver(&refusal)).unwrap();
+    assert_eq!(ended(poll(&mut relay, &mut flow)), EndReason::Denied);
 }
 
 #[test]

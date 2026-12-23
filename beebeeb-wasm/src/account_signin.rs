@@ -85,9 +85,9 @@ fn resp(status: u16, body: &str, retry_after_secs: Option<u32>) -> HttpResponse 
 /// accountOrigin?)`, `start()`, `onStarted(...)` (what to show), then `poll()` / `onToken(...)` until
 /// `{kind: "done"}` or `{kind: "ended", reason}`; with a redirect, `finishRedirect(callbackUrl)`.
 ///
-/// `accountOrigin` is where the account page is (`https://host[:port]`, `http` only on this device
-/// itself); without it the public one. It is a setting of the app, and `onStarted` gives an
-/// `authorizeUrl` on no other page.
+/// `accountOrigin` is where the account page is (`https://<host>[:port]`, `http` only on this device
+/// itself); without it the public one. It is a setting of the app: `onStarted` throws `protocol` for
+/// an `authorizeUrl` or a `verificationUri` on any other page.
 #[wasm_bindgen]
 pub struct WasmSignIn {
     flow: SignIn,
@@ -128,7 +128,8 @@ impl WasmSignIn {
     }
 
     /// `{qrText, typedCode, authorizeUrl?, verificationUri, expiresIn, interval}`. Show the QR and
-    /// the code; open `authorizeUrl` for a same-device sign-in. Never log any of them.
+    /// the code, to type at `verificationUri` (always `/device` on the account page); open
+    /// `authorizeUrl` for a same-device sign-in. Never log any of them.
     #[wasm_bindgen(js_name = onStarted)]
     pub fn on_started(&mut self, status: u16, body: &str, retry_after_secs: Option<u32>) -> Result<JsValue, JsError> {
         let shown = self
@@ -253,8 +254,7 @@ impl WasmApproval {
     }
 
     /// A typed code: 12 characters (only 4 are sent) or a Station code of 8. Throws `invalid_input`
-    /// for 8 that no Station code has. After 8 characters that were sent and not found
-    /// (`request_not_found`) the device that asks has to show a new code.
+    /// for 8 that no Station code has, and for any two groups of a code of 12.
     #[wasm_bindgen(js_name = fromTyped)]
     pub fn from_typed(typed: &str) -> Result<WasmApproval, JsError> {
         approval(Approval::from_typed(typed))
@@ -276,7 +276,10 @@ impl WasmApproval {
     /// `{kind: "ended", reason, redirectTo?}`. After a denial, and after `product_off` (the account
     /// does not have the app's product), `redirectTo` takes the browser back to the app that asked.
     /// Throws `account_key_expired` when the key of `approve` is past its ten minutes: open it and
-    /// approve again. An error after `deny` means that the refusal may not be stored: `deny` again.
+    /// approve again. Any other error but `request_not_found` and `already_handled` leaves the approval
+    /// where the person can go on: while a typed code is checked, `poll()` again; after `approve`,
+    /// `approve` or `deny` again (`wrong_state`: the approval was sent already and this object is
+    /// done); after `deny` the refusal may not be stored, `deny` again.
     #[wasm_bindgen(js_name = onResponse)]
     pub fn on_response(&mut self, status: u16, body: &str, retry_after_secs: Option<u32>) -> Result<JsValue, JsError> {
         if self.drop_old_key() {
@@ -309,7 +312,8 @@ impl WasmApproval {
         }
     }
 
-    /// Look again for the new device's answer (after `wait_for_device`).
+    /// Ask again while a typed code is checked: after `wait_for_device`, an error or no answer. Never
+    /// type the code again for that: it would count as a second guess and end the request.
     pub fn poll(&mut self) -> Result<JsValue, JsError> {
         self.drop_old_key();
         out(&self.flow.poll().map_err(err)?)
@@ -404,7 +408,7 @@ mod tests {
             device_kind: "browser".into(),
             version: "1".into(),
             redirect_uri: None,
-            account_origin: None,
+            account_origin: Some("http://localhost".into()),
         })
         .unwrap();
         let asked = first.body.as_ref().unwrap();

@@ -178,6 +178,12 @@ nodeTest('redirect: only the page the app names is opened', () => {
   assert.throws(() => startDevice(new Relay(), REDIRECT, PAGE + '/authorize'), /invalid_input/);
 });
 
+nodeTest('the code is typed on the page the app names only', () => {
+  assert.equal(startDevice(new Relay()).shown.verificationUri, PAGE + '/device');
+  assert.throws(() => startDevice(new Relay(), undefined, 'https://account.example.test'), /protocol/);
+  assert.throws(() => startDevice(new Relay(), undefined, null), /protocol/, 'none: the public page');
+});
+
 nodeTest('redirect: a refusal goes back to the app, and the server confirms it', () => {
   const relay = new Relay();
   const { flow, shown } = startDevice(relay, REDIRECT);
@@ -252,7 +258,14 @@ nodeTest('typed: 4 characters are sent, the other 8 key SPAKE2', () => {
   const approval = wasm.WasmApproval.fromTyped(shown.typedCode.toLowerCase());
   const lookup = approval.start();
   assert.deepEqual(lookup.body, { user_code: shown.typedCode.slice(0, 4) });
-  assert.equal(runApprover(relay, approval, lookup, key).kind, 'wait_for_device');
+  for (const part of [shown.typedCode.slice(5), shown.typedCode.slice(0, 9)]) {
+    assert.throws(() => wasm.WasmApproval.fromTyped(part), /invalid_input/, 'two groups of a code');
+  }
+  const pake = approval.onResponse(...relay.approver(lookup)).request;
+  assert.throws(() => approval.onResponse(503, '{}'), /server/);
+  assert.deepEqual(approval.poll(), pake, 'the same message again');
+  assert.equal(runApprover(relay, approval, approval.poll(), key).kind, 'wait_for_device');
+  assert.throws(() => approval.onResponse(503, '{}'), /server/);
   poll(relay, flow);
   poll(relay, flow);
   assert.equal(runApprover(relay, approval, approval.poll(), key).kind, 'approved');

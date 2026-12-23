@@ -122,6 +122,7 @@ pub struct AccountSigninShown {
     pub typed_code: String,
     /// With a redirect address: the page to open on this device (the QR text follows `#`).
     pub authorize_url: Option<String>,
+    /// Where to type the code: always `/device` on the app's own account page.
     pub verification_uri: String,
     pub expires_in: u64,
     pub interval: u64,
@@ -181,8 +182,9 @@ impl AccountSignInFlow {
 impl AccountSignInFlow {
     /// `client_id` is one the server knows (`drive-ios`, `drive-desktop`, …). `redirect_uri`, for a
     /// client on the same device as the account page, makes the flow offer the redirect. `account_origin`
-    /// is where that page is (`https://host[:port]`, `http` only on this device itself); without it the
-    /// public one. It is a setting of the app, and `on_started` gives an `authorize_url` on no other page.
+    /// is where that page is (`https://<host>[:port]`, `http` only on this device itself); without it the
+    /// public one. It is a setting of the app: `on_started` refuses an `authorize_url` or a
+    /// `verification_uri` on any other page (`protocol`).
     #[uniffi::constructor(default(account_origin = None))]
     pub fn new(
         client_id: String,
@@ -413,8 +415,7 @@ impl AccountApprovalFlow {
     }
 
     /// From a typed code: only the first 4 of 12 characters (all 8 of a Station code) reach the server.
-    /// `invalid_input` for 8 that no Station code has. After 8 characters that were sent and not found
-    /// (`request_not_found`) the device that asks has to show a new code.
+    /// `invalid_input` for 8 that no Station code has, and for any two groups of a code of 12.
     #[uniffi::constructor]
     pub fn from_typed(typed: String) -> Result<Arc<Self>, AccountSigninFfiError> {
         Ok(Self::new_with(asi::Approval::from_typed(&typed)?))
@@ -436,13 +437,19 @@ impl AccountApprovalFlow {
             .ok_or_else(wrong_state)
     }
 
-    /// The answer to the last request this flow handed out. An error after `deny` means that the
-    /// refusal may not be stored: `deny` again.
+    /// The answer to the last request this flow handed out. An error (but `request_not_found`,
+    /// `already_handled` and `device_revoked`) leaves the approval where the person can go on: while a
+    /// typed code is checked, `poll` again; after `approve`, `approve` or `deny` again (`wrong_state`:
+    /// the approval was sent already and this object is done); after `deny` the refusal may not be
+    /// stored, `deny` again.
     pub fn on_response(&self, response: AuthHttpResponse) -> Result<AccountApprovalStepFfi, AccountSigninFfiError> {
-        let response = answer(response)?;
+        // The flow does not see this answer, so its copy of the key goes here.
+        let response = answer(response).inspect_err(|_| self.cancel())?;
         self.with_approval(|approval| approval.on_response(response)).map(step)
     }
 
+    /// Ask again while a typed code is checked: after `WaitForDevice`, an error or no answer. Never
+    /// type the code again for that: it would count as a second guess and end the request.
     pub fn poll(&self) -> Result<AccountSigninRequest, AccountSigninFfiError> {
         self.with_approval(|approval| approval.poll()).map(out)
     }
@@ -612,10 +619,17 @@ mod tests {
         assert!(matches!(ended, AccountSignInStepFfi::Ended { reason } if reason == "product_off"));
     }
 
-    #[test]
-    fn cancel_takes_an_approval_without_an_answer_back_to_the_review() {
-        let device =
-            AccountSignInFlow::new("drive-ios".into(), "Phone".into(), "ios".into(), "1".into(), None, None).unwrap();
+    /// An approval at the review.
+    fn reviewed() -> Arc<AccountApprovalFlow> {
+        let device = AccountSignInFlow::new(
+            "drive-ios".into(),
+            "Phone".into(),
+            "ios".into(),
+            "1".into(),
+            None,
+            Some("https://account.example".into()),
+        )
+        .unwrap();
         let form = device.start().unwrap().form_body.unwrap();
         let answer = serde_json::json!({
             "device_code": "dc-1",
@@ -633,8 +647,17 @@ mod tests {
         let approval = AccountApprovalFlow::from_scan(shown.qr_text).unwrap();
         let review = approval.on_response(response(200, found.to_string())).unwrap();
         assert!(matches!(review, AccountApprovalStepFfi::Review { .. }));
+        approval
+    }
 
-        let key = MasterKeyHandle::new(beebeeb_core::kdf::MasterKey::from_bytes([7; 32]));
+    fn master_key() -> Arc<MasterKeyHandle> {
+        MasterKeyHandle::new(beebeeb_core::kdf::MasterKey::from_bytes([7; 32]))
+    }
+
+    #[test]
+    fn cancel_takes_an_approval_without_an_answer_back_to_the_review() {
+        let approval = reviewed();
+        let key = master_key();
         approval.approve(key.clone(), "account-1".into()).unwrap();
         assert_eq!(code_of(approval.approve(key.clone(), "account-1".into())), "wrong_state");
         approval.cancel();
@@ -669,5 +692,37 @@ mod tests {
         assert!(account_signin_is_device_revoked(401, revoked.into()));
         assert!(!account_signin_is_device_revoked(401, r#"{"error":"unauthorized"}"#.into()));
         assert!(!account_signin_is_device_revoked(500, revoked.into()));
+
+        // Said of the request of `approve`: the copy of the key is gone, and only a new `approve` has one.
+        let approval = reviewed();
+        approval.approve(master_key(), "account-1".into()).unwrap();
+        assert_eq!(code_of(approval.on_response(response(401, revoked.into()))), "device_revoked");
+        let late = serde_json::json!({ "nonce": "AAAA", "server_public_key": "AAAA" }).to_string();
+        assert_eq!(code_of(approval.on_response(response(200, late))), "wrong_state");
+        assert_eq!(code_of(approval.approve(master_key(), "account-1".into())), "ok");
+    }
+
+    #[test]
+    fn the_code_is_typed_on_the_apps_own_account_page_only() {
+        let answered = |verification_uri: &str| {
+            let flow = AccountSignInFlow::new(
+                "drive-ios".into(),
+                "Phone".into(),
+                "ios".into(),
+                "1".into(),
+                None,
+                Some("https://account.example".into()),
+            )
+            .unwrap();
+            let answer = serde_json::json!({
+                "device_code": "dc-1",
+                "user_code": "K7QM",
+                "verification_uri": verification_uri,
+            });
+            code_of(flow.on_started(response(200, answer.to_string())))
+        };
+        assert_eq!(answered("https://account.example/device"), "ok");
+        assert_eq!(answered("https://other.example/device"), "protocol");
+        assert_eq!(answered("https://account.example/device/x"), "protocol");
     }
 }

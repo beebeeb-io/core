@@ -1,13 +1,14 @@
-//! Which page a sign-in may be opened on. The address comes from the server and gets the QR text
-//! after `#`, so it is held against an origin that the app knows by itself.
+//! Which pages a sign-in may name. The addresses come from the server: one gets the QR text after `#`,
+//! on the other the person types the code. Both are held against an origin that the app knows by itself.
 use super::AuthFlowError;
 
 /// The account page of an app that names none.
 pub const ACCOUNT_PAGE_ORIGIN: &str = "https://account.beebeeb.io";
 const AUTHORIZE_PATH: &str = "/authorize";
+const DEVICE_PATH: &str = "/device";
 
-/// The origin the app gave, or [`ACCOUNT_PAGE_ORIGIN`]: `https://host` or `https://host:port`, in lower
-/// case and with nothing after it. `http` only for this device itself (`localhost`, `127.0.0.1`, `[::1]`).
+/// The origin the app gave, or [`ACCOUNT_PAGE_ORIGIN`]: `https://<host>` or `https://<host>:<port>`, in
+/// lower case and with nothing after it. `http` only for this device itself (`localhost`, `127.0.0.1`, `[::1]`).
 pub(super) fn origin(given: Option<String>) -> Result<String, AuthFlowError> {
     match given {
         None => Ok(ACCOUNT_PAGE_ORIGIN.to_owned()),
@@ -51,4 +52,9 @@ pub(super) fn is_authorize_page(origin: &str, url: &str) -> bool {
             .strip_prefix(origin)
             .and_then(|rest| rest.strip_prefix(AUTHORIZE_PATH))
             .is_some_and(|rest| rest.starts_with('?'))
+}
+
+/// Whether `url` is the page of `origin` where the code is typed: that address and nothing else.
+pub(super) fn is_device_page(origin: &str, url: &str) -> bool {
+    url.strip_prefix(origin) == Some(DEVICE_PATH)
 }

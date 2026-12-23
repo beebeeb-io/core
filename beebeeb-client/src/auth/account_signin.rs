@@ -94,7 +94,7 @@ impl AccountApprovalRun {
 /// Where an approval stands. Requests in between are sent by the client.
 #[derive(Debug)]
 pub enum AccountApprovalProgress {
-    /// The new device has not answered the typed code yet: call
+    /// The new device has not answered the typed code yet, or the server did not answer: call
     /// [`Client::account_approval_poll`] after `secs`.
     WaitForDevice {
         secs: u64,
@@ -108,6 +108,22 @@ pub enum AccountApprovalProgress {
         redirect_to: Option<String>,
     },
     Ended(EndReason),
+}
+
+/// Seconds until the next try after a server error or no network, when the server names none.
+#[cfg(feature = "shares")]
+const RETRY_SECS: u64 = 2;
+
+/// Seconds until the next try for an error that says nothing of the request itself; `None` for any
+/// other error.
+#[cfg(feature = "shares")]
+fn retry_after(error: &AccountSigninError) -> Option<u64> {
+    match error {
+        AccountSigninError::Flow(AuthFlowError::RateLimited { retry_after_secs }) => Some(*retry_after_secs),
+        AccountSigninError::Flow(AuthFlowError::Server { status }) if *status >= 500 => Some(RETRY_SECS),
+        AccountSigninError::Client(ClientError::Transport(_)) => Some(RETRY_SECS),
+        _ => None,
+    }
 }
 
 #[cfg(feature = "shares")]
@@ -167,8 +183,9 @@ impl Client {
     }
 
     /// Looks up the request behind a typed 12-character code (Station's 8 characters: no key
-    /// moves). Only the first 4 of 12 characters reach the server. After 8 characters that were
-    /// sent and not found the device that asks has to show a new code.
+    /// moves). Only the first 4 of 12 characters reach the server. Once the request was found the
+    /// run stays usable: a server error or no network is `WaitForDevice`, because the same code typed
+    /// again would be a second guess and end the request.
     pub async fn account_approval_from_typed(
         &self,
         typed: &str,
@@ -198,11 +215,17 @@ impl Client {
         };
         let response = self.account_signin_send(request, run.generation).await?;
         let step = run.approval.on_response(response)?;
-        let progress = self.account_approval_settle(&mut run, step).await?;
-        Ok((run, progress))
+        match self.account_approval_settle(&mut run, step).await {
+            Ok(progress) => Ok((run, progress)),
+            Err(error) => match retry_after(&error) {
+                Some(secs) if run.approval.poll().is_ok() => Ok((run, AccountApprovalProgress::WaitForDevice { secs })),
+                _ => Err(error),
+            },
+        }
     }
 
-    /// After `WaitForDevice { secs }`: asks for the new device's answer again.
+    /// After `WaitForDevice { secs }`: asks for the new device's answer again. After a server error or
+    /// no network the run is still good: call this again.
     pub async fn account_approval_poll(
         &self,
         run: &mut AccountApprovalRun,
@@ -216,8 +239,8 @@ impl Client {
 
     /// Approves with this app's own account key: proves it holds the key for this request,
     /// seals it to the new device and sends the approval. Only after `Review` and the device's
-    /// own user check. Needs the vault open. When the first request got no answer, the key is
-    /// dropped and the approval is back at the review: call this again, or deny.
+    /// own user check. Needs the vault open. When the first request got no answer or an error, the key
+    /// is dropped and the approval is back at the review: call this again, or deny.
     pub async fn account_approval_approve(
         &self,
         run: &mut AccountApprovalRun,

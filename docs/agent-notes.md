@@ -686,10 +686,12 @@ Wire conventions the server must match:
 - `/oauth/device_authorization` and `/oauth/token` bodies are forms (`is_form_request`, `form_body`); the approver routes are JSON.
 - Typed code shown = `user_code` (4, from the server) + `-` + the device link's 8-character code. Only the 4 reach a request.
   A Station code is 8 characters of `BCDFGHJKLMNPQRSTVWXZ23456789`, all sent as `XXXX-XXXX`; 8 with any other character are
-  refused before a request. After 8 characters that were sent and not found the device that asks has to show a new code.
+  refused before a request. Both groups of the 8-character code hold at least one of `A`, `E`, `U`, `Y` (`generate_signin_code`),
+  so any two groups of the 12 are refused too. The code of the plain device link is drawn without that rule.
 - SPAKE2 relay: approver `POST …/{id}/pake {message}`; the device gets it as `pake_message` on a pending token answer and sends its
   answer as `pake_message` on EVERY later poll (keep the first, accept repeats); approver `GET …/{id}/pake` → `{message}` (the
-  device's answer, or null). A failed confirmation sends `POST …/{id}/deny {reason: "wrong_code"}` at once.
+  device's answer, or null). A failed confirmation sends `POST …/{id}/deny {reason: "wrong_code"}` at once. The server takes the
+  same approver message again and ends the request on another one, so `Approval::poll` repeats it until it is stored.
 - Key proof: `KeyProofBinding::Approval { request_id, account_id }` over the UTF-8 bytes of the request id string the lookup returned
   and of the account id string.
 - `POST …/{id}/approve` body: `{via, proof, approver_key?, nonce, ciphertext}` (key) or `{via: "none", name?}` + `X-Confirm-Token`.
@@ -698,7 +700,8 @@ Wire conventions the server must match:
   The approver passes one on (`ApprovalStep::Approved`, `Approval::denied_redirect_to`, WASM `redirectTo`) only when it runs
   on the new device itself (`from_authorize_url`) and the address is one an app registers, with this request's `state`; the page opens nothing else.
 - The page: `SignIn::on_started` puts the QR text after `#` of the answer's `authorization_uri` only when that is `/authorize` on
-  `ClientInfo::account_origin` (none: `ACCOUNT_PAGE_ORIGIN`), an app setting that never comes from the server. The addresses are
+  `ClientInfo::account_origin` (none: `ACCOUNT_PAGE_ORIGIN`), an app setting that never comes from the server. The answer's
+  `verification_uri`, where the person types the code, has to be exactly `/device` there, with or without a redirect. The addresses are
   compared as text (`account_signin/page.rs`), so the server sends the origin exactly as the app has it: lower case, no default
   port. A development server on another page needs its origin in the app.
 - The callback: any app can open a return address. A callback whose address or `state` is not this sign-in's, a repeated
@@ -710,7 +713,8 @@ Wire conventions the server must match:
   `expired_token` → Expired; `slow_down` adds 5 s (a longer `Retry-After` wins); 429 and 5xx keep waiting; any other error → Failed.
 - Approver statuses: lookup 404 → `RequestNotFound`; 404/410 later → Ended(Expired); 409 → `AlreadyHandled`; approve 403
   `product_off` → Ended(ProductOff), any other 403 → Ended(Failed). A deny ends on 2xx, 404, 409 and 410; any other answer is
-  an error and `deny` can be called again.
+  an error and `deny` can be called again. Any answer but 2xx, 404, 409 and 410 to the approver's `pake` requests is an error after
+  which `poll` goes on, and to `proof/start` one that drops the key and brings the review back.
 - `Approval` holds a copy of the master key between `approve` and the answer to `proof/start`. `cancel` drops it and goes back to
   the review; the host calls it when no answer came, and on leave, hide or lock. `WasmApproval` also drops it once the
   `WasmAccountKey` it came from is past its ten minutes (`account_key_expired`).

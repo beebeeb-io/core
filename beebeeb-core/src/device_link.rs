@@ -107,6 +107,11 @@ pub const MAX_DEVICE_NAME_BYTES: usize = 160;
 
 const NONCE_LEN: usize = 12;
 const CODE_ALPHABET: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+/// The characters of [`CODE_ALPHABET`] that no Station code has.
+const NOT_IN_STATION_CODES: &[u8; 4] = b"AEUY";
+/// Most groups of four drawn for one [`generate_signin_code`]. About 2 in 5 are kept, so only a
+/// broken random source gets there.
+const MAX_SIGNIN_CODE_DRAWS: usize = 1024;
 /// Session id and fingerprint, before the name.
 const QR_FIXED_BYTES: usize = 16 + 32;
 /// The longest payload body: the fixed part and the longest canonical name.
@@ -292,6 +297,22 @@ impl NewDeviceLink {
         let secret_bytes = random_array::<32>()?;
         let scan_secret = random_array::<32>()?;
         Self::from_secrets(session_id, device_name, secret_bytes, scan_secret)
+    }
+
+    /// [`Self::generate`] for the account sign-in, whose code is shown next to four characters of
+    /// the server ([`generate_signin_code`]).
+    pub(crate) fn generate_for_signin(session_id: [u8; 16], device_name: &str) -> Result<Self, CoreError> {
+        let device_name = canonical_device_name(device_name)?;
+        let private = random_array::<32>()?;
+        let scan_secret = random_array::<32>()?;
+        let typed_code = generate_signin_code()?;
+        Ok(Self::from_parts(
+            session_id,
+            device_name,
+            &private,
+            typed_code,
+            &scan_secret,
+        ))
     }
 
     fn from_secrets(
@@ -658,6 +679,28 @@ fn generate_typed_code() -> Result<String, CoreError> {
         code.push(CODE_ALPHABET[(byte & 31) as usize] as char);
     }
     Ok(code)
+}
+
+/// A typed code with one of [`NOT_IN_STATION_CODES`] in each group of four. A Station code has eight
+/// characters and is sent whole; this way no two groups of a sign-in code can pass for one. Every
+/// group that is allowed is equally likely.
+fn generate_signin_code() -> Result<String, CoreError> {
+    let mut code = String::with_capacity(9);
+    for _ in 0..MAX_SIGNIN_CODE_DRAWS {
+        let random = random_array::<4>()?;
+        let group = Zeroizing::new(random.map(|byte| CODE_ALPHABET[(byte & 31) as usize]));
+        if !group.iter().any(|c| NOT_IN_STATION_CODES.contains(c)) {
+            continue;
+        }
+        if !code.is_empty() {
+            code.push('-');
+        }
+        code.extend(group.iter().map(|c| *c as char));
+        if code.len() == 9 {
+            return Ok(code);
+        }
+    }
+    Err(CoreError::Encryption("OS randomness unavailable".into()))
 }
 
 fn normalize_typed_code(code: &str) -> Result<Zeroizing<[u8; 8]>, CoreError> {

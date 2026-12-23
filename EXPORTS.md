@@ -972,13 +972,17 @@ are JSON with it. Never log a code, a QR text, a token, a key or a callback addr
 | `finish_redirect(callback_url)` | `finishRedirect(callbackUrl)` | The browser came back: the request to send, then `on_token`. |
 | `suspend(seal_key)`, `AccountSignInFlow::resume(blob, seal_key)` | `suspend(sealKey)`, `WasmSignIn.resume(blob, sealKey)` | Keep a sign-in while the browser is open, sealed under a 32-byte key of the app. |
 | `AccountApprovalFlow::from_scan`, `from_typed`, `from_authorize_url`, `start`, `on_response`, `poll` | `WasmApproval.fromScan`, `fromTyped`, `fromAuthorizeUrl`, `start()`, `onResponse(status, body, retryAfterSecs?)`, `poll()`, `facts()` | Look a request up on a signed-in device: `send`, `wait_for_device`, `review`, `approved`, `ended`. |
-| `approve(master_key: MasterKeyHandle, account_id)`, `approve_without_key(confirm_token, name)`, `deny(reason)`, `denied_redirect_to` | `approve(key: WasmAccountKey, accountId)`, `approveWithoutKey(confirmToken, name?)`, `deny(reason)`; `redirectTo` on `ended` | The answer of the person. After a refusal on the device that asks, or `product_off`, the address that takes the browser back to the app. An error after `deny`: call it again. |
+| `approve(master_key: MasterKeyHandle, account_id)`, `approve_without_key(confirm_token, name)`, `deny(reason)`, `denied_redirect_to` | `approve(key: WasmAccountKey, accountId)`, `approveWithoutKey(confirmToken, name?)`, `deny(reason)`; `redirectTo` on `ended` | The answer of the person. After a refusal on the device that asks, or `product_off`, the address that takes the browser back to the app. An error after `approve` brings the review back; an error after `deny`: call it again. |
 | `cancel` | `cancel()` | Wipe the copy of the account key that `approve` keeps until its answer is in, and go back to the review. For a request without an answer, and on leave, hide or lock. |
 | `account_signin_is_device_revoked(status, body_json)` | | Whether the answer to a signed-in request says that this device was signed out. |
 
 - **The account page.** `account_origin` / `accountOrigin` is a setting of the app: `https://host` or `https://host:port`, and `http`
   only for `localhost`, `127.0.0.1` and `[::1]`; without it `https://account.beebeeb.io`. Anything else is `invalid_input` at the
-  start. An address to open on another page than `/authorize` there is `protocol` from `on_started`, and nothing is shown.
+  start. An address to open on another page than `/authorize` there, or a `verification_uri` (where the code is typed) that is
+  not exactly `/device` there, is `protocol` from `on_started`, and nothing is shown. This holds without a return address too:
+  an app on a test server has to name its page.
+- **Typed codes.** Any two groups of a code of 12 are `invalid_input`: they never pass for a Station code of 8. After an error or
+  no answer while a typed code is checked, call `poll` again; the same code typed again is a second guess and ends the request.
 - **Coming back from the browser.** Another app can open the same return address. `invalid_input` means that the callback is
   not this sign-in's, or came twice: nothing changed, keep the sign-in. A refusal is not an error of `finish_redirect`: it gives
   the ordinary poll and the server's answer ends the sign-in with `denied`. `wrong_state` means that the sign-in is over.

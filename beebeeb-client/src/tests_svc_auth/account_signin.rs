@@ -212,10 +212,10 @@ async fn a_refusal_in_the_browser_is_heard_from_the_server() {
     assert!(matches!(step, SignInStep::Ended(EndReason::Denied)), "{step:?}");
 }
 
-#[tokio::test]
-async fn an_approval_without_an_answer_drops_the_key_and_a_refusal_is_sent_until_it_is_stored() {
+/// Starts a sign-in and finds it again by its look-up; every other request goes to the script.
+fn found_request() -> Route {
     let form = Arc::new(Mutex::new(String::new()));
-    let route: Route = Arc::new(move |request| {
+    Arc::new(move |request| {
         if request.path() == "/oauth/device_authorization" {
             *form.lock().unwrap() = String::from_utf8(request.body().to_vec()).unwrap();
             return Some(Ok(json_answer(200, &[], STARTED.to_vec())));
@@ -233,13 +233,62 @@ async fn an_approval_without_an_answer_drops_the_key_and_a_refusal_is_sent_until
             "device_name": "Laptop",
         });
         Some(Ok(json_answer(200, &[], serde_json::to_vec(&found).unwrap())))
-    });
+    })
+}
+
+#[tokio::test]
+async fn a_typed_code_survives_a_server_error_and_no_network() {
+    let answers = ScriptedTransport::json(503, b"{}".to_vec());
+    answers.push_json(200, br#"{"ok":true}"#.to_vec());
+    answers.push_json(502, b"{}".to_vec());
+    answers.push_json(200, br#"{"message":null}"#.to_vec());
+    let client = Client::new(
+        ClientConfig::for_tests(),
+        Arc::new(RoutedTransport::new(found_request(), answers.clone())),
+    )
+    .unwrap();
+    client.set_session(&session("account-a", "token", 1)).unwrap();
+    let device = ClientInfo {
+        device_name: "Laptop".into(),
+        ..info()
+    };
+    let (_, shown) = client.account_signin_start(device).await.unwrap();
+
+    let (mut run, progress) = client.account_approval_from_typed(&shown.typed_code).await.unwrap();
+    assert!(
+        matches!(progress, AccountApprovalProgress::WaitForDevice { .. }),
+        "{progress:?}"
+    );
+    // The same message is stored now, and the look after it fails.
+    let error = client.account_approval_poll(&mut run).await.unwrap_err();
+    assert!(
+        matches!(error, AccountSigninError::Flow(AuthFlowError::Server { status: 502 })),
+        "{error:?}"
+    );
+    answers.fail_next(TransportError::Network);
+    let error = client.account_approval_poll(&mut run).await.unwrap_err();
+    assert!(matches!(error, AccountSigninError::Client(_)), "{error:?}");
+    let progress = client.account_approval_poll(&mut run).await.unwrap();
+    assert!(
+        matches!(progress, AccountApprovalProgress::WaitForDevice { .. }),
+        "{progress:?}"
+    );
+    let requests = answers.requests();
+    assert_eq!(requests.len(), 5);
+    assert!(requests.iter().all(|r| r.path().ends_with("/req-1/pake")));
+    assert!(!requests[0].body().is_empty());
+    assert_eq!(requests[0].body(), requests[1].body(), "one guess, sent twice");
+    assert!(requests[2..].iter().all(|r| r.body().is_empty()), "then only looks");
+}
+
+#[tokio::test]
+async fn an_approval_without_an_answer_drops_the_key_and_a_refusal_is_sent_until_it_is_stored() {
     let answers = ScriptedTransport::json(503, b"{}".to_vec());
     answers.fail_next(TransportError::Network);
     answers.push_json(200, br#"{"denied":true}"#.to_vec());
     let client = Client::new(
         ClientConfig::for_tests(),
-        Arc::new(RoutedTransport::new(route, answers.clone())),
+        Arc::new(RoutedTransport::new(found_request(), answers.clone())),
     )
     .unwrap();
     client.set_session(&session("account-a", "token", 1)).unwrap();

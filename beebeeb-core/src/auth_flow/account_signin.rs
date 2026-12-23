@@ -19,8 +19,10 @@
 //! - `scan` and `redirect`: the seal of [`crate::device_link::seal_scanned`], keyed by the
 //!   32-byte secret in the QR, which never reaches the server (the redirect carries it after `#`).
 //! - `typed`: the person types 12 characters. Only the first 4 (the server's `user_code`) go in
-//!   a request; the other 8 key a SPAKE2 exchange the server relays but cannot read. When the
-//!   new device's answer does not confirm, the approver sends `deny(wrong_code)` by itself.
+//!   a request; the other 8 key a SPAKE2 exchange the server relays but cannot read. Both groups of
+//!   four in those 8 hold a character no Station code has, so a part of the code never passes for
+//!   one. When the new device's answer does not confirm, the approver sends `deny(wrong_code)` by
+//!   itself.
 //! - `none`: Station's 8-character code, all sent; no key moves.
 //!
 //! Wire conventions, fixed here for the server: binary fields are unpadded base64url
@@ -88,9 +90,9 @@ pub(crate) fn random<const N: usize>() -> Result<Zeroizing<[u8; N]>, AuthFlowErr
 /// Who is signing in. `device_name` is what the device calls itself (canonicalised before it is
 /// sent or put in the QR); `redirect_uri` is set by a client on the same device as the account
 /// page (a registered address), and makes the flow offer the redirect. `account_origin` is where
-/// that page is (`None`: [`ACCOUNT_PAGE_ORIGIN`]), as `https://host` or `https://host:port`, and
+/// that page is (`None`: [`ACCOUNT_PAGE_ORIGIN`]), as `https://<host>` or `https://<host>:<port>`, and
 /// `http` only for `localhost`, `127.0.0.1` and `[::1]`. It is the app's own setting, never something
-/// the server said: only this origin is opened with the QR text.
+/// the server said: only this origin is opened with the QR text or shown as the place for the code.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClientInfo {
     pub client_id: String,
@@ -109,7 +111,7 @@ pub struct Shown {
     pub qr_text: Zeroizing<String>,
     pub typed_code: Zeroizing<String>,
     pub authorize_url: Option<Zeroizing<String>>,
-    /// Where to type the code (`{page}/device`).
+    /// Where to type the code: always `/device` on `ClientInfo::account_origin`.
     pub verification_uri: String,
     pub expires_in: u64,
     pub interval: u64,
@@ -218,7 +220,7 @@ impl SignIn {
         }
         let account_origin = page::origin(info.account_origin)?;
         let handoff_id = *random::<16>()?;
-        let link = NewDeviceLink::generate(handoff_id, &info.device_name)
+        let link = NewDeviceLink::generate_for_signin(handoff_id, &info.device_name)
             .map_err(|_| AuthFlowError::InvalidInput("device name"))?;
         let mut body = Map::new();
         body.insert("client_id".into(), json!(info.client_id));
@@ -260,8 +262,8 @@ impl SignIn {
         Ok((flow, req))
     }
 
-    /// The server's answer to [`Self::start`]: what to show. An authorize address on another page
-    /// than the app's account page is refused (`Protocol`).
+    /// The server's answer to [`Self::start`]: what to show. An address to open, or to type the code
+    /// at, on another page than the app's account page is refused (`Protocol`).
     pub fn on_started(&mut self, resp: HttpResponse) -> Result<Shown, AuthFlowError> {
         if self.finished || self.device_code.is_some() {
             return Err(AuthFlowError::WrongState);
@@ -279,6 +281,9 @@ impl SignIn {
             return Err(AuthFlowError::Protocol("user code"));
         }
         let verification_uri = resp.str_field("verification_uri")?.to_owned();
+        if !page::is_device_page(&self.account_origin, &verification_uri) {
+            return Err(AuthFlowError::Protocol("verification uri"));
+        }
         let expires_in = resp
             .body
             .get("expires_in")

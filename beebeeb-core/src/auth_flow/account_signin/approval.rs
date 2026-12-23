@@ -121,9 +121,10 @@ impl Kind {
     }
 }
 
+/// `PakeSent` keeps our SPAKE2 message until the server says that it has it.
 enum Stage {
     Lookup,
-    PakeSent,
+    PakeSent { message: String },
     PakeWait,
     Review,
     Proof { master_key: MasterKey, account_id: String },
@@ -186,9 +187,9 @@ impl Approval {
     /// A typed code: 12 characters (only the first 4 are sent; the other 8 key SPAKE2) or a
     /// Station code of 8 (all sent; no key moves). White space and dashes are ignored.
     ///
-    /// Eight characters that no Station code has are refused before anything is sent. When 8
-    /// characters were sent and not found, have the device that asks show a new code: they can be
-    /// a part of its 12, of which the server gets only the first 4.
+    /// Eight characters that no Station code has are refused before anything is sent. So are any
+    /// two groups of a code of 12, of which the server gets only the first 4: the other two groups
+    /// each hold such a character.
     pub fn from_typed(typed: &str) -> Result<(Self, HttpRequest), AuthFlowError> {
         let chars = wire::code_chars(typed);
         if !chars.chars().all(|c| c.is_ascii_alphanumeric()) {
@@ -280,12 +281,20 @@ impl Approval {
         Ok(format!("{SIGNIN_REQUESTS_PATH}/{}/{tail}", found.request_id))
     }
 
-    /// While the new device has not answered the SPAKE2 message: `GET …/{id}/pake` again.
+    /// After [`ApprovalStep::WaitForDevice`], and again when [`Self::on_response`] gave an error or no
+    /// answer came while a typed code is checked: `GET …/{id}/pake`. When the server may not have our
+    /// SPAKE2 message it is that same message once more, which counts as the same guess. Typing the
+    /// code again would be a second guess and ends the request.
     pub fn poll(&self) -> Result<HttpRequest, AuthFlowError> {
-        if !matches!(self.stage, Stage::PakeWait) {
-            return Err(AuthFlowError::WrongState);
+        match &self.stage {
+            Stage::PakeSent { message } => Ok(HttpRequest::post(
+                &self.request_path("pake")?,
+                json!({ "message": message }),
+                RequestAuth::Session,
+            )),
+            Stage::PakeWait => Ok(HttpRequest::get(self.request_path("pake")?, RequestAuth::Session)),
+            _ => Err(AuthFlowError::WrongState),
         }
-        Ok(HttpRequest::get(self.request_path("pake")?, RequestAuth::Session))
     }
 
     /// Approve with the account key: proves the key for this request (`KeyProofBinding::Approval`
@@ -293,7 +302,7 @@ impl Approval {
     /// approves. Only after [`ApprovalStep::Review`], and after the device's own user check.
     ///
     /// Until its answer is in, this holds a copy of the master key: call [`Self::cancel`] when none
-    /// comes.
+    /// comes. An answer that is an error drops it too, and the person is back at the review.
     pub fn approve(&mut self, master_key: &MasterKey, account_id: &str) -> Result<HttpRequest, AuthFlowError> {
         if !matches!(self.stage, Stage::Review) || matches!(self.kind, Kind::Keyless) {
             return Err(AuthFlowError::WrongState);
@@ -347,7 +356,10 @@ impl Approval {
     /// this again. A request that ended before the refusal is `Ended(Expired)` or
     /// [`AuthFlowError::AlreadyHandled`].
     pub fn deny(&mut self, reason: DenyReason) -> Result<HttpRequest, AuthFlowError> {
-        if !matches!(self.stage, Stage::Review | Stage::PakeWait | Stage::Denying(_)) {
+        if !matches!(
+            self.stage,
+            Stage::Review | Stage::PakeSent { .. } | Stage::PakeWait | Stage::Denying(_)
+        ) {
             return Err(AuthFlowError::WrongState);
         }
         let req = self.deny_request(reason)?;
@@ -363,13 +375,23 @@ impl Approval {
         ))
     }
 
-    /// The answer to the last request this flow handed out.
+    /// An answer that is not a success. It ends the approval only when the request itself is over;
+    /// after any other the approval goes on from `back`.
+    fn refused(&mut self, resp: &HttpResponse, back: Stage) -> Result<ApprovalStep, AuthFlowError> {
+        if !matches!(resp.status, 404 | 409 | 410) {
+            self.stage = back;
+        }
+        request_status(resp)
+    }
+
+    /// The answer to the last request this flow handed out. After an error while a typed code is
+    /// checked, [`Self::poll`] goes on; after one to [`Self::approve`]'s request the review is back.
     pub fn on_response(&mut self, resp: HttpResponse) -> Result<ApprovalStep, AuthFlowError> {
         match std::mem::replace(&mut self.stage, Stage::Over) {
             Stage::Lookup => self.on_lookup(&resp),
-            Stage::PakeSent => {
+            Stage::PakeSent { message } => {
                 if !resp.ok() {
-                    return request_status(&resp);
+                    return self.refused(&resp, Stage::PakeSent { message });
                 }
                 self.stage = Stage::PakeWait;
                 Ok(ApprovalStep::Send(self.poll()?))
@@ -491,7 +513,7 @@ impl Approval {
                     return Ok(ApprovalStep::Ended(EndReason::Failed));
                 };
                 *approver = Some(Box::new(started));
-                next = Some(json!({ "message": wire::enc(&message) }));
+                next = Some(wire::enc(&message));
             }
             Kind::Keyless => {}
         }
@@ -500,13 +522,9 @@ impl Approval {
             handoff_key,
             facts,
         });
-        if let Some(body) = next {
-            self.stage = Stage::PakeSent;
-            return Ok(ApprovalStep::Send(HttpRequest::post(
-                &self.request_path("pake")?,
-                body,
-                RequestAuth::Session,
-            )));
+        if let Some(message) = next {
+            self.stage = Stage::PakeSent { message };
+            return Ok(ApprovalStep::Send(self.poll()?));
         }
         self.stage = Stage::Review;
         let facts = self.facts().cloned().ok_or(AuthFlowError::WrongState)?;
@@ -515,7 +533,7 @@ impl Approval {
 
     fn on_pake(&mut self, resp: &HttpResponse) -> Result<ApprovalStep, AuthFlowError> {
         if !resp.ok() {
-            return request_status(resp);
+            return self.refused(resp, Stage::PakeWait);
         }
         let Some(message) = resp.body.get("message").and_then(Value::as_str) else {
             self.stage = Stage::PakeWait;
@@ -555,7 +573,8 @@ impl Approval {
         account_id: &str,
     ) -> Result<ApprovalStep, AuthFlowError> {
         if !resp.ok() {
-            return request_status(resp);
+            // The key goes with this return.
+            return self.refused(resp, Stage::Review);
         }
         let nonce = wire::dec_array(resp.str_field("nonce")?).ok_or(AuthFlowError::Protocol("proof nonce"))?;
         let server_public =
