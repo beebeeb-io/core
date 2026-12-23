@@ -70,6 +70,22 @@ true, the app deletes its own data and then calls `NativeClientHandle.leave_revo
 `ServiceCoordinatorHandle` and removes the session of this app and, with the last app on the device, the account key and the
 owner. After an error it is called again.
 
+An account package that keeps the session in a store of its own does not use `load_session`, the sign-in calls of
+`AuthServiceHandle` or `leave_revoked_device`: those read and write core's store. It has this pair, and neither call touches
+a store or sends anything:
+
+| `NativeClientHandle` | Swift | Kotlin | Meaning |
+|---|---|---|---|
+| `adopt_session(account_id, token, master_key: MasterKeyHandle) -> u64` | `adoptSession(accountId:token:masterKey:)` | `adoptSession(accountId, token, masterKey)` | Signs the handle in and gives the account generation. At every start, after every sign-in and with every new token. The key is copied. `InvalidInput`: no account, no token, or a key handle that was cleared; `VaultClosed` on a closed vault. |
+| `drop_adopted_session() -> u64` | `dropAdoptedSession()` | `dropAdoptedSession()` | The part of a sign-out in this process, and the new generation: the key is wiped, `work_stopped` goes out, every `WorkFiles`, live socket and transfer ends. The package ends the session at the server and empties its own store. Again does no harm. |
+
+- **A new token for the same account and key** ends nothing: the generation stays, and the next request goes out with it. A
+  refusal of the old token that comes in later raises no `session_expired` and does not set `device_revoked()`; the call it
+  belongs to does fail. A live socket stays on the session it was opened on; when the server closes it, connect again.
+- **Another account or another key** is a new session: the generation moves and the work of the one before it ends.
+- **After `session_expired`** the session stays in the handle until it is dropped or renewed. `device_revoked()` false: ask to
+  sign in and adopt the new token. True: delete the data of the account, then `drop_adopted_session`.
+
 Account replacement first calls `NativeClientHandle.prepare_account_replacement`, which requires the
 last-device warning confirmation and the same cancellation and purge callbacks. It returns a one-shot
 `AccountReplacementHandle` only after coordinator cleanup succeeds; every `*_replacing_account`

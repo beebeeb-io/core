@@ -252,4 +252,63 @@ mod tests {
         native.client().set_session(&session("two", 8)).unwrap();
         assert!(matches!(native.person_session(), Err(ServiceError::Unavailable)));
     }
+
+    #[test]
+    fn a_session_the_app_keeps_itself_signs_in_and_a_new_token_of_it_ends_nothing() {
+        // The store of this handle fails off Apple, and nothing asks for it.
+        let native = native();
+        let adopt =
+            |account: &str, token: &str, master: u8| native.adopt_session(account.into(), token.into(), handle(master));
+        let generation = adopt("one", "token", 7).unwrap();
+        assert_eq!(native.generation(), generation);
+        assert_eq!(native.person_session().unwrap().owner(), "one");
+        assert!(native.product_key("twofa").is_ok());
+        assert!(native.records_key(&Product::new("twofa").unwrap()).is_ok());
+        assert_eq!(native.work_files("folder").unwrap().account_id(), "one");
+
+        assert_eq!(adopt("one", "renewed", 7).unwrap(), generation);
+        assert_eq!(native.person_session().unwrap().owner(), "one");
+        assert_ne!(adopt("one", "renewed", 8).unwrap(), generation, "another key");
+        assert_ne!(adopt("two", "renewed", 8).unwrap(), generation, "another account");
+        assert_eq!(native.person_session().unwrap().owner(), "two");
+    }
+
+    #[test]
+    fn a_session_without_an_account_a_token_or_a_key_is_refused_and_changes_nothing() {
+        let native = native();
+        let cleared = handle(7);
+        *cleared.inner.lock().unwrap() = None;
+        for (account, token, key) in [
+            ("", "token", handle(7)),
+            ("one", "", handle(7)),
+            ("one", "token", cleared),
+        ] {
+            assert!(matches!(
+                native.adopt_session(account.into(), token.into(), key),
+                Err(ServiceError::InvalidInput)
+            ));
+        }
+        assert_eq!(native.generation(), 0);
+        assert!(matches!(native.person_session(), Err(ServiceError::SessionRequired)));
+    }
+
+    #[test]
+    fn dropping_that_session_leaves_nothing_of_it_here() {
+        let native = native();
+        let generation = native.adopt_session("one".into(), "token".into(), handle(7)).unwrap();
+        assert!(native.drop_adopted_session().unwrap() > generation);
+        assert!(matches!(native.person_session(), Err(ServiceError::SessionRequired)));
+        assert!(matches!(
+            native.product_key("twofa"),
+            Err(ServiceError::SessionRequired)
+        ));
+        assert!(matches!(
+            native.work_files("folder"),
+            Err(ServiceError::SessionRequired)
+        ));
+        // Again does no harm, and the same session can come back.
+        native.drop_adopted_session().unwrap();
+        native.adopt_session("one".into(), "token".into(), handle(7)).unwrap();
+        assert!(native.product_key("twofa").is_ok());
+    }
 }

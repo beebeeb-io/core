@@ -165,7 +165,8 @@ impl Client {
     /// this process, the lock closes and the account generation advances in one step, so
     /// every key copy handed out is refused as stale and wiped when its holder drops it, and
     /// an install that was on its way installs nothing; work stops (`WorkStopped`); the
-    /// session is ended at the server, best effort. The stored session and key stay in the
+    /// session is ended at the server, best effort, and this app's install stays there for the
+    /// session of the next unlock. The stored session and key stay in the
     /// secret store. If the mark cannot be written the vault is still closed in this process
     /// and [`VaultLocked::survives_restart`] is `false`.
     pub async fn lock_vault(&self, store: &dyn SecretStore) -> Result<VaultLocked, AuthError> {
@@ -182,7 +183,8 @@ impl Client {
             mark_stored = write_lock_flag(store, LOCK_VAULT_CLOSED, true).is_ok();
         }
         if let Some(retired) = retired {
-            self.end_session_best_effort(&retired.token, &retired.owner).await;
+            self.end_replaced_session_best_effort(&retired.token, &retired.owner)
+                .await;
         }
         Ok(VaultLocked {
             generation,
@@ -237,9 +239,10 @@ impl Client {
         }
     }
 
-    pub(super) async fn end_session_best_effort(&self, token: &str, owner: &str) {
+    /// For a session that this device goes on after, never for a sign-out.
+    pub(super) async fn end_replaced_session_best_effort(&self, token: &str, owner: &str) {
         // The answer does not matter: a session that is already gone is the goal.
-        let _ = self.end_retired_session(token, owner).await;
+        let _ = self.end_replaced_session(token, owner).await;
     }
 
     /// Seals the sign-in's stretched password for the account that was just accepted, with

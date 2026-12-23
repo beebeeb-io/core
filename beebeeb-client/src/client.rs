@@ -52,11 +52,18 @@ impl ClientConfig {
     }
 }
 
+mod adopted;
+pub(crate) use adopted::SentOn;
+#[cfg(feature = "auth")]
+mod retired;
+
 struct Authentication {
     token: Zeroizing<String>,
     expected_user: String,
     master_key: Option<MasterKey>,
     generation: u64,
+    /// How often the token was renewed within this generation ([`Client::adopt_session`]).
+    renewal: u64,
 }
 
 /// A zeroizing snapshot of the installed account key and the account
@@ -309,6 +316,7 @@ impl Client {
                 expected_user,
                 master_key: None,
                 generation,
+                renewal: 0,
             });
             // These credentials carry no key and may belong to another account: an app that
             // held the key no longer does, so its lock state must not keep describing the old
@@ -436,6 +444,7 @@ impl Client {
             expected_user: session.owner().to_owned(),
             master_key: Some(MasterKey::from_bytes(*key_bytes)),
             generation,
+            renewal: 0,
         });
         generation
     }
@@ -510,6 +519,7 @@ impl Client {
                     expected_user: "test-owner".into(),
                     master_key: Some(MasterKey::from_bytes(*key_bytes)),
                     generation: self.generation(),
+                    renewal: 0,
                 });
             }
         }
@@ -589,7 +599,7 @@ impl Client {
     /// same step: the key is wiped here, the generation advances (every key copy handed out
     /// is stale and wiped when its holder drops it), work stops. Returns the new generation
     /// and the retired token with its account, which the caller may use for one request only:
-    /// ending that session at the server ([`Self::end_retired_session`]). A signed-out app
+    /// ending that session at the server ([`Self::end_replaced_session`]). A signed-out app
     /// has nothing to close: the refusal is returned and nothing is taken.
     #[cfg(feature = "auth")]
     pub(crate) fn drop_key_for_vault_lock(
@@ -612,28 +622,17 @@ impl Client {
         Ok(closed)
     }
 
-    /// Ends a session this process no longer uses (a vault lock's, or the one a strong unlock
-    /// replaced) with that session's own token. It is the only request a retired token makes,
-    /// and its refusal raises no event: a session that is already gone is the goal.
-    #[cfg(feature = "auth")]
-    pub(crate) async fn end_retired_session(&self, token: &str, owner: &str) -> Result<(), ClientError> {
-        let endpoint = beebeeb_api::routes::auth::logout();
-        let builder = self.request_builder().with_auth(token, owner);
-        let request = endpoint.build(&builder, &())?;
-        let answer = self.transport.send(request, endpoint.max_response_bytes()).await?;
-        endpoint.parse(answer).map(|_| ()).map_err(ClientError::Api)
-    }
-
-    /// The server no longer accepts the session a request of `generation` was sent with. The
+    /// The server no longer accepts the session a request was sent with. The
     /// event is the host's signal; the arrow is core's: an app that held the key drops it and
     /// is left with a closed vault. A host that never ran a sign-in or the lock start through
     /// core (`SignedOut`) is left as it is. The refusal of an older session never drops a
-    /// newer one: the generation is compared under the lock that guards the session.
+    /// newer one, and that of a token renewed since is no news: both are compared under the lock
+    /// that guards the session.
     ///
     /// This closes the vault in this process only. The store is not at hand here, so the
     /// host records it with `Client::session_ended` (core's own lock calls do it themselves);
     /// until then a restart starts screen-locked and closes again at the first refusal.
-    pub(crate) fn session_expired(&self, generation: u64) {
+    pub(crate) fn session_expired(&self, sent_on: SentOn) {
         // A password change ends the old session at the server before its answer is back: a
         // refusal that arrives while the change is finishing is expected and says nothing new.
         // The change installs the new session or fails; if the session really is gone, the
@@ -642,19 +641,23 @@ impl Client {
             return;
         }
         let dropped = self.with_session(|authentication, flow| {
-            let current = matches!(flow.state(), LockState::Open | LockState::ScreenLocked)
-                && authentication
-                    .as_ref()
-                    .is_some_and(|authentication| authentication.generation == generation);
+            let held = authentication.as_ref().map(Authentication::sent_on);
+            let held = held.filter(|held| held.generation == sent_on.generation);
+            if held.is_some_and(|held| held != sent_on) {
+                return None;
+            }
+            let current = matches!(flow.state(), LockState::Open | LockState::ScreenLocked) && held.is_some();
             if current {
                 *authentication = None;
                 self.advance_generation();
                 flow.session_ended();
             }
-            current
+            Some(current)
         });
-        if dropped.unwrap_or(false) {
-            self.events.emit(EngineEvent::WorkStopped);
+        match dropped {
+            Ok(None) => return,
+            Ok(Some(true)) => self.events.emit(EngineEvent::WorkStopped),
+            _ => {}
         }
         self.events.emit(EngineEvent::SessionExpired);
     }
@@ -680,18 +683,15 @@ impl Client {
 
     /// [`Self::session_expired`], for a 401 whose answer is at hand: it says whether the device was signed out on
     /// purpose. The refusal of an older session, or one that a password change caused itself, says nothing about this one.
-    fn session_refused(&self, error: &ServerError, generation: u64) {
+    fn session_refused(&self, error: &ServerError, sent_on: SentOn) {
         if error.is_code("device_revoked") && !self.password_change_in_flight.load(Ordering::Acquire) {
             let _ = self.with_session(|authentication, _| {
-                if authentication
-                    .as_ref()
-                    .is_some_and(|authentication| authentication.generation == generation)
-                {
+                if authentication.as_ref().is_some_and(|held| held.sent_on() == sent_on) {
                     self.device_revoked.store(true, Ordering::Release);
                 }
             });
         }
-        self.session_expired(generation);
+        self.session_expired(sent_on);
     }
 
     pub(crate) fn transport(&self) -> &dyn Transport {
@@ -704,11 +704,11 @@ impl Client {
         (self.events.subscribe(), self.generation.clone())
     }
 
-    /// The session and the labels of this app, for a request outside the typed routes, with the account generation they
+    /// The session and the labels of this app, for a request outside the typed routes, with the session and token they
     /// belong to. With `account`, only while that is the account signed in. They are taken from a typed request, so
     /// both kinds go out with the same headers, checked in the same place.
-    pub(crate) fn session_headers(&self, account: Option<&str>) -> Result<(Vec<Header>, u64), ClientError> {
-        let (builder, generation) = {
+    pub(crate) fn session_headers(&self, account: Option<&str>) -> Result<(Vec<Header>, SentOn), ClientError> {
+        let (builder, sent_on) = {
             let authentication = self.authentication.lock().map_err(|_| ClientError::State)?;
             let authentication = authentication.as_ref().ok_or(ClientError::InvalidAuthentication)?;
             if authentication.generation != self.generation()
@@ -719,7 +719,7 @@ impl Client {
             (
                 self.request_builder()
                     .with_auth(authentication.token.as_str(), authentication.expected_user.clone()),
-                authentication.generation,
+                authentication.sent_on(),
             )
         };
         let typed = beebeeb_api::routes::auth::me().build(&builder, &())?;
@@ -729,12 +729,12 @@ impl Client {
             .filter(|header| !header.name.eq_ignore_ascii_case("content-type"))
             .cloned()
             .collect();
-        Ok((headers, generation))
+        Ok((headers, sent_on))
     }
 
     /// What an answer outside the typed routes says about the session it was asked with: the same steps as for every
     /// other request. The refusal, when it is one.
-    pub(crate) fn heed_answer(&self, answer: &Answer, generation: u64) -> Option<ServerError> {
+    pub(crate) fn heed_answer(&self, answer: &Answer, sent_on: SentOn) -> Option<ServerError> {
         if (200..=299).contains(&answer.status) {
             return None;
         }
@@ -742,7 +742,7 @@ impl Client {
         if error.is_code("account_mismatch") {
             self.events.emit(EngineEvent::AccountMismatch);
         } else if error.status == 401 {
-            self.session_refused(&error, generation);
+            self.session_refused(&error, sent_on);
         }
         Some(error)
     }
@@ -912,6 +912,7 @@ impl Client {
         Res: DeserializeOwned,
     {
         let captured_generation = required_generation.unwrap_or_else(|| self.generation());
+        let mut sent_on = SentOn::first(captured_generation);
         let (mut builder, session_credentials_present) = match request_authentication {
             RequestAuthentication::CurrentSession => {
                 let authentication = self.authentication.lock().map_err(|_| ClientError::State)?;
@@ -919,11 +920,14 @@ impl Client {
                     Some(authentication) if authentication.generation != captured_generation => {
                         return Err(ClientError::StaleAccount);
                     }
-                    Some(authentication) => (
-                        self.request_builder()
-                            .with_auth(authentication.token.as_str(), authentication.expected_user.clone()),
-                        true,
-                    ),
+                    Some(authentication) => {
+                        sent_on = authentication.sent_on();
+                        (
+                            self.request_builder()
+                                .with_auth(authentication.token.as_str(), authentication.expected_user.clone()),
+                            true,
+                        )
+                    }
                     None => (self.request_builder(), false),
                 }
             }
@@ -947,7 +951,7 @@ impl Client {
             Err(ApiError::Server(error))
                 if error.status == 401 && carried_session_authentication && !endpoint.is_step_up() =>
             {
-                self.session_refused(&error, captured_generation);
+                self.session_refused(&error, sent_on);
                 Err(ClientError::Api(ApiError::Server(error)))
             }
             result => result.map(|parsed| (parsed, headers)).map_err(ClientError::Api),
@@ -965,17 +969,21 @@ impl Client {
         generation: u64,
     ) -> Result<beebeeb_core::auth_flow::HttpResponse, ClientError> {
         let flow = beebeeb_api::FlowRequest::new(request);
+        let mut sent_on = SentOn::first(generation);
         let (builder, session_credentials_present) = {
             let authentication = self.authentication.lock().map_err(|_| ClientError::State)?;
             match authentication.as_ref() {
                 Some(authentication) if authentication.generation != generation => {
                     return Err(ClientError::StaleAccount);
                 }
-                Some(authentication) => (
-                    self.request_builder()
-                        .with_auth(authentication.token.as_str(), authentication.expected_user.clone()),
-                    true,
-                ),
+                Some(authentication) => {
+                    sent_on = authentication.sent_on();
+                    (
+                        self.request_builder()
+                            .with_auth(authentication.token.as_str(), authentication.expected_user.clone()),
+                        true,
+                    )
+                }
                 None => (self.request_builder(), false),
             }
         };
@@ -993,7 +1001,7 @@ impl Client {
                 return Err(ClientError::Api(ApiError::Server(error)));
             }
             if error.status == 401 && carried_session_authentication {
-                self.session_refused(&error, generation);
+                self.session_refused(&error, sent_on);
                 return Err(ClientError::Api(ApiError::Server(error)));
             }
         }
@@ -1032,15 +1040,18 @@ impl Client {
         RawEndpoint<Req>: RawRequest<Req>,
     {
         let captured_generation = required_generation.unwrap_or_else(|| self.generation());
+        let mut sent_on = SentOn::first(captured_generation);
         let builder = {
             let authentication = self.authentication.lock().map_err(|_| ClientError::State)?;
             match authentication.as_ref() {
                 Some(authentication) if authentication.generation != captured_generation => {
                     return Err(ClientError::StaleAccount);
                 }
-                Some(authentication) => self
-                    .request_builder()
-                    .with_auth(authentication.token.as_str(), authentication.expected_user.clone()),
+                Some(authentication) => {
+                    sent_on = authentication.sent_on();
+                    self.request_builder()
+                        .with_auth(authentication.token.as_str(), authentication.expected_user.clone())
+                }
                 None => self.request_builder(),
             }
         };
@@ -1055,7 +1066,7 @@ impl Client {
                 Err(ClientError::Api(ApiError::Server(error)))
             }
             Err(ApiError::Server(error)) if error.status == 401 => {
-                self.session_refused(&error, captured_generation);
+                self.session_refused(&error, sent_on);
                 Err(ClientError::Api(ApiError::Server(error)))
             }
             result => result.map_err(ClientError::Api),
@@ -1074,15 +1085,18 @@ impl Client {
         RawEndpoint<Req>: RawRequest<Req>,
     {
         let captured_generation = generation;
+        let mut sent_on = SentOn::first(captured_generation);
         let builder = {
             let authentication = self.authentication.lock().map_err(|_| ClientError::State)?;
             match authentication.as_ref() {
                 Some(authentication) if authentication.generation != captured_generation => {
                     return Err(ClientError::StaleAccount);
                 }
-                Some(authentication) => self
-                    .request_builder()
-                    .with_auth(authentication.token.as_str(), authentication.expected_user.clone()),
+                Some(authentication) => {
+                    sent_on = authentication.sent_on();
+                    self.request_builder()
+                        .with_auth(authentication.token.as_str(), authentication.expected_user.clone())
+                }
                 None => self.request_builder(),
             }
         };
@@ -1100,7 +1114,7 @@ impl Client {
                 Err(ClientError::Api(ApiError::Server(error)))
             }
             Err(ApiError::Server(error)) if error.status == 401 => {
-                self.session_refused(&error, captured_generation);
+                self.session_refused(&error, sent_on);
                 Err(ClientError::Api(ApiError::Server(error)))
             }
             result => result.map_err(ClientError::Api),
@@ -1114,15 +1128,18 @@ impl Client {
         limits: StreamLimits,
     ) -> Result<StreamBatch, ClientError> {
         let captured_generation = self.generation();
+        let mut sent_on = SentOn::first(captured_generation);
         let builder = {
             let authentication = self.authentication.lock().map_err(|_| ClientError::State)?;
             match authentication.as_ref() {
                 Some(authentication) if authentication.generation != captured_generation => {
                     return Err(ClientError::StaleAccount);
                 }
-                Some(authentication) => self
-                    .request_builder()
-                    .with_auth(authentication.token.as_str(), authentication.expected_user.clone()),
+                Some(authentication) => {
+                    sent_on = authentication.sent_on();
+                    self.request_builder()
+                        .with_auth(authentication.token.as_str(), authentication.expected_user.clone())
+                }
                 None => self.request_builder(),
             }
         };
@@ -1140,7 +1157,7 @@ impl Client {
                     Err(ClientError::Api(ApiError::Server(error)))
                 }
                 Err(ApiError::Server(error)) if error.status == 401 && carried_session_authentication => {
-                    self.session_refused(&error, captured_generation);
+                    self.session_refused(&error, sent_on);
                     Err(ClientError::Api(ApiError::Server(error)))
                 }
                 Err(error) => Err(ClientError::Api(error)),

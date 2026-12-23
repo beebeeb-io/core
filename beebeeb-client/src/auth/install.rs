@@ -82,9 +82,10 @@ impl Client {
             return Err(self.abandon_sign_in(error));
         }
         // The session this one replaces is ended at the server, so a closed-and-opened vault
-        // leaves no live session behind.
+        // leaves no live session behind. The install stays: nobody signed out.
         if stored.token() != refreshed.token() {
-            self.end_session_best_effort(stored.token(), &accepted.owner).await;
+            self.end_replaced_session_best_effort(stored.token(), &accepted.owner)
+                .await;
         }
         Ok(InstalledSession {
             owner: accepted.owner,

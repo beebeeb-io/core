@@ -567,7 +567,9 @@ check record and wrong-try rule `beebeeb_core::screen_lock`, and the service on 
   (`Session::stored_token_for_app`, the key entry is not read) and needs no proof.
 - **The replaced session.** `lock_vault` ends its session at the server, best effort, with that
   session's own token; `unlock_known_device` ends the stored session it replaced after the new one is
-  installed.
+  installed. Both say `keep_installs` (`end_replaced_session`): the install of the app at the server
+  stays, without a session, and the app registers it again after the unlock with the same `install_id`.
+  A sign-out never says it (`end_retired_session`, `execute_retired_logout`): it ends the install.
 - **The password path is one switch,** `ClientConfig::lock_password_path`, default off. Off: no stretch
   at sign-in, no record, no proof request, and `unlock_screen_with_password` and
   `set_ask_password_at_start` answer `PasswordCheckUnavailable` (a setting that could be turned on but
@@ -604,6 +606,10 @@ check record and wrong-try rule `beebeeb_core::screen_lock`, and the service on 
   fails, and a session that really is gone is refused again by the next request. When a vault lock or
   a sign-out wins against the change, the session the server just made for it is ended there
   (`end_retired_session`), so the winner leaves no live session behind.
+- **A session the host keeps itself** (`client/adopted.rs`): `adopt_session` installs as `set_session` does, but with the account
+  and key that are there already it only swaps the token, in the same generation. So a request is remembered by generation and
+  renewal (`SentOn`), and a 401 to a token that was renewed since is not reported and closes nothing (`session_expired`,
+  `session_refused`). Send a new kind of request with `session_headers`, or take `Authentication::sent_on` where the token is read.
 - **`Client::set_session`** reads the lock and installs in one hold too, and a lock that cannot be read
   refuses it (`ClientError::State`).
 - **A recovery install** is for the account generation it starts at, not the one its recovery was
@@ -642,7 +648,7 @@ never starts the lock through core: nothing is refused there.
 | A person, sharing | every call of `shares.rs` and the client calls of `contacts.rs` | refused | refused |
 | A person, account | `setup_authenticator`, `enable_authenticator`, `remove_authenticator`, `request_account_deletion`, `change_password`, `change_email`, `create_passkey_copy`, the settings calls of `settings.rs`, `pending_device_links`, `approve_device_link`, `begin_typed_device_approval`, `approve_typed_device_link`, `deny_device_link`, every `account_approval_*` call, `list_devices`, `remove_device`, `list_account_sessions`, `revoke_account_session`, `BackupService::configure` / `back_up_again`; `set_ask_password_at_start` and `set_app_lock` need `Open` | refused | refused |
 | Work | the five sync calls of `sync.rs`; `UploadService::enqueue_work` (a host's sync of a local change) / `cancel_work` (the work's cancel of an upload it queued) / `next_transfers`; `ThumbnailService::run_next`; `BackupService::next_batch` / `configure_saved` (a start putting the saved choice back); `FileProviderService::fetch_contents` / `create_folder` / `create_file` / `modify` / `delete` / `delete_local`; the products: `product_request` / `product_request_for` / `product_live` / `product_live_for` (work that belongs to one account, as everything in the background does, takes the `_for` call and names it); `send_transfer` / `send_transfer_for` (one request of `next_transfers`, on the token of that upload); every call of `WorkFiles` (`new`, `record`, `list_page`, `open`, `read`, `put`, `replace`, `trash`: one folder, one session) | run | refused |
-| Not gated | constructors, event subscriptions, cache clears, a download's cancel, the queue's and the backup's bookkeeping of what the work finished, `UploadService::cancel_sources_matching` (the archive service's clean-up of its own staged files), `DownloadService::share_view_download` (account-free), `device_revoked`, `leave_revoked_device` (clears this device and sends nothing) | run | run |
+| Not gated | constructors, event subscriptions, cache clears, a download's cancel, the queue's and the backup's bookkeeping of what the work finished, `UploadService::cancel_sources_matching` (the archive service's clean-up of its own staged files), `DownloadService::share_view_download` (account-free), `device_revoked`, `leave_revoked_device` (clears this device and sends nothing), `adopt_session` (refused on a closed vault, as `set_session` is) and `drop_adopted_session` | run | run |
 
 Who drives a work call is the host's word. Core cannot tell a synced change from a person's: a host
 that sends a person's upload through `enqueue_work` or a person's cancel through `cancel_work` (the first takes any source path and parent, and a

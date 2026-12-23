@@ -159,6 +159,10 @@ fn parses_recorded_preference_shapes() {
 fn parses_recorded_auth_action_shapes() {
     let logged_out = auth::logout().parse(answer(r#"{"message":"logged out"}"#)).unwrap();
     assert_eq!(logged_out.message, "logged out");
+    let ended = auth::logout_keeping_installs()
+        .parse(answer(r#"{"message":"logged out"}"#))
+        .unwrap();
+    assert_eq!(ended.message, "logged out");
 
     let enabled = account::enable_totp()
         .parse(answer(r#"{"message":"2FA enabled"}"#))
