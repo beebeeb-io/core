@@ -44,6 +44,7 @@ pub struct ServerError {
     limit_bytes: Option<u64>,
     used_bytes: Option<u64>,
     store_renewal_unconfirmed: bool,
+    managing_store: Option<&'static str>,
 }
 
 impl fmt::Debug for ServerError {
@@ -58,6 +59,7 @@ impl fmt::Debug for ServerError {
             .field("limit_bytes", &self.limit_bytes)
             .field("used_bytes", &self.used_bytes)
             .field("store_renewal_unconfirmed", &self.store_renewal_unconfirmed)
+            .field("managing_store", &self.managing_store)
             .finish()
     }
 }
@@ -77,13 +79,22 @@ fn display_string(value: &str) -> String {
     body_excerpt(value)
 }
 
-/// `can_continue: true` beside `managed_by_apple` in `error` or `code`. The server may put
-/// another code in the other field for the clients that know only that one.
+/// The store that bills the plan, from a refusal's `error` or `code`: `apple` or `google_play`. The
+/// server may put another code in the other field for the clients that know only that one.
+/// `managed_by_store` is every store but Apple, and Google Play is the only other one.
+pub(crate) fn managing_store(body: &Value) -> Option<&'static str> {
+    ["error", "code"]
+        .iter()
+        .find_map(|field| match body.get(*field).and_then(Value::as_str) {
+            Some("managed_by_apple") => Some("apple"),
+            Some("managed_by_google" | "managed_by_store") => Some("google_play"),
+            _ => None,
+        })
+}
+
+/// `can_continue: true` in a refusal over a plan that a store bills.
 pub(crate) fn store_renewal_unconfirmed(body: &Value) -> bool {
-    body.get("can_continue").and_then(Value::as_bool) == Some(true)
-        && ["error", "code"]
-            .iter()
-            .any(|field| body.get(*field).and_then(Value::as_str) == Some("managed_by_apple"))
+    body.get("can_continue").and_then(Value::as_bool) == Some(true) && managing_store(body).is_some()
 }
 
 /// Where a body keeps its stable code.
@@ -167,6 +178,7 @@ impl ServerError {
                 .and_then(|object| object.get("used_bytes"))
                 .and_then(Value::as_u64),
             store_renewal_unconfirmed: parsed.as_ref().is_some_and(store_renewal_unconfirmed),
+            managing_store: parsed.as_ref().and_then(managing_store),
         }
     }
 
@@ -235,6 +247,11 @@ impl ServerError {
     pub fn is_store_renewal_unconfirmed(&self) -> bool {
         self.store_renewal_unconfirmed
     }
+
+    /// The store that bills the plan when that is what the refusal is about: `apple` or `google_play`.
+    pub fn managing_store(&self) -> Option<&'static str> {
+        self.managing_store
+    }
 }
 
 #[cfg(test)]
@@ -252,6 +269,16 @@ mod store_renewal_tests {
         assert!(plain.is_code("managed_by_apple"));
         let swapped = r#"{"error":"text","code":"managed_by_apple","can_continue":true}"#;
         assert!(ServerError::parse_body(409, swapped).is_store_renewal_unconfirmed());
+        assert_eq!(ServerError::parse_body(409, swapped).managing_store(), Some("apple"));
+        for body in [
+            r#"{"error":"managed_by_google","can_continue":true}"#,
+            r#"{"error":"text","code":"managed_by_google","can_continue":true}"#,
+            r#"{"error":"managed_by_store","can_continue":true}"#,
+        ] {
+            let google = ServerError::parse_body(409, body);
+            assert!(google.is_store_renewal_unconfirmed(), "{body}");
+            assert_eq!(google.managing_store(), Some("google_play"), "{body}");
+        }
 
         for body in [
             r#"{"error":"managed_by_apple","code":"delete_subscription_active","store_subscription_active":true}"#,

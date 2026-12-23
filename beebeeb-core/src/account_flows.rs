@@ -38,6 +38,7 @@
 //! | activity logging off | 1 | `PUT /me/tracking` |
 //! | delete account (request) | 1 (+ code on a 2FA account) | `POST /auth/account/delete-request` |
 //! | delete confirm / cancel | the mailed link token | `POST /auth/account/delete-{confirm,cancel}` |
+//! | erase all files (request) | 1 | `POST /account/erase-request` |
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
@@ -73,8 +74,6 @@ pub const PATH_REVOKE_OTHERS: &str = "/api/v1/account/sessions/revoke-all-others
 pub const PATH_DELETE_REQUEST: &str = "/api/v1/auth/account/delete-request";
 pub const PATH_DELETE_CONFIRM: &str = "/api/v1/auth/account/delete-confirm";
 pub const PATH_DELETE_CANCEL: &str = "/api/v1/auth/account/delete-cancel";
-/// Longest delete-link token accepted (the server mints a short random token).
-const MAX_LINK_TOKEN_CHARS: usize = 256;
 
 /// HTTP method of an [`ApiRequest`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -210,6 +209,15 @@ impl ApiResponse {
             .ok_or(AccountFlowError::Protocol)
     }
 
+    fn bool_field(&self, name: &str) -> Option<bool> {
+        self.body.get(name).and_then(Value::as_bool)
+    }
+
+    /// A text the server may leave out.
+    fn text(&self, name: &str) -> Option<String> {
+        self.str_field(name).ok().map(str::to_string)
+    }
+
     fn error_code(&self) -> Option<&str> {
         self.body
             .get("code")
@@ -223,93 +231,6 @@ impl ApiResponse {
 pub enum Step {
     Send(ApiRequest),
     Done(AccountOutcome),
-}
-
-/// Errors map to stable codes; the server body is never echoed (crypto review rule 9).
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum AccountFlowError {
-    #[error("incorrect password")]
-    WrongPassword,
-    #[error("this account cannot confirm with OPAQUE yet")]
-    OpaqueUnavailable,
-    #[error("incorrect code")]
-    InvalidCode,
-    #[error("the password does not meet the policy")]
-    WeakPassword,
-    #[error("the new password is the same as the current one")]
-    SamePassword,
-    #[error("the password appears in a known breach")]
-    PasswordBreached,
-    #[error("the breach check for this password has not been answered")]
-    BreachCheckMissing,
-    #[error("the breach check is unavailable and the server does not allow skipping it")]
-    BreachCheckBlocked,
-    #[error("a name can't be empty")]
-    NameEmpty,
-    #[error("the name is too long")]
-    NameTooLong,
-    #[error("invalid email address")]
-    InvalidEmail,
-    #[error("this email is already in use")]
-    EmailInUse,
-    #[error("too many attempts")]
-    RateLimited,
-    #[error("not signed in")]
-    Unauthorized,
-    #[error("server error {0}")]
-    Server(u16),
-    #[error("unexpected server reply")]
-    Protocol,
-    #[error("the flow was resumed out of order")]
-    OutOfOrder,
-    #[error("an authenticator or backup code is required")]
-    SecondFactorRequired,
-    #[error("the link is invalid or expired")]
-    LinkInvalid,
-    #[error("the request needs a confirmation")]
-    ConfirmationRequired,
-    /// The plan renews through a store and deleting the account does not stop it. Tell the
-    /// person; when they go on, start [`AccountFlow::delete_account_with`] with
-    /// `store_renewal_known`: that gets past this refusal, but others can follow. Only when the
-    /// server lets them go on.
-    #[error("the plan renews through a store")]
-    StoreRenewalUnconfirmed,
-}
-
-impl AccountFlowError {
-    pub fn code(&self) -> &'static str {
-        match self {
-            Self::WrongPassword => "wrong_password",
-            Self::OpaqueUnavailable => "opaque_unavailable",
-            Self::InvalidCode => "invalid_code",
-            Self::WeakPassword => "weak_password",
-            Self::SamePassword => "same_password",
-            Self::PasswordBreached => "password_breached",
-            Self::BreachCheckMissing => "breach_check_missing",
-            Self::BreachCheckBlocked => "breach_check_blocked",
-            Self::NameEmpty => "name_empty",
-            Self::NameTooLong => "name_too_long",
-            Self::InvalidEmail => "invalid_email",
-            Self::EmailInUse => "email_in_use",
-            Self::RateLimited => "rate_limited",
-            Self::Unauthorized => "unauthorized",
-            Self::Server(_) => "server_error",
-            Self::Protocol => "protocol",
-            Self::OutOfOrder => "out_of_order",
-            Self::SecondFactorRequired => "second_factor_required",
-            Self::LinkInvalid => "link_invalid",
-            Self::ConfirmationRequired => "confirmation_required",
-            Self::StoreRenewalUnconfirmed => "store_renewal_unconfirmed",
-        }
-    }
-}
-
-pub(crate) fn generic_error(resp: &ApiResponse) -> AccountFlowError {
-    match resp.status {
-        401 => AccountFlowError::Unauthorized,
-        429 => AccountFlowError::RateLimited,
-        s => AccountFlowError::Server(s),
-    }
 }
 
 /// A one-time TOTP enrollment: the secret and its `otpauth` URI are shown on the
@@ -330,11 +251,14 @@ impl std::fmt::Debug for TotpEnrollment {
 pub enum AccountOutcome {
     /// The request succeeded and carries nothing.
     Done,
-    /// Password changed. All other sessions ended; this is the new session for this
-    /// device. Swap it into the credential store and the engine in one step; never
-    /// show it to a UI.
-    PasswordChanged { session_token: Zeroizing<String> },
-    /// The sign-in email changed; the server sent a code to the new address.
+    /// Password changed; this is the new session for this device. Swap it into the credential
+    /// store and the engine in one step; never show it to a UI. `others_ended`: whether the
+    /// other sessions ended, `None` when the server does not say.
+    PasswordChanged {
+        session_token: Zeroizing<String>,
+        others_ended: Option<bool>,
+    },
+    /// The change of the sign-in email waits for the code that the server sent to the new address.
     EmailChanged { email: String },
     /// TOTP set-up started; confirm with [`AccountFlow::totp_confirm`].
     TotpEnrollment(TotpEnrollment),
@@ -342,18 +266,28 @@ pub enum AccountOutcome {
     BackupCodes(Zeroizing<Vec<String>>),
     /// Sessions revoked (count from the server; 1 for a single revoke).
     Revoked { count: u32 },
+    /// No deletion was asked for, or its link stopped working before it was used.
+    DeletionNone,
     /// Delete step 1 done: a single-use link went to the owner's mailbox. Nothing is
     /// scheduled yet. RFC 3339 time the link stops working.
     DeletionRequested { link_expires_at: String },
     /// Account deletion scheduled (the link was confirmed); RFC 3339 times after which
-    /// data is shredded and until which the same link can cancel it.
+    /// data is shredded and until which the same link can cancel it. `store_subscription_active`:
+    /// whether a store goes on charging for the plan, `None` when the server does not say.
     DeletionScheduled {
         shred_after: String,
         cancel_until: Option<String>,
+        store_subscription_active: Option<bool>,
     },
     /// Deletion cancelled; `not_restored` names what the cancel does not bring back
     /// (`sessions`, `share_links`, ...), as the server reports it.
     DeletionCancelled { not_restored: Vec<String> },
+    /// What a delete link is for. The link is not used up.
+    DeleteLink(DeleteLink),
+    /// Where erasing all files stands.
+    EraseStatus(EraseStatus),
+    /// The subscription is cancelled: it ends at `cancel_at` (RFC 3339), or has ended (`None`).
+    SubscriptionCancelled { cancel_at: Option<String> },
 }
 
 impl std::fmt::Debug for AccountOutcome {
@@ -370,6 +304,10 @@ impl std::fmt::Debug for AccountOutcome {
             Self::DeletionCancelled { not_restored } => {
                 write!(f, "DeletionCancelled({} not restored)", not_restored.len())
             }
+            Self::DeletionNone => f.write_str("DeletionNone"),
+            Self::DeleteLink(link) => write!(f, "DeleteLink {{ {}, .. }}", link.state),
+            Self::EraseStatus(status) => write!(f, "{status:?}"),
+            Self::SubscriptionCancelled { cancel_at } => write!(f, "SubscriptionCancelled {{ {cancel_at:?} }}"),
         }
     }
 }
@@ -484,8 +422,12 @@ enum Kind {
         code: Option<Zeroizing<String>>,
         store_renewal_known: bool,
     },
-    TrackingOff {
+    /// A step-up with the password, then one request; `parse` and `map_err` as in `Single`.
+    Confirmed {
         password: Zeroizing<Vec<u8>>,
+        request: Option<ApiRequest>,
+        parse: fn(&ApiResponse) -> Result<AccountOutcome, AccountFlowError>,
+        map_err: fn(&ApiResponse) -> AccountFlowError,
     },
     VerifyPassword {
         password: Zeroizing<Vec<u8>>,
@@ -559,28 +501,6 @@ fn code_error(resp: &ApiResponse) -> AccountFlowError {
     }
 }
 
-/// A delete-link token: what follows `#t=` in the mailed link. The whole link may be
-/// pasted; the token is taken from its fragment.
-fn validate_link_token(input: &str) -> Result<Zeroizing<String>, AccountFlowError> {
-    let input = input.trim();
-    let token = input.rsplit_once("#t=").map_or(input, |(_, t)| t);
-    let token = token.split('&').next().unwrap_or_default();
-    if token.is_empty()
-        || token.len() > MAX_LINK_TOKEN_CHARS
-        || !token.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-    {
-        return Err(AccountFlowError::LinkInvalid);
-    }
-    Ok(Zeroizing::new(token.to_string()))
-}
-
-fn link_error(resp: &ApiResponse) -> AccountFlowError {
-    match resp.status {
-        400 | 404 | 410 => AccountFlowError::LinkInvalid,
-        _ => generic_error(resp),
-    }
-}
-
 fn parse_backup_codes(resp: &ApiResponse) -> Result<Zeroizing<Vec<String>>, AccountFlowError> {
     let codes: Vec<String> = resp
         .body
@@ -594,18 +514,6 @@ fn parse_backup_codes(resp: &ApiResponse) -> Result<Zeroizing<Vec<String>>, Acco
         return Err(AccountFlowError::Protocol);
     }
     Ok(Zeroizing::new(codes))
-}
-
-/// Delete-request errors: a missing second factor, a wrong code, a plan that renews through
-/// a store (when the person may go on), the mail limit.
-fn delete_request_error(resp: &ApiResponse, sent_code: bool) -> AccountFlowError {
-    let code = resp.error_code().unwrap_or_default();
-    match resp.status {
-        403 if code == "second_factor_required" => AccountFlowError::SecondFactorRequired,
-        409 if crate::api_error::store_renewal_unconfirmed(&resp.body) => AccountFlowError::StoreRenewalUnconfirmed,
-        400 | 401 | 422 if sent_code && code != "unauthorized" => AccountFlowError::InvalidCode,
-        _ => generic_error(resp),
-    }
 }
 
 fn done(_: &ApiResponse) -> Result<AccountOutcome, AccountFlowError> {
@@ -758,12 +666,16 @@ impl AccountFlow {
                 generic_error,
             ));
         }
-        let password = password
-            .filter(|p| !p.is_empty())
-            .ok_or(AccountFlowError::WrongPassword)?;
-        Ok(Self::with(Kind::TrackingOff {
-            password: Zeroizing::new(password.as_bytes().to_vec()),
-        }))
+        let password = password.ok_or(AccountFlowError::WrongPassword)?;
+        Self::confirmed(
+            password,
+            ApiRequest::new(Method::Put, PATH_TRACKING, Some(json!({ "opted_in": false }))),
+            done,
+            |r| match (r.status, r.error_code()) {
+                (403, Some("confirmation_required")) => AccountFlowError::ConfirmationRequired,
+                _ => generic_error(r),
+            },
+        )
     }
 
     /// Make new backup codes (DW-A71): the current authenticator code (6 digits, not a
@@ -788,81 +700,6 @@ impl AccountFlow {
         }))
     }
 
-    /// Delete step 2 (DW-A59): a step-up with the password, then
-    /// `POST /auth/account/delete-request` with the second factor on a 2FA account (`code`:
-    /// a 6-digit authenticator code or an 8-digit backup code). The server mails a
-    /// single-use link; nothing is scheduled until that link is confirmed.
-    pub fn delete_account(password: &str, code: Option<&str>) -> Result<Self, AccountFlowError> {
-        Self::delete_account_with(password, code, false)
-    }
-
-    /// [`Self::delete_account`]; `store_renewal_known` says the person was told that their plan
-    /// renews through a store and goes on (after [`AccountFlowError::StoreRenewalUnconfirmed`]).
-    /// Other refusals can follow, such as a missing second factor: start again with the code
-    /// and `store_renewal_known` still true.
-    pub fn delete_account_with(
-        password: &str,
-        code: Option<&str>,
-        store_renewal_known: bool,
-    ) -> Result<Self, AccountFlowError> {
-        if password.is_empty() {
-            return Err(AccountFlowError::WrongPassword);
-        }
-        let code = code
-            .filter(|c| !c.trim().is_empty())
-            .map(validate_second_factor)
-            .transpose()?;
-        Ok(Self::with(Kind::DeleteAccount {
-            password: Zeroizing::new(password.as_bytes().to_vec()),
-            code,
-            store_renewal_known,
-        }))
-    }
-
-    /// Delete step 3: confirm with the mailed link's token. Schedules the deletion.
-    pub fn delete_confirm(link_token: &str) -> Result<Self, AccountFlowError> {
-        let token = validate_link_token(link_token)?;
-        Ok(Self::single(
-            ApiRequest::new(
-                Method::Post,
-                PATH_DELETE_CONFIRM,
-                Some(json!({ "token": token.as_str() })),
-            ),
-            |r| {
-                Ok(AccountOutcome::DeletionScheduled {
-                    shred_after: r.str_field("shred_after")?.to_string(),
-                    cancel_until: r.str_field("cancel_until").ok().map(str::to_string),
-                })
-            },
-            link_error,
-        ))
-    }
-
-    /// Undo a scheduled deletion with the same link token (DW-A81 / A82).
-    pub fn delete_cancel(link_token: &str) -> Result<Self, AccountFlowError> {
-        let token = validate_link_token(link_token)?;
-        Ok(Self::single(
-            ApiRequest::new(
-                Method::Post,
-                PATH_DELETE_CANCEL,
-                Some(json!({ "token": token.as_str() })),
-            ),
-            |r| {
-                if r.body.get("cancelled").and_then(Value::as_bool) != Some(true) {
-                    return Err(AccountFlowError::Protocol);
-                }
-                let not_restored = r
-                    .body
-                    .get("not_restored")
-                    .and_then(Value::as_array)
-                    .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
-                    .unwrap_or_default();
-                Ok(AccountOutcome::DeletionCancelled { not_restored })
-            },
-            link_error,
-        ))
-    }
-
     fn single(
         request: ApiRequest,
         parse: fn(&ApiResponse) -> Result<AccountOutcome, AccountFlowError>,
@@ -873,6 +710,32 @@ impl AccountFlow {
             parse,
             map_err,
         })
+    }
+
+    /// `request` after a step-up with the password.
+    fn confirmed(
+        password: &str,
+        request: ApiRequest,
+        parse: fn(&ApiResponse) -> Result<AccountOutcome, AccountFlowError>,
+        map_err: fn(&ApiResponse) -> AccountFlowError,
+    ) -> Result<Self, AccountFlowError> {
+        if password.is_empty() {
+            return Err(AccountFlowError::WrongPassword);
+        }
+        Ok(Self::with(Kind::Confirmed {
+            password: Zeroizing::new(password.as_bytes().to_vec()),
+            request: Some(request),
+            parse,
+            map_err,
+        }))
+    }
+
+    /// The enrollment of a confirm that did not succeed, for the next try.
+    fn into_enrollment(self) -> Option<TotpEnrollment> {
+        match self.kind {
+            Kind::TotpConfirm { enrollment, .. } => enrollment,
+            _ => None,
+        }
     }
 
     /// The first request.
@@ -887,7 +750,7 @@ impl AccountFlow {
             }
             Kind::ChangeEmail { password, .. }
             | Kind::DeleteAccount { password, .. }
-            | Kind::TrackingOff { password }
+            | Kind::Confirmed { password, .. }
             | Kind::VerifyPassword { password } => {
                 self.phase = Phase::StepUpStart(1);
                 self.step_up.start(password)?
@@ -918,7 +781,11 @@ impl AccountFlow {
 
     /// Feed the reply to the last request.
     pub fn resume(&mut self, resp: ApiResponse) -> Result<Step, AccountFlowError> {
-        let result = self.advance(&resp);
+        let result = if resp.says_locked() {
+            Err(AccountFlowError::PasswordLocked)
+        } else {
+            self.advance(&resp)
+        };
         if result.is_err() {
             self.phase = Phase::Finished;
         }
@@ -1035,11 +902,10 @@ impl AccountFlow {
                     ApiRequest::new(Method::Post, PATH_DELETE_REQUEST, Some(body)).gated(token),
                 ))
             }
-            Kind::TrackingOff { .. } => {
+            Kind::Confirmed { request, .. } => {
+                let request = request.take().ok_or(AccountFlowError::OutOfOrder)?;
                 self.phase = Phase::Final;
-                Ok(Step::Send(
-                    ApiRequest::new(Method::Put, PATH_TRACKING, Some(json!({ "opted_in": false }))).gated(token),
-                ))
+                Ok(Step::Send(request.gated(token)))
             }
             _ => Err(AccountFlowError::OutOfOrder),
         }
@@ -1110,6 +976,7 @@ impl AccountFlow {
                 }
                 Ok(AccountOutcome::PasswordChanged {
                     session_token: Zeroizing::new(resp.str_field("session_token")?.to_string()),
+                    others_ended: resp.bool_field("others_ended"),
                 })
             }
             Kind::ChangeEmail { .. } => {
@@ -1152,23 +1019,12 @@ impl AccountFlow {
             }
             Kind::DeleteAccount { code, .. } => {
                 if !resp.ok() {
-                    return Err(delete_request_error(resp, code.is_some()));
+                    return Err(more::delete_request_error(resp, code.is_some()));
                 }
-                Ok(AccountOutcome::DeletionRequested {
-                    link_expires_at: resp.str_field("link_expires_at")?.to_string(),
-                })
-            }
-            Kind::TrackingOff { .. } => {
-                if resp.status == 403 && resp.error_code() == Some("confirmation_required") {
-                    return Err(AccountFlowError::ConfirmationRequired);
-                }
-                if !resp.ok() {
-                    return Err(generic_error(resp));
-                }
-                Ok(AccountOutcome::Done)
+                more::deletion_requested(resp)
             }
             Kind::VerifyPassword { .. } => Err(AccountFlowError::OutOfOrder),
-            Kind::Single { parse, map_err, .. } => {
+            Kind::Single { parse, map_err, .. } | Kind::Confirmed { parse, map_err, .. } => {
                 if !resp.ok() {
                     return Err(map_err(resp));
                 }
@@ -1203,7 +1059,16 @@ pub fn run(mut flow: AccountFlow, transport: &mut dyn AccountTransport) -> Resul
 
 #[path = "account_flows_host.rs"]
 mod host;
-pub use host::{HostOutcome, HostSession, HostStep};
+pub use host::{HostFailure, HostOutcome, HostSession, HostStep};
+
+#[path = "account_flows_error.rs"]
+mod error;
+pub(crate) use error::generic_error;
+pub use error::{AccountFlowError, ERASE_REFUSALS};
+
+#[path = "account_flows_more.rs"]
+mod more;
+pub use more::{DeleteLink, EraseStatus};
 
 #[path = "account_flows_wrap.rs"]
 mod wrap;
@@ -1215,3 +1080,7 @@ pub use wrap::{
 #[cfg(test)]
 #[path = "account_flows_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "account_flows_more_tests.rs"]
+mod more_tests;
