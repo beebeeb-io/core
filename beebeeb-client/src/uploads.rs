@@ -61,7 +61,8 @@ pub struct UploadRequest {
     pub wifi_only: bool,
     pub disk_limit: u64,
     pub(crate) backup_local_identifier: Option<String>,
-    /// The file to replace must still be in this folder when the upload begins ([`crate::work_files`]).
+    /// The file to replace must still be in this folder when the upload begins and when it is completed
+    /// ([`crate::work_files`]).
     pub(crate) only_in_folder: Option<String>,
     replacement: Option<ReplacementUpload>,
 }
@@ -181,8 +182,8 @@ pub enum UploadServiceError {
     /// spec Amendment 8). Nothing was sent.
     #[error("{0}")]
     Protected(beebeeb_core::backup::Protected),
-    /// The file to replace left the folder this work may write in ([`crate::work_files::WorkFiles::replace`]). Nothing
-    /// was sent, and the upload is over.
+    /// The file to replace left the folder this work may write in ([`crate::work_files::WorkFiles::replace`]). It keeps
+    /// the version it had, and the upload is over.
     #[error("the file is outside the folder of this work")]
     OutsideFolder,
     #[error(transparent)]

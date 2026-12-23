@@ -7,7 +7,8 @@
 //! - **One folder.** A [`WorkFiles`] is made for the account that is signed in and one folder of it. It sees what lies in
 //!   that folder itself, not what lies deeper. The server is asked where a file is before anything of it is opened,
 //!   written or trashed, so a file that was moved out is refused ([`WorkFilesError::OutsideFolder`]); a file that is
-//!   being read is looked up again every minute, and one that waits to be replaced once more when its upload begins.
+//!   being read is looked up again every minute, and one that waits to be replaced when its upload begins and once more
+//!   before the new version becomes the current one.
 //! - **One session.** Every call asks the lock first: a closed vault answers `VaultClosed`. After a sign-out, another
 //!   account or another sign-in the answer is `StaleAccount`, and the product makes a new one.
 //! - **No key.** It gives out no key and no session, only what it read.
@@ -20,13 +21,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use beebeeb_api::routes::files::{self as api, FileEntry, ListResponse};
+use beebeeb_core::backup::Mutation;
 use serde_json::Value;
 use tokio::time::Instant;
 
 use crate::backup_guard::Rule;
 use crate::downloads::{DownloadFile, DownloadService, DownloadServiceError, RangeReader};
 use crate::files::{
-    FILE_LIST_PAGE_CAP, FileRecord, FileRecordPage, FileServiceError, open_record_with, refuse_managed,
+    FILE_LIST_PAGE_CAP, FileRecord, FileRecordPage, FileServiceError, map_client_error, open_record_with,
+    refuse_managed,
 };
 use crate::uploads::{UploadRequest, UploadService, UploadServiceError};
 use crate::{Client, ClientError};
@@ -271,8 +274,8 @@ impl WorkFiles {
     }
 
     /// Queues a new version of a file in the folder; it keeps its id, name and type. The old version stays the current
-    /// one until the new one is complete. When the file has left the folder before the upload begins, `next_transfers`
-    /// answers `UploadServiceError::OutsideFolder` and the upload is over.
+    /// one until the new one is complete. When the file has left the folder before that, `next_transfers` or
+    /// `transfer_finished` answers `UploadServiceError::OutsideFolder` and the upload is over.
     pub async fn replace(
         &self,
         uploads: &UploadService,
@@ -308,7 +311,20 @@ impl WorkFiles {
         if entry.is_trashed {
             return Ok(());
         }
-        Ok(self.client.trash_entry_under(Rule::App, &entry).await?)
+        refuse_managed(&entry)?;
+        let allowed = self.client.check_backup_row(Rule::App, &entry, Mutation::Trash).await;
+        // That asked for every folder above it. An answer to another session says nothing, and the file may have been
+        // moved meanwhile: it is looked up once more, right before it goes.
+        self.work_call()?;
+        allowed.map_err(FileServiceError::from)?;
+        if self.entry(file_id).await?.is_trashed {
+            return Ok(());
+        }
+        self.client
+            .execute_for_generation(&api::trash(&entry.id), &(), self.generation)
+            .await
+            .map_err(map_client_error)?;
+        Ok(())
     }
 
     /// The gate of every call here: the lock, and the session this was made for.

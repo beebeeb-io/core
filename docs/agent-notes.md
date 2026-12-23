@@ -655,8 +655,9 @@ would be the same word.
 record, a listing or a range, and to trash a file. It is for the Rust crate of a product and is **never exported** over UniFFI or WASM: a
 window could then read on a locked screen. It is bound to the client, the account generation and one
 folder, asks the server for a file's parent before it opens anything of it, looks again every minute of
-a read and once more when a queued replacement begins (`UploadRecord::only_in_folder`), and gives out no
-key and no `Session`. A `Session` holds the account key: outside this workspace it comes only from
+a read, right before a trash, and when a queued replacement begins and before its first `complete`
+(`UploadRecord::only_in_folder`; never after it, the server may have published it), and gives out no key and
+no `Session`. A `Session` holds the account key: outside this workspace it comes only from
 `NativeClientHandle::person_session`, gated as `session_key` is (`LockedAction::UseKey`).
 
 Core cannot see either, and the host still refuses while the screen is locked (it may ask

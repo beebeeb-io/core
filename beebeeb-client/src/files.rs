@@ -575,7 +575,7 @@ impl From<GuardError> for FileServiceError {
     }
 }
 
-fn map_client_error(error: ClientError) -> FileServiceError {
+pub(crate) fn map_client_error(error: ClientError) -> FileServiceError {
     if matches!(
         &error,
         ClientError::Api(beebeeb_api::ApiError::Server(server))

@@ -135,7 +135,7 @@ impl Client {
             return Err(ClientError::StaleAccount);
         }
         let call = checked_call(request)?;
-        let answer = tokio::select! {
+        let mut answer = tokio::select! {
             biased;
             () = self.account_moved(events, generation) => return Err(ClientError::StaleAccount),
             answer = self.transport().send_transfer(call, MAX_REFUSAL_BYTES) => answer?,
@@ -146,7 +146,7 @@ impl Client {
         Ok(ProductAnswer {
             status: answer.status,
             headers: shown_headers(&answer),
-            body: answer.body,
+            body: std::mem::take(&mut answer.body),
         })
     }
 

@@ -952,7 +952,8 @@ Additive, but for one new error (`UploadServiceError::OutsideFolder`).
 | `WorkFiles::trash(&self, file_id: &str) -> Result<(), WorkFilesError>` | To the Trash. |
 
 - **Outside the folder** is `WorkFilesError::OutsideFolder`, before a name or a byte is opened. A file that was moved away while
-  its new version waited ends that upload with `UploadServiceError::OutsideFolder`.
+  its new version waited or went up ends that upload with `UploadServiceError::OutsideFolder` (from `next_transfers` or
+  `transfer_finished`) and keeps the version it had.
 - **One run.** After a sign-out or another sign-in every call answers `StaleAccount`: make a new `WorkFiles`.
 - **The files on the disk.** The pieces and the file that goes up are read while the device is locked too, so an iOS app keeps
   them under a protection class that allows it.

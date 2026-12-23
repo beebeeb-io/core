@@ -1,6 +1,7 @@
 //! The files of one folder for the work of a product: what runs while the screen is locked, and that nothing outside the
 //! folder, no closed vault and no other account is reached with it.
 
+use beebeeb_api::Method;
 use beebeeb_core::chunk_stream::{ExpectedChunkFormat, VersionCommitment};
 use beebeeb_core::encrypt::encrypt_name_with_version;
 use serde_json::{Value, json};
@@ -16,6 +17,10 @@ const FOLDER: &str = "3f6d1c1e-52b0-4d43-8a38-6e1f4f0f7a10";
 const ELSEWHERE: &str = "77b8a1f0-0a68-4f3b-9c55-2f0f0a0d9b21";
 const FILE: &str = "8426867a-a17a-4a56-a05d-ddff0afa15f7";
 const FILE_ROUTE: &str = "/api/v1/files/8426867a-a17a-4a56-a05d-ddff0afa15f7";
+const FOLDER_ROUTE: &str = "/api/v1/files/3f6d1c1e-52b0-4d43-8a38-6e1f4f0f7a10";
+const INIT: &str = "/api/v1/uploads/init";
+const COMPLETE: &str = "/api/v1/uploads/session/complete";
+const ABANDON: &str = "/api/v1/files/8426867a-a17a-4a56-a05d-ddff0afa15f7/upload/abandon";
 const LIST_ROUTE: &str = "/api/v1/files?trashed=false&parent_id=3f6d1c1e-52b0-4d43-8a38-6e1f4f0f7a10&limit=10";
 
 /// The file as the server tells it, under the key of [`store_with_session`].
@@ -97,6 +102,51 @@ impl Night {
             wifi_only: false,
             disk_limit: 1024 * 1024,
         }
+    }
+
+    /// Every piece of a new version is at the server but the answer to the last one: its upload and its ticket.
+    async fn almost_replaced(&self) -> (i64, String) {
+        self.server.reply(
+            INIT,
+            Reply::Status(
+                200,
+                json!({"upload_session_id": "session", "file_id": FILE, "chunk_size_bytes": 1024, "chunk_count": 1}),
+                Vec::new(),
+            ),
+        );
+        self.server.reply(
+            "/api/v1/uploads/session/token",
+            Reply::Status(
+                200,
+                json!({"token": "scoped", "upload_session_id": "session", "expires_at": "2099-01-01T00:00:00Z"}),
+                Vec::new(),
+            ),
+        );
+        let queued = self
+            .work()
+            .replace(&self.uploads, FILE, self.source(), 1)
+            .await
+            .unwrap();
+        let (id, requests) = self
+            .uploads
+            .next_transfers(1, NetworkKind::WiFi, 2)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!((id, requests.len()), (queued.upload_id, 1));
+        (id, requests[0].ticket.clone())
+    }
+
+    fn upload_state(&self) -> beebeeb_store::TransferState {
+        self.uploads.list_inner().unwrap().pop().unwrap().state
+    }
+
+    fn trashed(&self) -> usize {
+        self.server
+            .requests()
+            .iter()
+            .filter(|request| request.method() == Method::Delete)
+            .count()
     }
 
     fn move_the_file(&self, parent: Option<&str>) {
@@ -228,6 +278,96 @@ async fn a_file_that_is_moved_away_is_not_read_on_and_not_replaced() {
         beebeeb_store::TransferState::Failed,
         "it is not tried again"
     );
+}
+
+#[tokio::test]
+async fn a_file_that_leaves_while_its_new_version_goes_up_keeps_the_version_it_had() {
+    let night = night();
+    let (id, ticket) = night.almost_replaced().await;
+    night.move_the_file(Some(ELSEWHERE));
+
+    // The session is given up at the server first. As long as that fails, the upload is not over.
+    night.server.reply(ABANDON, Reply::Offline);
+    let answer = night
+        .uploads
+        .transfer_finished(id, &ticket, 200, None, None, &[], 3)
+        .await;
+    assert!(
+        matches!(answer, Err(UploadServiceError::Client(ClientError::Transport(_)))),
+        "{answer:?}"
+    );
+    assert_eq!(night.upload_state(), beebeeb_store::TransferState::Queued);
+
+    night.server.reply(
+        ABANDON,
+        Reply::Status(
+            200,
+            json!({"id": FILE, "status": "reverted", "previous_version_number": 3, "deleted": false}),
+            Vec::new(),
+        ),
+    );
+    assert!(matches!(
+        night.uploads.next_transfers(1, NetworkKind::WiFi, 4).await,
+        Err(UploadServiceError::OutsideFolder)
+    ));
+    assert_eq!(night.server.count(ABANDON), 2);
+    assert_eq!(night.server.count(COMPLETE), 0);
+    assert_eq!(night.upload_state(), beebeeb_store::TransferState::Failed);
+    assert!(!night.root.path().join("staging").join(format!("upload-{id}")).exists());
+}
+
+#[tokio::test]
+async fn a_new_version_the_server_may_have_is_finished_wherever_the_file_is() {
+    let night = night();
+    let (id, ticket) = night.almost_replaced().await;
+    night.server.reply(COMPLETE, Reply::Offline);
+    let answer = night
+        .uploads
+        .transfer_finished(id, &ticket, 200, None, None, &[], 3)
+        .await;
+    assert!(answer.is_err(), "{answer:?}");
+
+    night.move_the_file(Some(ELSEWHERE));
+    night
+        .server
+        .reply(COMPLETE, Reply::Status(200, json!({ "id": FILE }), Vec::new()));
+    night.uploads.next_transfers(1, NetworkKind::WiFi, 4).await.unwrap();
+    assert_eq!(night.server.count(ABANDON), 0);
+    assert_eq!(night.upload_state(), beebeeb_store::TransferState::Succeeded);
+}
+
+#[tokio::test]
+async fn a_file_that_leaves_while_its_place_is_checked_is_not_trashed() {
+    let night = night();
+    let work = night.work();
+    // The answer of the test server to the removal itself is no real one: that it was asked for is what counts.
+    let _ = work.trash(FILE).await;
+    assert_eq!(night.trashed(), 1);
+    assert_eq!(night.server.count(FOLDER_ROUTE), 1);
+
+    let server = night.server.clone();
+    night.server.on_request(move |path| {
+        if path == FOLDER_ROUTE {
+            server.reply(FILE_ROUTE, Reply::Status(200, a_file(Some(ELSEWHERE)), Vec::new()));
+        }
+    });
+    assert!(matches!(work.trash(FILE).await, Err(WorkFilesError::OutsideFolder)));
+    assert_eq!(night.trashed(), 1);
+}
+
+#[tokio::test]
+async fn another_account_that_signs_in_while_a_place_is_checked_trashes_nothing() {
+    let night = night();
+    let work = night.work();
+    let client = night.client.clone();
+    night.server.on_request(move |path| {
+        if path == FOLDER_ROUTE {
+            client.set_session(&session("another-owner", NEW_TOKEN, 2)).unwrap();
+        }
+    });
+    let answer = work.trash(FILE).await.unwrap_err();
+    assert!(is_client(&answer, &ClientError::StaleAccount), "{answer:?}");
+    assert_eq!(night.trashed(), 0);
 }
 
 #[tokio::test]

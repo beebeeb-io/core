@@ -24,12 +24,7 @@ impl UploadService {
                 Some(replacement) => {
                     let row = self.client.get_file_inner(&replacement.file_id).await?;
                     // The file may have been moved since the work queued this.
-                    if let Some(folder) = record.only_in_folder.as_deref()
-                        && !row
-                            .parent_id
-                            .as_deref()
-                            .is_some_and(|parent| parent.eq_ignore_ascii_case(folder))
-                    {
+                    if left_its_folder(record, &row) {
                         return Err(UploadServiceError::OutsideFolder);
                     }
                     self.client
@@ -255,6 +250,37 @@ impl UploadService {
         Ok(())
     }
 
+    /// The upload of a large file takes hours, and the file may have been moved out of the folder of this work
+    /// meanwhile: then the session is given up at the server, which keeps the version that is current, and the staged
+    /// pieces go. Only before the first `complete` is sent: after it the server may have published the new version.
+    async fn refuse_outside_folder(
+        &self,
+        id: i64,
+        record: &UploadRecord,
+        generation: u64,
+    ) -> Result<(), UploadServiceError> {
+        if record.only_in_folder.is_none() {
+            return Ok(());
+        }
+        let row = self
+            .client
+            .execute_for_generation(&beebeeb_api::routes::files::get(&record.file_id), &(), generation)
+            .await?;
+        if !left_its_folder(record, &row) {
+            return Ok(());
+        }
+        // One that fails is an attempt like any other: the next one looks again where the file is.
+        self.client
+            .execute_for_generation(&beebeeb_api::routes::uploads::abandon(&record.file_id), &(), generation)
+            .await?;
+        let directory = self.upload_directory(id);
+        for path in staged_files(&directory) {
+            let _ = std::fs::remove_file(path);
+        }
+        let _ = std::fs::remove_dir(directory);
+        Err(UploadServiceError::OutsideFolder)
+    }
+
     /// Publish a fully committed upload and hand a backup's completion over.
     /// `planner` is `None` when the completion was already sent: the same
     /// request goes again. Before the first request the source, if it is
@@ -284,6 +310,7 @@ impl UploadService {
                         return Err(UploadServiceError::SourceChangedRestarted);
                     }
                     let sealed = self.completion_metadata(record, planner)?;
+                    self.refuse_outside_folder(id, record, generation).await?;
                     // The intent is durable before the request: a crash after
                     // the server accepted it sends the same request again.
                     record.complete_name_encrypted = Some(sealed.clone());
@@ -321,9 +348,9 @@ impl UploadService {
         self.mark_succeeded(id, now_ms)
     }
 
-    /// Record a failed completion: an upgrade stops the upload for good, a
-    /// restart for a changed source is no failure, anything else is one
-    /// attempt.
+    /// Record a failed completion: an upgrade, or a file that left the folder
+    /// of its work, stops the upload for good, a restart for a changed source
+    /// is no failure, anything else is one attempt.
     pub(super) fn completion_failed(
         &self,
         id: i64,
@@ -332,6 +359,7 @@ impl UploadService {
     ) -> Result<(), UploadServiceError> {
         match error {
             UploadServiceError::SourceChangedRestarted => Ok(()),
+            UploadServiceError::OutsideFolder => self.mark_failed(id, "the file left its folder", now_ms),
             error if upload_upgrade_required(error) => self.mark_upgrade_required(id, now_ms),
             _ => self.record_attempt_failure(id, "upload completion failed", now_ms),
         }
@@ -438,10 +466,14 @@ impl UploadService {
     }
 
     pub(super) fn mark_upgrade_required(&self, id: i64, now_ms: i64) -> Result<(), UploadServiceError> {
+        self.mark_failed(id, "client upgrade required (HTTP 426)", now_ms)
+    }
+
+    fn mark_failed(&self, id: i64, message: &str, now_ms: i64) -> Result<(), UploadServiceError> {
         self.store
             .lock()
             .map_err(|_| UploadServiceError::State)?
-            .mark_transfer_failed(id, "client upgrade required (HTTP 426)", now_ms)
+            .mark_transfer_failed(id, message, now_ms)
             .map_err(|_| UploadServiceError::State)?;
         self.emit(UploadEvent::Changed {
             id,
@@ -466,4 +498,13 @@ impl UploadService {
     pub(super) fn emit(&self, event: UploadEvent) {
         let _ = self.events.send(event);
     }
+}
+
+/// Whether the file to replace is no longer in the one folder its work may write in, by the row the server just gave.
+fn left_its_folder(record: &UploadRecord, row: &beebeeb_api::routes::files::FileEntry) -> bool {
+    record.only_in_folder.as_deref().is_some_and(|folder| {
+        !row.parent_id
+            .as_deref()
+            .is_some_and(|parent| parent.eq_ignore_ascii_case(folder))
+    })
 }
