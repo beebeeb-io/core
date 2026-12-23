@@ -1,24 +1,56 @@
 //! Joining what two phones changed.
 //!
 //! The first half joins two contents of one record field by field. It gives the same whichever phone does it: when
-//! both sides changed a field the choice never depends on which side is "mine". The second half says what becomes of a
-//! record here when the account shows its version of it. No change of either phone may get lost on the way.
+//! both sides changed a field the choice never depends on which side is "mine". The second half makes one of a code that
+//! two phones added, and keeps what the account says is deleted. When a record is joined, taken or sent is decided by
+//! `beebeeb-records`.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value};
+use uuid::Uuid;
 
-use crate::edit::leave_deletion;
+use crate::OtpError;
 use crate::item::{
-    Extra, GroupBody, ItemBody, MAX_EARLIER, MAX_SITES, OtpEarlier, OtpKind, OtpOptions, OtpTextField, Secret, Stored,
-    StoredItem, TextTimes, VaultData, new_id,
+    Bytes, Deletion, Extra, GroupBody, ItemBody, MAX_EARLIER, MAX_SITES, OtpEarlier, OtpKind, OtpOptions, OtpTextField,
+    Record, RecordBody, Secret, Stored, StoredItem, StoredOther, TextTimes, VaultData, new_id,
 };
 
 // ---- Two contents of one record ----
 
+/// The rule for a record that both sides changed: a `beebeeb_records::Merge`. `None` when one of the two is of a newer
+/// version that we cannot read.
+pub(crate) fn merge_records(_id: Uuid, base: Option<&[u8]>, mine: &[u8], theirs: &[u8]) -> Option<Vec<u8>> {
+    // A base we cannot read says nothing: every difference is then a change of both.
+    let base = base.map(Record::read);
+    match (Record::read(mine), Record::read(theirs)) {
+        (Record::Item(a), Record::Item(b)) => {
+            let base = base.and_then(ItemBody::of);
+            merge_bytes(base.as_ref(), (&a, mine), (&b, theirs))
+        }
+        (Record::Group(a), Record::Group(b)) => {
+            let base = base.and_then(GroupBody::of);
+            merge_bytes(base.as_ref(), (&a, mine), (&b, theirs))
+        }
+        _ => None,
+    }
+}
+
+/// When one side has everything already, its own bytes are the answer: then nothing is sent that is there already.
+fn merge_bytes<T: Body>(base: Option<&T>, mine: (&T, &[u8]), theirs: (&T, &[u8])) -> Option<Vec<u8>> {
+    let joined = T::merge(base, mine.0, theirs.0);
+    if joined == *theirs.0 {
+        Some(theirs.1.to_vec())
+    } else if joined == *mine.0 {
+        Some(mine.1.to_vec())
+    } else {
+        joined.to_record().ok().map(Bytes::into_vec)
+    }
+}
+
 /// The content of a record that can be joined with what another phone made of it.
-pub(crate) trait Body: Clone + PartialEq {
+pub(crate) trait Body: RecordBody {
     /// `base` is what both started from; without it every difference counts as a change of both.
     /// Swapping `mine` and `theirs` gives the same.
     fn merge(base: Option<&Self>, mine: &Self, theirs: &Self) -> Self;
@@ -379,162 +411,29 @@ fn merge_map(base: Option<&Fields>, mine: (&Fields, i64), theirs: (&Fields, i64)
     joined
 }
 
-// ---- A record here and what the account shows of it ----
-
-/// The account's version of a record, opened.
-pub(crate) struct Arrived<T> {
-    /// Its edit counter.
-    pub s: u64,
-    /// This phone made that edit.
-    pub mine: bool,
-    pub body: T,
-}
-
-/// A record that was not here yet.
-pub(crate) fn arrive<T: Body>(id: String, arrived: Arrived<T>, revision: u64) -> Stored<T> {
-    Stored {
-        id,
-        base: Some(arrived.body.clone()),
-        body: arrived.body,
-        s: arrived.s,
-        seen_s: arrived.s,
-        revision,
-        dirty: false,
-    }
-}
-
-/// Brings a record here together with the version of the account; true when the person sees another content after it.
-/// `is_now`: this is what the account holds at this moment, whatever revision the record remembers. Without it a
-/// revision that is known already says nothing new.
-pub(crate) fn take_in<T: Body>(row: &mut Stored<T>, arrived: Arrived<T>, revision: u64, is_now: bool) -> bool {
-    if !is_now && row.revision >= revision {
-        return false;
-    }
-    row.revision = revision;
-
-    if row.body == arrived.body {
-        row.seen_s = row.seen_s.max(arrived.s);
-        row.base = Some(arrived.body);
-        row.dirty = false;
-        return false;
-    }
-    // An older edit than this phone has seen: a server that went back, or that lies. Ours stands and is sent again.
-    if arrived.s < row.seen_s {
-        row.dirty = true;
-        return false;
-    }
-    row.seen_s = arrived.s;
-
-    if !row.dirty {
-        // One up even when their counter is not higher: a backup file tells by it that this code changed.
-        row.s = row.s.saturating_add(1).max(arrived.s);
-        row.base = Some(arrived.body.clone());
-        row.body = arrived.body;
-        return true;
-    }
-    // Our own edit, of which the answer got lost. What is here came after it, so there is nothing to join.
-    if arrived.mine && arrived.s <= row.s {
-        row.base = Some(arrived.body);
-        return false;
-    }
-    // Only the revision is new; our change still stands on the same content.
-    if row.base.as_ref() == Some(&arrived.body) {
-        return false;
-    }
-
-    let joined = T::merge(row.base.as_ref(), &row.body, &arrived.body);
-    let changed = joined != row.body;
-    if changed || row.s <= arrived.s {
-        row.s = row.s.max(arrived.s).saturating_add(1);
-    }
-    row.dirty = joined != arrived.body;
-    row.body = joined;
-    row.base = Some(arrived.body);
-    changed
-}
-
-/// The account deleted this record. True when it has to go here too; a change that was not sent yet wins, and the
-/// revision of the delete is what brings the record back there.
-pub(crate) fn deleted_there<T>(row: &mut Stored<T>, revision: u64, is_now: bool) -> bool {
-    if !is_now && row.revision >= revision {
-        return false;
-    }
-    if row.dirty {
-        row.revision = revision;
-        row.base = None;
-        return false;
-    }
-    row.revision > 0
-}
-
-/// The account had this record and was emptied since; the person has not said yet what should happen here.
-pub(crate) fn in_question<T>(row: &Stored<T>) -> bool {
-    row.revision == 0 && row.base.is_some()
-}
-
-/// A copy in the Trash of something the account says is deleted. It stays on this phone.
-pub(crate) fn is_kept_copy<T>(row: &Stored<T>) -> bool {
-    row.revision == 0 && row.base.is_none() && !row.dirty
-}
-
-/// The account does not have it (any more) and gets it as new.
-pub(crate) fn send_as_new<T>(row: &mut Stored<T>) {
-    row.revision = 0;
-    row.base = None;
-    row.dirty = true;
-}
-
-/// Takes away the codes that are gone on the account and gives their number. A delete carries no proof, so one that
-/// was on the list goes to the Trash here, as a new record that is not sent. Not when the same code is still on the
-/// list: then two became one.
-pub(crate) fn put_away(data: &mut VaultData, gone: &BTreeSet<String>, now_ms: i64) -> u32 {
-    if gone.is_empty() {
-        return 0;
-    }
-    let (taken, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut data.items)
-        .into_iter()
-        .partition(|item| gone.contains(&item.id));
-    data.items = kept;
-    let count = u32::try_from(taken.len()).unwrap_or(u32::MAX);
-    for item in taken {
-        if item.in_trash() {
-            continue;
-        }
-        let double = data
-            .items
-            .iter()
-            .find(|other| !other.in_trash() && other.body.same_code(item.body.secret.bytes(), &item.body.options))
-            .map(|other| other.id.clone());
-        if let Some(stays) = double {
-            hold_in_backup(data, &stays, &item);
-            continue;
-        }
-        let mut body = item.body;
-        body.trashed_at_ms = Some(now_ms);
-        data.items.push(Stored {
-            id: new_id(),
-            body,
-            s: item.s,
-            seen_s: 0,
-            revision: 0,
-            dirty: false,
-            base: None,
-        });
-    }
-    count
-}
-
 // ---- The same thing added on two phones ----
 
-/// A code or a group that was added on two phones before they met becomes one, and gives the number of codes that went
-/// into another. `unmet`: what was here and what no other phone can have known yet; `fresh`: what came from the
-/// account now. Two equal codes from one phone are left alone: somebody chose to have them twice.
-pub(crate) fn join_twins(data: &mut VaultData, unmet: &BTreeSet<String>, fresh: &BTreeSet<String>, now_ms: i64) -> u32 {
+/// A code or a group that was added on two phones before they met becomes one; gives the number of codes that went into
+/// another. `fresh`: what came from the account now. Two equal codes from one phone are left alone: somebody chose to
+/// have them twice.
+pub(crate) fn join_twins(data: &mut VaultData, fresh: &BTreeSet<String>) -> Result<u32, OtpError> {
     if fresh.is_empty() {
-        return 0;
+        return Ok(0);
     }
-    join_groups(data, unmet, fresh, now_ms);
+    for (here, there) in twin_groups(data, fresh) {
+        join_groups(data, &here, &there)?;
+    }
+    let mut joined = 0u32;
+    for (here, there) in twin_codes(data, fresh) {
+        if join_codes(data, &here, &there)? {
+            joined = joined.saturating_add(1);
+        }
+    }
+    Ok(joined)
+}
 
+/// The pairs, the one that was here first.
+fn twin_codes(data: &VaultData, fresh: &BTreeSet<String>) -> Vec<(String, String)> {
     let mut there: BTreeMap<(&str, &str), Vec<&StoredItem>> = BTreeMap::new();
     for item in data.items.iter().filter(|item| fresh.contains(&item.id)) {
         there
@@ -543,7 +442,7 @@ pub(crate) fn join_twins(data: &mut VaultData, unmet: &BTreeSet<String>, fresh: 
             .push(item);
     }
     let mut pairs = Vec::new();
-    for here in data.items.iter().filter(|item| is_unmet(item, unmet, fresh)) {
+    for here in data.items.iter().filter(|item| is_unmet(item, fresh)) {
         let body = &here.body;
         let Some(twins) = there.get_mut(&(body.service.as_str(), body.account.as_str())) else {
             continue;
@@ -555,79 +454,174 @@ pub(crate) fn join_twins(data: &mut VaultData, unmet: &BTreeSet<String>, fresh: 
             pairs.push((here.id.clone(), twins.swap_remove(at).id.clone()));
         }
     }
-
-    let mut joined = 0u32;
-    for (here, there) in pairs {
-        if let Some((stays, went)) = join_pair(&mut data.items, &here, &there) {
-            leave_deletion(data, &went);
-            hold_in_backup(data, &stays, &went);
-            joined = joined.saturating_add(1);
-        }
-    }
-    joined
+    pairs
 }
 
-fn join_groups(data: &mut VaultData, unmet: &BTreeSet<String>, fresh: &BTreeSet<String>, now_ms: i64) {
+fn twin_groups(data: &VaultData, fresh: &BTreeSet<String>) -> Vec<(String, String)> {
     let mut there: BTreeMap<String, String> = data
         .groups
         .iter()
         .filter(|group| fresh.contains(&group.id))
         .map(|group| (group.body.name.to_lowercase(), group.id.clone()))
         .collect();
-    let pairs: Vec<(String, String)> = data
-        .groups
+    data.groups
         .iter()
-        .filter(|group| is_unmet(group, unmet, fresh))
+        .filter(|group| is_unmet(group, fresh))
         .filter_map(|here| Some((here.id.clone(), there.remove(&here.body.name.to_lowercase())?)))
-        .collect();
-    for (here, there) in pairs {
-        let Some((stays, went)) = join_pair(&mut data.groups, &here, &there) else {
-            continue;
-        };
-        leave_deletion(data, &went);
-        for item in &mut data.items {
-            if item.body.group_id.as_deref() == Some(went.id.as_str()) {
-                item.body.group_id = Some(stays.clone());
-                item.edited(now_ms);
-            }
-        }
+        .collect()
+}
+
+fn is_unmet<T>(row: &Stored<T>, fresh: &BTreeSet<String>) -> bool {
+    row.unmet && !fresh.contains(&row.id)
+}
+
+/// Makes one code of two. `there` came from the account. False when one of them is not here.
+pub(crate) fn join_codes(data: &mut VaultData, here: &str, there: &str) -> Result<bool, OtpError> {
+    let Some((stays, went)) = join_pair(&mut data.items, here, there) else {
+        return Ok(false);
+    };
+    hold_in_backup(data, &stays, &went.id, went.edits);
+    leave_twin(data, went, stays, there)?;
+    Ok(true)
+}
+
+/// As `join_codes`, for groups. The codes of the one that goes come along.
+pub(crate) fn join_groups(data: &mut VaultData, here: &str, there: &str) -> Result<(), OtpError> {
+    if let Some((stays, went)) = join_pair(&mut data.groups, here, there) {
+        move_codes(data, &went.id, &stays);
+        leave_twin(data, went, stays, there)?;
     }
+    Ok(())
 }
 
-fn is_unmet<T>(row: &Stored<T>, unmet: &BTreeSet<String>, fresh: &BTreeSet<String>) -> bool {
-    !fresh.contains(&row.id) && (unmet.contains(&row.id) || (row.revision == 0 && row.dirty))
-}
-
-/// Makes one record of two: gives the id that stays and the record that went.
-/// The one on the account stays when the other was never sent; else the oldest. So nothing is deleted there before its
-/// replacement has arrived, and two phones that both see the pair choose the same one.
+/// Gives the id that stays and the record that went. The oldest stays, whatever this phone knows of the account: two
+/// phones that both see the pair have to choose the same one, or each would delete what the other keeps.
 fn join_pair<T: Body>(rows: &mut Vec<Stored<T>>, here: &str, there: &str) -> Option<(String, Stored<T>)> {
-    let row = |id: &str| rows.iter().find(|row| row.id == id);
-    let (a, b) = (row(here)?, row(there)?);
-    let here_stays = a.revision > 0 && (a.body.created_at_ms(), &a.id) < (b.body.created_at_ms(), &b.id);
+    let place = |id: &str| rows.iter().position(|row| row.id == id);
+    let (here, there) = (place(here)?, place(there)?);
+    if here == there {
+        return None;
+    }
+    let here_stays = age(&rows[here]) < age(&rows[there]);
     let (stays, goes) = if here_stays { (here, there) } else { (there, here) };
-
-    let at = rows.iter().position(|row| row.id == goes)?;
-    let went = rows.remove(at);
+    let stays = rows[stays].id.clone();
+    let went = rows.remove(goes);
     let row = rows.iter_mut().find(|row| row.id == stays)?;
     let joined = T::merge(None, &row.body, &went.body);
     if joined != row.body {
         row.body = joined;
-        row.s = row.s.max(row.seen_s).saturating_add(1);
-        row.dirty = true;
+        row.count_edit();
     }
-    Some((stays.to_owned(), went))
+    Some((stays, went))
+}
+
+/// A record without a time comes last: it takes over the time of the other one when they are joined.
+fn age<T: Body>(row: &Stored<T>) -> (i64, &str) {
+    let created_at_ms = row.body.created_at_ms();
+    (
+        if created_at_ms > 0 { created_at_ms } else { i64::MAX },
+        row.id.as_str(),
+    )
+}
+
+/// The record that went has to go from the account as well, also when it is only on its way there. The one that `there`
+/// names is what other phones have: it goes once the other one is on the account, see `let_go` in `sync/rows.rs`.
+fn leave_twin<T: Body>(data: &mut VaultData, went: Stored<T>, stays: String, there: &str) -> Result<(), OtpError> {
+    for deletion in &mut data.sync.deletions {
+        if deletion.into.as_deref() == Some(went.id.as_str()) {
+            deletion.into = Some(stays.clone());
+        }
+    }
+    if went.sync.is_empty() {
+        return Ok(());
+    }
+    let record = if went.id == there { Some(went.record()?) } else { None };
+    data.sync.deletions.push(Deletion {
+        id: went.id,
+        sync: went.sync,
+        into: Some(stays),
+        record,
+    });
+    Ok(())
+}
+
+/// Codes that name a group which went into another one: they can come from the account after the two became one.
+pub(crate) fn follow_groups(data: &mut VaultData) {
+    let moves: Vec<(String, String)> = data
+        .sync
+        .deletions
+        .iter()
+        .filter_map(|deletion| Some((deletion.id.clone(), deletion.into.clone()?)))
+        .filter(|(_, into)| data.groups.iter().any(|group| group.id == *into))
+        .collect();
+    for (from, into) in &moves {
+        move_codes(data, from, into);
+    }
+}
+
+/// Without a new time: every phone does this by itself and has to end with the same bytes.
+fn move_codes(data: &mut VaultData, from: &str, to: &str) {
+    for item in &mut data.items {
+        if item.body.group_id.as_deref() == Some(from) {
+            item.body.group_id = Some(to.to_owned());
+            item.count_edit();
+        }
+    }
 }
 
 /// A backup file that held the code that went holds the one that stays: it is the same key.
-fn hold_in_backup(data: &mut VaultData, stays: &str, went: &StoredItem) {
-    let now = data.item(stays).map_or(0, |item| item.s);
+fn hold_in_backup(data: &mut VaultData, stays: &str, went: &str, went_edits: u64) {
+    let now = data.item(stays).map_or(0, |item| item.edits);
     let pending = data.backup.pending.iter_mut();
     for held in std::iter::once(&mut data.backup.holds).chain(pending) {
-        if let Some(s) = held.remove(&went.id) {
+        if let Some(edits) = held.remove(went) {
             // 0 is no counter of ours: it is in the file, but it changed since.
             held.entry(stays.to_owned())
-                .or_insert(if s == went.s { now } else { 0 });
+                .or_insert(if edits == went_edits { now } else { 0 });
+        }
+    }
+}
+
+// ---- Deleted on the account ----
+
+/// Keeps a record that the account says is deleted, with its last bytes; true when it goes to the Trash. A delete
+/// carries no proof, so a code goes there as a copy that is not sent. Not when it was in the Trash already, nor when the
+/// same code is still on the list: then two became one. For after the rows and the twins of the same step.
+pub(crate) fn put_away(data: &mut VaultData, id: &str, record: Bytes, edits: u64, now_ms: i64) -> bool {
+    match Record::read(&record) {
+        Record::Item(body) if body.trashed_at_ms.is_some() => false,
+        Record::Item(body) => {
+            let double = data
+                .items
+                .iter()
+                .find(|other| !other.in_trash() && other.body.same_code(body.secret.bytes(), &body.options))
+                .map(|other| other.id.clone());
+            let is_copy = double.is_none();
+            let stays = double.unwrap_or_else(|| {
+                let copy = StoredItem::kept_here(new_id(), body, now_ms, edits);
+                let id = copy.id.clone();
+                data.items.push(copy);
+                id
+            });
+            hold_in_backup(data, &stays, id, edits);
+            is_copy
+        }
+        // Costs nothing to make again. With another one of that name the codes stay together.
+        Record::Group(body) => {
+            if let Some(other) = data.group_named(&body.name).map(|group| group.id.clone()) {
+                move_codes(data, id, &other);
+            }
+            false
+        }
+        // Nobody sees it, but a newer version of the app can show it later.
+        Record::Other => {
+            data.sync.others.push(StoredOther {
+                id: new_id(),
+                record,
+                sync: Bytes::default(),
+                gone_at_ms: Some(now_ms),
+            });
+            false
         }
     }
 }
