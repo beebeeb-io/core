@@ -653,7 +653,7 @@ fn no_public_entry_point_reaches_the_ungated_internals_without_asking_the_lock()
     assert!(files.len() >= 40, "{} source files", files.len());
     assert!(walked >= 300, "{walked} public functions");
     assert_eq!(
-        asking, 97,
+        asking, 98,
         "public entry points that reach an ungated internal and ask the lock"
     );
 }
@@ -694,13 +694,14 @@ fn core_calls_the_ungated_twin_never_the_gated_call() {
         })
         .filter(|(_, count)| *count > 0)
         .collect();
-    // `cancel`: a platform canceller's, an extraction's and the archive service's own.
+    // `cancel`: a platform canceller's, an extraction's, the archive service's own and an account
+    // approval's (it drops a copy of the key).
     // `create_folder`: the archive driver's own method of that name. `open`: other types'
     // (a device link, a range opener, a file). None is a gated call of the client.
     assert_eq!(
         called,
         [
-            ("cancel".to_owned(), 4),
+            ("cancel".to_owned(), 6),
             ("create_folder".to_owned(), 2),
             ("open".to_owned(), 4)
         ]
