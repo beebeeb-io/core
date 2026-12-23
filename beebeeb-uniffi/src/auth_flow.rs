@@ -16,6 +16,10 @@ pub struct AuthHttpRequest {
     pub needs_session: bool,
     /// Single-use step-up token for the `X-Confirm-Token` header; only on a claim request.
     pub confirm_token: Option<String>,
+    /// The value for the `X-Beebeeb-Capabilities` header, when it is set: what the app can handle in
+    /// the answer. An app that leaves the header out gets the answer of an older app.
+    #[uniffi(default = None)]
+    pub capabilities: Option<String>,
 }
 
 #[derive(uniffi::Record)]
@@ -39,6 +43,7 @@ impl From<AuthFlowError> for AuthFlowFfiError {
     fn from(e: AuthFlowError) -> Self {
         let retry_after_secs = match e {
             AuthFlowError::RateLimited { retry_after_secs } => Some(retry_after_secs),
+            AuthFlowError::PasswordLocked { retry_after_secs } => retry_after_secs,
             _ => None,
         };
         Self::Flow {
@@ -59,6 +64,7 @@ pub(crate) fn out(req: HttpRequest) -> AuthHttpRequest {
         body_json: req.body.as_ref().map(|b| b.to_string()),
         needs_session: req.auth == RequestAuth::Session,
         confirm_token: req.confirm_token_header().map(str::to_owned),
+        capabilities: req.capabilities_header().map(str::to_owned),
     }
 }
 

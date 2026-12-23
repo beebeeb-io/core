@@ -19,11 +19,17 @@ pub(crate) struct RequestJs {
     needs_session: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     confirm_token: Option<String>,
+    /// The value for the `X-Beebeeb-Capabilities` header, when it is set.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    capabilities: Option<&'static str>,
 }
 
 fn err(e: AuthFlowError) -> JsError {
     match e {
         AuthFlowError::RateLimited { retry_after_secs } => JsError::new(&format!("rate_limited:{retry_after_secs}")),
+        AuthFlowError::PasswordLocked {
+            retry_after_secs: Some(secs),
+        } => JsError::new(&format!("password_locked:{secs}")),
         other => JsError::new(other.code()),
     }
 }
@@ -44,6 +50,7 @@ pub(crate) fn request_js(req: &HttpRequest) -> RequestJs {
         body: req.body.clone(),
         needs_session: req.auth == RequestAuth::Session,
         confirm_token: req.confirm_token_header().map(str::to_owned),
+        capabilities: req.capabilities_header(),
     }
 }
 
