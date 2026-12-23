@@ -4,7 +4,7 @@
 //! It is never written in place: a new file takes its place in one step, so that a crash leaves the old or the new one.
 //! The lock is on a file beside it, because a lock on the vault itself would stay behind on the replaced file.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::fs::{self, File, Metadata, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind, Read, Write};
@@ -37,6 +37,8 @@ const PAD_BYTES: usize = 4096;
 const JSON_START: [u8; 11] = *b"{\"version\":";
 /// Far more than 5,000 records need.
 const MAX_FILE_BYTES: usize = 256 * 1024 * 1024;
+/// After the name of a vault that could not be opened and was kept.
+const KEPT: &str = ".unreadable";
 /// A lock is held for milliseconds; a process that keeps it for longer must not hang the others for ever.
 const LOCK_WAIT: Duration = Duration::from_secs(10);
 const LOCK_RETRY: Duration = Duration::from_millis(3);
@@ -131,7 +133,8 @@ impl OtpVault {
     }
 
     /// An empty vault in the place of a file that cannot be opened. Only after `open` said `WrongVaultKey` or `Damaged`,
-    /// and only when the person asked for it. With `keep_old` the old file stays beside it as `<path>.unreadable`.
+    /// and only when the person asked for it. With `keep_old` the old file stays beside it as `<path>.unreadable`, or
+    /// `<path>.unreadable-2` and up when there is one already. Without it those of before go too.
     /// Refuses when the file does open with this key, and when a newer version wrote it.
     pub fn start_over(path: &str, key: &[u8], device_id: &str, keep_old: bool) -> Result<Self, OtpError> {
         let file = VaultFile::new(path, key, device_id)?;
@@ -210,20 +213,22 @@ impl OtpVault {
         })?
     }
 
-    /// `account_email` is the account that is signed in here. A Beebeeb code that carries another address is of
-    /// somebody else; one without an address counts as the person's own.
+    /// `account_email` is the account that is signed in here. The address of an account can change and the text of its
+    /// code does not, so a Beebeeb code with another address is of somebody else only when another one in here carries
+    /// the address that is signed in. One without an address always counts as the person's own.
     pub fn account_risk(&self, account_email: Option<&str>) -> OtpAccountRisk {
-        let email = account_email.map(|email| email.trim().to_lowercase());
-        let is_own = |account: &str| match &email {
-            Some(email) => !account.contains('@') || account.trim().to_lowercase() == *email,
-            None => true,
-        };
+        let email = account_email
+            .map(|email| email.trim().to_lowercase())
+            .filter(|email| !email.is_empty());
+        let is_named = |item: &StoredItem| email.as_deref() == Some(item.body.account.trim().to_lowercase().as_str());
         self.look(|data| {
-            data.listed()
+            let mut codes = data.listed();
+            codes.retain(|item| item.body.is_beebeeb_account());
+            let one_is_named = codes.iter().any(|item| is_named(item));
+            codes
                 .into_iter()
                 .find(|item| {
-                    item.body.is_beebeeb_account()
-                        && is_own(&item.body.account)
+                    (!one_is_named || is_named(item) || !item.body.account.contains('@'))
                         && !data.backup.holds.contains_key(&item.id)
                 })
                 .map(|item| item.id.clone())
@@ -267,6 +272,13 @@ impl OtpVault {
             unseen: true,
         };
         Ok(answer)
+    }
+
+    /// Removes the unreadable files that `start_over` kept. Never call it inside `look` or `with_data`.
+    pub(crate) fn remove_kept(&self) {
+        if let Ok(_lock) = self.file.lock(Access::Change) {
+            self.file.remove_kept();
+        }
     }
 
     /// The state is only ever replaced as a whole, so it is also good after a panic elsewhere.
@@ -355,6 +367,13 @@ impl VaultFile {
         if let Some((bytes, mark)) = self.read()? {
             return self.decode(&bytes, mark);
         }
+        // A `start_over` that ended leaves a file at `path`. This one was cut off: put the old file back, so that the
+        // person is asked again and never sees an empty list instead.
+        if let Some((_, kept)) = self.kept_files()?.pop() {
+            fs::rename(&kept, &self.path)?;
+            let (bytes, mark) = self.read()?.ok_or(OtpError::Damaged)?;
+            return self.decode(&bytes, mark);
+        }
         self.write_empty()
     }
 
@@ -366,16 +385,21 @@ impl VaultFile {
             Err(OtpError::Damaged) => Some((Vec::new(), Mark::of(&fs::metadata(&self.path)?))),
             Err(error) => return Err(error),
         };
-        let Some((bytes, mark)) = file else {
-            return self.write_empty();
-        };
-        match self.decode(&bytes, mark) {
-            Ok(_) => return Err(OtpError::internal("the vault opens with this key")),
-            Err(OtpError::WrongVaultKey | OtpError::Damaged) => {}
-            Err(error) => return Err(error),
+        let is_there = file.is_some();
+        if let Some((bytes, mark)) = file {
+            match self.decode(&bytes, mark) {
+                Ok(_) => return Err(OtpError::internal("the vault opens with this key")),
+                Err(OtpError::WrongVaultKey | OtpError::Damaged) => {}
+                Err(error) => return Err(error),
+            }
         }
         if !keep_old {
             // The new file takes the place of the old one in one step.
+            let state = self.write_empty()?;
+            self.remove_kept();
+            return Ok(state);
+        }
+        if !is_there {
             return self.write_empty();
         }
         let kept = self.free_name_for_old()?;
@@ -385,15 +409,53 @@ impl VaultFile {
         })
     }
 
-    /// An unreadable file of before is never written over.
+    /// An unreadable file of before is never written over, and the last one has the highest number.
     fn free_name_for_old(&self) -> Result<PathBuf, OtpError> {
-        let mut name = beside(&self.path, ".unreadable");
-        let mut number = 1u32;
-        while name.try_exists()? {
-            number = number.saturating_add(1);
-            name = beside(&self.path, &format!(".unreadable-{number}"));
+        let mut last = self.kept_files()?.pop().map_or(0, |(number, _)| number);
+        loop {
+            last = last
+                .checked_add(1)
+                .ok_or_else(|| OtpError::internal("no name for the old file"))?;
+            let name = if last == 1 {
+                beside(&self.path, KEPT)
+            } else {
+                beside(&self.path, &format!("{KEPT}-{last}"))
+            };
+            if !name.try_exists()? {
+                return Ok(name);
+            }
         }
-        Ok(name)
+    }
+
+    /// The unreadable files that were kept, with their numbers, the last one at the end. Only names that
+    /// `free_name_for_old` gives: other files in the folder can look like it.
+    fn kept_files(&self) -> io::Result<Vec<(u32, PathBuf)>> {
+        let Some(own_name) = self.path.file_name().and_then(OsStr::to_str) else {
+            return Ok(Vec::new());
+        };
+        let mut kept = Vec::new();
+        for entry in fs::read_dir(self.folder().unwrap_or(Path::new(".")))? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let number = name
+                .to_str()
+                .and_then(|name| name.strip_prefix(own_name)?.strip_prefix(KEPT))
+                .and_then(kept_number);
+            if let Some(number) = number
+                && entry.file_type()?.is_file()
+            {
+                kept.push((number, entry.path()));
+            }
+        }
+        kept.sort_unstable();
+        Ok(kept)
+    }
+
+    /// Under the lock for changes. What cannot be removed stays: the vault itself is in order.
+    fn remove_kept(&self) {
+        for (_, kept) in self.kept_files().unwrap_or_default() {
+            let _ = fs::remove_file(kept);
+        }
     }
 
     fn write_empty(&self) -> Result<State, OtpError> {
@@ -591,6 +653,17 @@ fn beside(path: &Path, end: &str) -> PathBuf {
     let mut name = OsString::from(path);
     name.push(end);
     PathBuf::from(name)
+}
+
+/// The number in what stands after `KEPT`; nothing there is the first one.
+fn kept_number(end: &str) -> Option<u32> {
+    if end.is_empty() {
+        return Some(1);
+    }
+    let digits = end.strip_prefix('-')?;
+    let number = digits.parse::<u32>().ok().filter(|number| *number > 1)?;
+    // No sign and no zeros in front.
+    (number.to_string() == digits).then_some(number)
 }
 
 /// Options for a file that only its owner can read.

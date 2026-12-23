@@ -9,9 +9,14 @@ use crate::time::now_ms;
 use crate::vault::OtpVault;
 
 impl OtpVault {
-    /// Codes that are gone or in the Trash already are left out.
+    /// Codes that are gone or in the Trash already are left out. `NewerVersion`, and nothing moves, when a newer version
+    /// changed one of them.
     pub fn move_to_trash(&self, ids: &[String]) -> Result<(), OtpError> {
         self.with_data(|data| {
+            let is_newer = |item: &StoredItem| item.is_newer() && !item.in_trash() && ids.contains(&item.id);
+            if data.items.iter().any(is_newer) {
+                return Err(OtpError::NewerVersion);
+            }
             let now = now_ms();
             change_items(
                 data,
@@ -76,7 +81,7 @@ impl OtpVault {
     }
 
     /// Everything on this phone, nothing on the account: sync is off after it, no deletion is left to send and nothing
-    /// is known of the account any more.
+    /// is known of the account any more. The unreadable vault files that were kept go too.
     pub fn erase_all(&self) -> Result<(), OtpError> {
         self.with_data(|data| {
             *data = VaultData {
@@ -84,7 +89,9 @@ impl OtpVault {
                 ..VaultData::default()
             };
             Ok(())
-        })
+        })?;
+        self.remove_kept();
+        Ok(())
     }
 }
 
