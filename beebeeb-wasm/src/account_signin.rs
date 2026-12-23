@@ -255,6 +255,7 @@ impl WasmApproval {
 
     /// A typed code: 12 characters (only 4 are sent) or a Station code of 8. Throws `invalid_input`
     /// for 8 that no Station code has, and for any two groups of a code of 12.
+    /// Ask whether the new device is a Station before giving 8: older apps show 8 of their own.
     #[wasm_bindgen(js_name = fromTyped)]
     pub fn from_typed(typed: &str) -> Result<WasmApproval, JsError> {
         approval(Approval::from_typed(typed))
@@ -279,7 +280,9 @@ impl WasmApproval {
     /// approve again. Any other error but `request_not_found` and `already_handled` leaves the approval
     /// where the person can go on: while a typed code is checked, `poll()` again; after `approve`,
     /// `approve` or `deny` again (`wrong_state`: the approval was sent already and this object is
-    /// done); after `deny` the refusal may not be stored, `deny` again.
+    /// done); after `deny` the refusal may not be stored, `deny` again. An error on the look-up, or
+    /// `protocol`, ends this object: begin a new one with the same QR or code, because until the
+    /// look-up is answered nothing was guessed.
     #[wasm_bindgen(js_name = onResponse)]
     pub fn on_response(&mut self, status: u16, body: &str, retry_after_secs: Option<u32>) -> Result<JsValue, JsError> {
         if self.drop_old_key() {
@@ -313,7 +316,8 @@ impl WasmApproval {
     }
 
     /// Ask again while a typed code is checked: after `wait_for_device`, an error or no answer. Never
-    /// type the code again for that: it would count as a second guess and end the request.
+    /// type the code again for that: it would count as a second guess and end the request. After a wrong
+    /// code this is the refusal once more, until the server has it.
     pub fn poll(&mut self) -> Result<JsValue, JsError> {
         self.drop_old_key();
         out(&self.flow.poll().map_err(err)?)

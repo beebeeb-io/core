@@ -189,7 +189,8 @@ impl Approval {
     ///
     /// Eight characters that no Station code has are refused before anything is sent. So are any
     /// two groups of a code of 12, of which the server gets only the first 4: the other two groups
-    /// each hold such a character.
+    /// each hold such a character. An older app shows a code of 8 of its own for linking a device,
+    /// which is no Station code either: ask whether the new device is a Station before giving 8 here.
     pub fn from_typed(typed: &str) -> Result<(Self, HttpRequest), AuthFlowError> {
         let chars = wire::code_chars(typed);
         if !chars.chars().all(|c| c.is_ascii_alphanumeric()) {
@@ -284,7 +285,8 @@ impl Approval {
     /// After [`ApprovalStep::WaitForDevice`], and again when [`Self::on_response`] gave an error or no
     /// answer came while a typed code is checked: `GET …/{id}/pake`. When the server may not have our
     /// SPAKE2 message it is that same message once more, which counts as the same guess. Typing the
-    /// code again would be a second guess and ends the request.
+    /// code again would be a second guess and ends the request. After a wrong code it is the refusal
+    /// this flow sends by itself, until the server has it.
     pub fn poll(&self) -> Result<HttpRequest, AuthFlowError> {
         match &self.stage {
             Stage::PakeSent { message } => Ok(HttpRequest::post(
@@ -293,6 +295,7 @@ impl Approval {
                 RequestAuth::Session,
             )),
             Stage::PakeWait => Ok(HttpRequest::get(self.request_path("pake")?, RequestAuth::Session)),
+            Stage::Denying(EndReason::WrongCode) => self.deny_request(DenyReason::WrongCode),
             _ => Err(AuthFlowError::WrongState),
         }
     }
@@ -386,6 +389,8 @@ impl Approval {
 
     /// The answer to the last request this flow handed out. After an error while a typed code is
     /// checked, [`Self::poll`] goes on; after one to [`Self::approve`]'s request the review is back.
+    /// An error on the look-up, or [`AuthFlowError::Protocol`], ends this approval: begin a new one.
+    /// Until the look-up is answered nothing was guessed, so the same code can be typed again.
     pub fn on_response(&mut self, resp: HttpResponse) -> Result<ApprovalStep, AuthFlowError> {
         match std::mem::replace(&mut self.stage, Stage::Over) {
             Stage::Lookup => self.on_lookup(&resp),

@@ -983,6 +983,8 @@ are JSON with it. Never log a code, a QR text, a token, a key or a callback addr
   an app on a test server has to name its page.
 - **Typed codes.** Any two groups of a code of 12 are `invalid_input`: they never pass for a Station code of 8. After an error or
   no answer while a typed code is checked, call `poll` again; the same code typed again is a second guess and ends the request.
+  An error on the look-up, or `protocol`, ends the object: begin again with the same QR or code, nothing was guessed yet.
+  Ask whether the new device is a Station before giving a code of 8: older apps show 8 characters of their own for a device link.
 - **Coming back from the browser.** Another app can open the same return address. `invalid_input` means that the callback is
   not this sign-in's, or came twice: nothing changed, keep the sign-in. A refusal is not an error of `finish_redirect`: it gives
   the ordinary poll and the server's answer ends the sign-in with `denied`. `wrong_state` means that the sign-in is over.

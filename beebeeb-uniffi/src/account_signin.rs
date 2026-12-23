@@ -416,6 +416,7 @@ impl AccountApprovalFlow {
 
     /// From a typed code: only the first 4 of 12 characters (all 8 of a Station code) reach the server.
     /// `invalid_input` for 8 that no Station code has, and for any two groups of a code of 12.
+    /// Ask whether the new device is a Station before giving 8: older apps show 8 of their own.
     #[uniffi::constructor]
     pub fn from_typed(typed: String) -> Result<Arc<Self>, AccountSigninFfiError> {
         Ok(Self::new_with(asi::Approval::from_typed(&typed)?))
@@ -441,7 +442,8 @@ impl AccountApprovalFlow {
     /// `already_handled` and `device_revoked`) leaves the approval where the person can go on: while a
     /// typed code is checked, `poll` again; after `approve`, `approve` or `deny` again (`wrong_state`:
     /// the approval was sent already and this object is done); after `deny` the refusal may not be
-    /// stored, `deny` again.
+    /// stored, `deny` again. An error on the look-up, or `protocol`, ends this object: begin a new one
+    /// with the same QR or code, because until the look-up is answered nothing was guessed.
     pub fn on_response(&self, response: AuthHttpResponse) -> Result<AccountApprovalStepFfi, AccountSigninFfiError> {
         // The flow does not see this answer, so its copy of the key goes here.
         let response = answer(response).inspect_err(|_| self.cancel())?;
@@ -449,7 +451,8 @@ impl AccountApprovalFlow {
     }
 
     /// Ask again while a typed code is checked: after `WaitForDevice`, an error or no answer. Never
-    /// type the code again for that: it would count as a second guess and end the request.
+    /// type the code again for that: it would count as a second guess and end the request. After a wrong
+    /// code this is the refusal once more, until the server has it.
     pub fn poll(&self) -> Result<AccountSigninRequest, AccountSigninFfiError> {
         self.with_approval(|approval| approval.poll()).map(out)
     }

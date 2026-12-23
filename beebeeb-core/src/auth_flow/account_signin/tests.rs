@@ -999,6 +999,25 @@ fn a_spake2_message_without_a_good_answer_is_sent_again_and_is_no_second_guess()
 }
 
 #[test]
+fn an_error_on_the_look_up_ends_the_approval_and_the_same_code_works_again() {
+    let mut relay = Relay::default();
+    let (mut flow, shown) = start(&mut relay, None);
+    let (mut approval, _) = Approval::from_typed(&shown.typed_code).unwrap();
+    approval.on_response(bad(503, "unavailable")).unwrap_err();
+    assert_eq!(approval.poll().unwrap_err(), AuthFlowError::WrongState);
+    let (mut approval, message) = typed_message(&mut relay, &shown);
+    approve_until(&mut relay, &mut approval, message, Some(&master()));
+    poll(&mut relay, &mut flow);
+    poll(&mut relay, &mut flow);
+    let check = approval.poll().unwrap();
+    assert!(matches!(
+        approve_until(&mut relay, &mut approval, check, Some(&master())),
+        ApprovalStep::Approved { redirect_to: None }
+    ));
+    assert_signed_in(poll(&mut relay, &mut flow));
+}
+
+#[test]
 fn a_look_for_the_new_devices_answer_that_fails_is_done_again() {
     let mut relay = Relay::default();
     let (mut flow, shown) = start(&mut relay, None);
@@ -1095,8 +1114,17 @@ fn a_wrong_typed_code_denies_itself_and_both_sides_say_so() {
     };
     assert!(deny.path.ends_with("/deny"));
     assert_eq!(deny.body.as_ref().unwrap()["reason"], "wrong_code");
+    // The server did not store it, or no answer came: the same refusal goes out again.
+    assert_eq!(
+        approval.on_response(bad(503, "unavailable")).unwrap_err(),
+        AuthFlowError::Server { status: 503 }
+    );
+    approval.poll().unwrap();
+    let again = approval.poll().unwrap();
+    assert_eq!((again.method, &again.path), (Method::Post, &deny.path));
+    assert_eq!(again.body, deny.body);
     assert!(matches!(
-        approval.on_response(relay.approver(&deny)).unwrap(),
+        approval.on_response(relay.approver(&again)).unwrap(),
         ApprovalStep::Ended(EndReason::WrongCode)
     ));
     assert!(approval.approve(&master(), ACCOUNT_ID).is_err());
