@@ -567,6 +567,27 @@ fn a_first_device_sends_and_a_second_one_gets_it() {
 }
 
 #[test]
+fn an_equal_row_that_the_product_takes_away_after_the_first_read_is_never_sent() {
+    let (mut server, _, _, [first]) = pair(["same"]);
+    let mut c = Device::new();
+    let own = c.add("same");
+    let batches = server.batches;
+    let mut run = c.run().unwrap();
+    let report = loop {
+        if let Some(report) = c.step(&mut run, &mut server).unwrap() {
+            break report;
+        }
+        if c.rows.contains_key(&first) && c.rows.contains_key(&own) {
+            c.delete(own);
+        }
+    };
+    assert_eq!(report.outcome, Outcome::UpToDate);
+    assert_eq!((report.sent, report.waiting), (0, 0));
+    assert_eq!(server.batches, batches);
+    assert_eq!(c.rows.keys().collect::<Vec<_>>(), [&first]);
+}
+
+#[test]
 fn one_side_changed_stands_and_both_sides_are_joined() {
     let (mut server, mut a, mut b, [mine, yours, both]) = pair(["mine", "yours", "both"]);
     a.set(mine, "mine a");

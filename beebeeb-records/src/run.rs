@@ -771,8 +771,9 @@ impl Run {
         state.reads = VERSION;
         state.asks = false;
         state.emptying = None;
-        // All rows are here now, so the first batch can be made at once.
-        self.plan(p, table)
+        // Not planned in this transaction: the product can first make one of two rows that turn out to be equal, and then
+        // the one that goes is never sent.
+        Ok(Next::Plan)
     }
 
     /// All rows are in the table: what is there to send, and the first batch of it.

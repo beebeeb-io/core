@@ -57,9 +57,11 @@ loop:
 ```
 
 A run can be dropped at any moment, also by a crash: nothing is lost, the next one goes on. Rows that `ids` names and that do not exist are
-left out of `rows`; the order does not matter. The first step is always a `Store` of all rows. `commit` throws `superseded` when the stored state is no longer the one of
-this run (another process ran, sync was turned off, another account signed in): roll the transaction back, drop the run, start a new one if
-still wanted. The same edit is never lost in this way: a run never stores a change it did not read in the same transaction.
+left out of `rows`; the order does not matter. The first step is always a `Store` of all rows. After the last page comes another one, before
+anything is sent: a row that the product took away until then, because it equals one that came in, never goes out. `commit` throws `superseded`
+when the stored state is no longer the one of this run (another process ran, sync was turned off, another account signed in): roll the
+transaction back, drop the run, start a new one if still wanted. The same edit is never lost in this way: a run never stores a change it did
+not read in the same transaction.
 
 State and rows go together. Throw the state away only with `records_start_over`; with no state, every `sync` counts as empty.
 
