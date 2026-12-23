@@ -504,7 +504,15 @@ impl Run {
             [only] => {
                 self.progress.skipped.insert(only.id);
             }
-            _ => self.progress.max_entries = (sent.len() / 2).max(1),
+            _ => {
+                self.progress.max_entries = (sent.len() / 2).max(1);
+                // Nobody looked at these: it is no round of theirs. It ends, because the batch gets smaller every time.
+                for sent in sent {
+                    if let Some(rounds) = self.progress.rounds.get_mut(&sent.id) {
+                        *rounds = rounds.saturating_sub(1);
+                    }
+                }
+            }
         }
         self.at = At::Plan;
     }

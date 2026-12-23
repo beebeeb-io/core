@@ -45,8 +45,9 @@ pub(crate) enum Effect {
     CannotMerge,
 }
 
-/// Gives the row as it becomes; with `Effect::Gone` it is the row that goes. `authoritative`: this is what the account holds now, whatever revision the row remembers (a conflict, or reading
-/// everything again). Otherwise a revision this device already knows says nothing new.
+/// Gives the row as it becomes; with `Effect::Gone` it is the row that goes. `authoritative`: this is what the account
+/// holds now, whatever revision the row remembers (a conflict, or reading everything again). Otherwise a revision this
+/// device already knows says nothing new.
 pub(crate) fn reconcile(
     id: Uuid,
     row: Option<Local>,

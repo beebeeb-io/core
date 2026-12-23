@@ -1393,7 +1393,7 @@ fn refusals_end_the_run() {
 fn a_request_that_is_too_large_on_the_way_is_sent_in_smaller_ones() {
     let mut server = Server::new();
     let mut a = Device::new();
-    for n in 0..9 {
+    for n in 0..200 {
         a.add(&n.to_string());
     }
     let (report, _) = against(&mut a, |request| {
@@ -1409,7 +1409,10 @@ fn a_request_that_is_too_large_on_the_way_is_sent_in_smaller_ones() {
             server.handle(request)
         }
     });
-    assert_eq!((report.outcome, report.sent, report.waiting), (Outcome::UpToDate, 9, 0));
+    assert_eq!(
+        (report.outcome, report.sent, report.waiting),
+        (Outcome::UpToDate, 200, 0)
+    );
 }
 
 // ---- The calls themselves ----
