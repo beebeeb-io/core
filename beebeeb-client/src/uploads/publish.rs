@@ -117,7 +117,11 @@ enum Place {
 
 /// The folders from `folder_id` up to the shared folder, without that one, where this device shows
 /// `folder_id` in it.
-fn way_up(store: &Store, shared_folder_id: &str, folder_id: &str) -> Result<Option<Vec<String>>, ClientError> {
+pub(super) fn way_up(
+    store: &Store,
+    shared_folder_id: &str,
+    folder_id: &str,
+) -> Result<Option<Vec<String>>, ClientError> {
     let mut way = Vec::new();
     let mut at = folder_id.to_owned();
     while at != shared_folder_id {

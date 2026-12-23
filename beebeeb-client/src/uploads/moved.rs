@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 
 use beebeeb_store::Transfer;
 
-use super::publish::{PUBLISH_KIND, PendingKey, enqueue};
+use super::publish::{PUBLISH_KIND, PendingKey, enqueue, way_up};
 use super::*;
 
 /// An item a person moves or puts in the Trash, as this device shows it at that moment.
@@ -113,7 +113,8 @@ enum Destination<'a> {
 }
 
 /// Gives every waiting key of what is in `item` to the shared folder `to` with the way up to it, or
-/// to nobody, except the item's own: that one ends here. Uploads into it that still go on follow.
+/// to nobody, except the item's own: that one ends here. Uploads into it that still go on follow,
+/// also those that were in no shared folder until now.
 /// The item's own upload takes the new folder and `to`, so its key goes there once more when it is
 /// done: an upload that starts over makes a new row. A shared folder that moved along keeps what
 /// waits for it.
@@ -203,6 +204,19 @@ fn take_along(
             continue;
         }
         let Some(shared) = record.shared_folder_id.as_ref().map(|id| id.to_ascii_lowercase()) else {
+            let parent = record.parent_id.as_ref().map(|id| id.to_ascii_lowercase());
+            if let (Some((to, above)), Some(parent)) = (to, parent)
+                && is_in
+                && !is_item
+                && record.replacement.is_none()
+                && let Ok(Some(mut way)) = way_up(store, &item.id, &parent)
+            {
+                way.push(item.id.clone());
+                way.extend_from_slice(above);
+                record.shared_folder_id = Some(to.to_owned());
+                record.shared_way = way;
+                store_record(store, transfer.id, &record, now_ms)?;
+            }
             continue;
         };
         if is_in && !is_item && stays(&shared) {
