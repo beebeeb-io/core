@@ -58,7 +58,8 @@ impl std::fmt::Debug for RunConfig {
 /// What the app does next.
 #[derive(Clone)]
 pub enum Step {
-    /// Send it, then `answer`, or `failed` when there was no answer.
+    /// Send it on the session of this run's account, then `answer`, or `failed` when there was no answer. When another
+    /// account is signed in by now, or nobody: do not send it, drop the run. Look every time, also after a `Wait`.
     Send(Request),
     /// Read the state and these rows (`None`: all of them), `commit`, write, then `stored`; in one transaction.
     Store {
@@ -104,7 +105,7 @@ pub struct Report {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     UpToDate,
-    /// Read, but may not write.
+    /// Read, but may not write: no plan, or a frozen account.
     ReadOnly {
         code: String,
     },
@@ -117,7 +118,8 @@ pub enum Outcome {
     EmptiedElsewhere {
         missing: u32,
     },
-    /// This device emptied the account in order to stop using it, and the answer got lost. Nothing was sent.
+    /// This device asked to empty the account in order to stop using it, no answer came, and it was emptied. Nothing was
+    /// sent, also when another device filled it again.
     Emptied,
     /// The account is full; what is waiting stays here.
     LimitReached,

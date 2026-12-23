@@ -25,7 +25,7 @@ on a phone or a Mac from the native client of the bindings, on the web from the 
    |---|---|
    | `id` | a UUID; `records_new_id()` for a new record. Never use the id of a deleted record again. In Swift, Kotlin and TypeScript it is text, in lower case with dashes; any other spelling is `bad_input` (Swift's `uuidString` is upper case). |
    | `body` | the product's own bytes; `NULL` means "deleted here, the account does not know it yet" |
-   | `sync` | bytes that belong to this crate; empty for a new row. Store what you are given, never change it. |
+   | `sync` | bytes that belong to this crate; empty for a new row. Store what you are given, never change it. It holds a readable copy of the last body this device and the account agreed on, also while `body` is `NULL`: protect it exactly like `body` (same encryption, same file protection, never in a log). |
 
 2. **State**: one blob per account and product; absent before the first run.
 3. Nothing else for this crate. There is no "changed" flag: this crate compares `body` with what the account has. So keep the exact bytes of
@@ -44,7 +44,8 @@ leaves them out. A body longer than `records_max_body_bytes()` is not refused he
 run = RecordsRun(account, product, device, key, merger, state)
 loop:
   step = run.next()
-  Send(request)   -> send it with the session; run.answer(response), or run.failed() when there was no answer
+  Send(request)   -> is the account of this run still the one signed in? No: drop the run
+                     yes: send it with the session of that account; run.answer(response), or run.failed() when there was no answer
   Store(ids)      -> one local transaction:
                         state = read the state; rows = read the rows (ids = nil: all rows)
                         commit = run.commit(state, rows)
@@ -75,9 +76,14 @@ request of the app, and `confirm_token`, when there is one, as the header `X-Con
 text unchanged and with `Retry-After` in seconds. Do not repeat a request in the network layer: the run does that and knows when. Renew a session that ran
 out before giving a 401: a 401 ends the run with `SignedOut`.
 
+**Only while the account of the run is the one signed in.** Compare before every `Send`, also after a `Wait`, which can take five minutes, and when it is
+another one or nobody, drop the run: do not send, and do not call `failed()`. A request holds records of one account, sealed with its key; the first one of a
+new account even names no store, so another account that has none yet would take it, and the records would be in the wrong account. The same holds
+for the request of `records_wipe_request`.
+
 **Merging.** `merge` gets the last body both sides had and the two that came of it. The result has to hold every change of both. Give the same bytes whichever
-side is `mine`, and exactly `theirs` when `mine` adds nothing: then two devices that merge at the same time agree at once. Keep fields the app does not
-know. A record written by an app that is too new to merge: answer "cannot".
+side is `mine`, and exactly `theirs` when `mine` adds nothing: then two devices that merge at the same time agree at once. Without a `base` nobody knows what
+either side took out: keep everything of both. Keep fields the app does not know. A record written by an app that is too new to merge: answer "cannot".
 
 `Trouble` codes: `server` (an answer that makes no sense, or it keeps failing), `resync` (told to read everything again more than three times),
 `rate_limited`, `too_much` (more than an account can hold), `invalid` (one record was refused, the rest went), `bad_request`, `old_key` (see "A new
@@ -136,11 +142,12 @@ struct RecordsReport {
 }
 enum RecordsOutcome {
     UpToDate,
-    ReadOnly { code: String },               // read, but may not write: "product_not_enabled"
+    ReadOnly { code: String },               // read, but may not write: "product_not_enabled", "account_frozen"
     Refused { code: String },                // may not even read: "product_not_enabled", "not_found", or another code of the server
     SignedOut,
     EmptiedElsewhere { missing: u32 },       // another device emptied the account; ask, then records_answer_emptied. Nothing was sent
-    Emptied,                                 // this device emptied the account to stop using it and the answer got lost: records_start_over. Nothing was sent
+    Emptied,                                 // this device asked to empty the account to stop using it, no answer came, and it was emptied:
+                                             // records_start_over. Nothing was sent, also when another device filled it again
     LimitReached,                            // the account is full; what is waiting stays here
     KeyChanged,                              // nothing on the account opens with this key; see "A new master key". Nothing was sent
     Offline,                                 // tried several times
@@ -294,16 +301,23 @@ impl RecordsKey {
 out, when the vault closes and when another account signs in.
 
 The key, `account_id` and the rows have to be of one account. Read `account.generation()` first, then `account.client().account_id()` and the key, and compare the generation
-again before the run starts and in every transaction that stores a `commit`: when it changed, drop the key and the run and begin again.
+again before the run starts, before every `Send` (also after a `Wait`) and in every transaction that stores a `commit`: when it changed, drop the key and the run and begin again.
+
+Send with `Client::product_request_for(account_id, ...)` of `beebeeb-client`, never with a request that only takes the session of the moment: it refuses with `StaleAccount` when
+another account is signed in. That error, `InvalidAuthentication` (nobody is signed in) and `VaultClosed` drop the run; `failed()` is only for a request that got no answer.
+`Request::confirm_token` goes in the header `X-Confirm-Token`; `status`, `body` as text and `retry_after()` of what comes back are the `Answer`.
 
 The whole loop, with a `db` and a `http` of the product:
 
 ```rust
 fn sync(db: &mut Db, http: &Http, config: RunConfig, merge: &dyn Merge) -> Result<Report, SyncError> {
+    let account_id = config.account_id.clone();
     let mut run = Run::new(config, db.state()?.as_deref())?;
     loop {
         match run.next() {
-            Step::Send(request) => match http.send(&request) {
+            // On the session of this account or not at all (`product_request_for`). Another account is signed in: an error,
+            // so the run ends here. `None` is only for "no answer".
+            Step::Send(request) => match http.send(&account_id, &request)? {
                 Some(answer) => run.answer(&answer)?,   // whatever its status
                 None => run.failed()?,
             },
@@ -330,14 +344,15 @@ fn sync(db: &mut Db, http: &Http, config: RunConfig, merge: &dyn Merge) -> Resul
 - **Away for longer than 30 days** (`410`): everything is read again. What the account no longer has and was not changed here comes in `gone`;
   what was changed here is sent as new.
 - **The account was emptied from another device** and is still empty: nothing is sent, nothing is removed, also no new record, before the person
-  answered (`EmptiedElsewhere`). When there are records again that open with this key, nobody is asked: both sides are joined.
+  answered (`EmptiedElsewhere`). When there are records again that open with this key, nobody is asked: both sides are joined. A record that is on both
+  sides and differs goes through `merge` without a `base`, also when nobody changed it here: who sent the other one may never have seen this one.
 - **The database of the server was put back to an earlier moment** (another `store`, or a counter below what this device saw): nothing was deleted;
-  what is missing there is sent again.
-- **The server hands out an older edit than this device has seen**: this device keeps its own and sends it again.
+  what is missing there is sent again, and what was written there since is merged in the same way, without a `base`.
+- **The server hands out an older edit than this device has seen**: this device keeps its own and sends it again, also when the old one happens to say the same.
 - **A record does not open**: the copy here stays, nothing of it is sent over the one on the account, and the report counts it.
 - **The merge says it cannot**: both sides stay as they are, the row waits, and every run tries it once more.
 - **The account is full, or a record is too large**: it waits here; deletes always go first.
-- **Read only**: deletes still go, changes wait.
+- **Read only** (`product_not_enabled`): deletes still go, changes wait. **A frozen account** (`account_frozen`): deletes wait too.
 - **No internet, a server that fails**: the run asks for a `Wait` and sends the same request again, four times in all; then `Offline` or `Trouble`.
 
 ## The device id
@@ -349,17 +364,18 @@ that was put back from a copy): make a new one. Two devices with the same id tak
 
 1. A run that ended (any outcome in which the account was read to the end, `KeyChanged` and `EmptiedElsewhere` too).
 2. `records_wipe_request`, store its `state`, send its `request`, `records_after_wipe`.
-3. `resync_required`: another device was first. Start a run. To stop using the account: do step 2 again, the same token still works. For a new key:
-   only when the outcome is `KeyChanged` again.
-4. No answer: send the same request again. When the app was closed in between, the next run finds out: with `send_again` it goes on and sends, without
-   it the outcome is `Emptied` when it was done. When it was not done, the run goes on as if nothing was asked.
+3. `resync_required`: another device was first. Start a run. To stop using the account: that run ends with `Emptied` when the account was emptied, and what
+   is there now was sent after it. Do step 2 again to remove that too, the same token still works. For a new key: only when the outcome is `KeyChanged` again.
+4. No answer: send the same request again. When the app was closed in between, the next run finds out: with `send_again` it goes on and sends. Without it
+   the outcome is `Emptied` when the account was emptied, also when another device filled it again since: this device sends nothing and takes nothing in. When
+   it was not done, the run goes on as if nothing was asked.
 
 ## A new master key
 
 After an account recovery with a new master key, no old record opens: `KeyChanged`. Ask the person to prove who they are and empty the account with
 `send_again: true`: everything this device has goes up again under the new key. Other devices join in without a question once there are records that
-open. A record that was on no device any more is gone with the old key. When only some records do not open, the outcome is not `KeyChanged` and
-nothing should be wiped.
+open; what they have and this device never saw is merged, not replaced. A record that was on no device any more is gone with the old key. When only some
+records do not open, the outcome is not `KeyChanged` and nothing should be wiped.
 
 A device that still has the old key gets `Trouble { "old_key" }`: this key opened the account before and opens nothing now. Sign in again; never empty
 the account on it. A product crate that keeps a `RecordsKey` first asks for a new one: the device may have signed in again meanwhile.
@@ -378,5 +394,8 @@ sign-in, always in the same spelling: it is compared as text. Signing out: drop 
 - associated data: `"beebeeb/records/v1" || 0x00 || product || 0x00 || id (16 bytes) || 0x01`
 - plaintext: CBOR `{ "s": edit counter, "d": device id (16 bytes), "b": the body }`, in this order and in the shortest form, then `0x80` and
   zeros up to a multiple of 256 bytes
+- edit counter: 1 + the highest of the counter of the version this device and the account last agreed on and the highest revision of the account this device
+  ever saw. So it is never above the revision its version is stored at, every later version has a higher one, and a lower one is an old copy. An edit that is sealed
+  again because it was not taken does not move it. A version that is sent again unchanged keeps its counter
 
 Vectors: `test-vectors/records_v1.json`.
