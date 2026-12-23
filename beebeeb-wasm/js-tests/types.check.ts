@@ -8,6 +8,8 @@ import {
   WasmSignedUrl,
   checkStorageBody,
   checkStorageGet,
+  deriveProductKey,
+  deriveRecordsKey,
   maxInFlightBytes,
   pacedUntilMs,
   pairsAllowed,
@@ -141,3 +143,9 @@ recordsStartOver([{ id: "id", sync: new Uint8Array(0) }])
 // @ts-expect-error a merge gives bytes or null
 new RecordsRun("account", "twofa", "device", new Uint8Array(32), () => "text")
 void recordsCommit
+
+// The keys of a product are bytes, and only the slug says of which product.
+const productKeys: Uint8Array[] = [deriveProductKey(new Uint8Array(32), "twofa"), deriveRecordsKey(new Uint8Array(32), "twofa")]
+// @ts-expect-error the slug is not optional
+deriveProductKey(new Uint8Array(32))
+void productKeys

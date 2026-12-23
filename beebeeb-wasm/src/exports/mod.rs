@@ -20,6 +20,7 @@ pub mod media;
 pub mod metadata_wire;
 pub mod offers;
 pub mod path_safety;
+pub mod product_keys;
 pub mod records;
 pub mod retry;
 pub mod share_flow;

@@ -201,6 +201,8 @@ const AUDITED = [
   { name: 'folder_key_id', line: 317 },
   { name: 'deriveSharedFolderIndexKey', line: 330 },
   { name: 'combineFolderLinkKey', line: 348 },
+  { name: 'deriveProductKey', line: 29 }, // exports/product_keys.rs
+  { name: 'deriveRecordsKey', line: 39 }, // exports/product_keys.rs
   { name: 'transfer_generate_keypair', line: 383 },
   { name: 'transfer_derive_key', line: 401 },
   { name: 'transfer_derive_sas_bytes', line: 418 },
@@ -690,6 +692,14 @@ const CALLS = {
     s.secret('K_c (in)', folderKey);
     s.secret('stretch (in)', H(V.link.stretch_hex));
     s.secret('link key (out)', wasm.combineFolderLinkKey(folderKey, H(V.link.stretch_hex)));
+  },
+  deriveProductKey: (s) => {
+    s.secret('master key (in)', mk);
+    s.secret('product key (out)', wasm.deriveProductKey(mk, 'twofa'));
+  },
+  deriveRecordsKey: (s) => {
+    s.secret('master key (in)', mk);
+    s.secret('records key (out)', wasm.deriveRecordsKey(mk, 'twofa'));
   },
   transfer_generate_keypair: (s) => {
     const kp = wasm.transfer_generate_keypair();
