@@ -27,6 +27,14 @@ pub trait AccountHttp {
         ))
     }
 
+    /// Whether core's capabilities may be declared (`X-Beebeeb-Capabilities`). A transport says yes when
+    /// its [`Self::request_with_headers`] sends the header and its host goes on with
+    /// [`crate::recovery::recover_verify`]. With the default no, the requests go out undeclared and a
+    /// recovery with two-factor on ends in `sign_in_required`.
+    fn declares_capabilities(&self) -> bool {
+        false
+    }
+
     /// Set or clear the bearer session token used by later requests.
     fn set_session_token(&self, token: Option<&str>);
 }

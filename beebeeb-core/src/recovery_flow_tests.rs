@@ -62,6 +62,11 @@ fn a_refused_phrase_is_one_answer() {
 }
 
 fn recover(final_resp: HttpResponse) -> Result<Recovered, SignupError> {
+    to_finalize().on_finalize_response(&final_resp)
+}
+
+/// A recovery whose finalize request was just sent.
+fn to_finalize() -> PhraseRecovery {
     let setup = opaque_protocol::create_server_setup();
     let (p, check) = phrase();
     let (mut f, _) = PhraseRecovery::start(SignupPolicy::default(), "anna@example.eu", &p).unwrap();
@@ -80,11 +85,12 @@ fn recover(final_resp: HttpResponse) -> Result<Recovered, SignupError> {
         .on_register_response(&ok(json!({ "server_message": b64().encode(sm) })))
         .unwrap();
     assert_eq!(req.path, RECOVER_FINALIZE_PATH);
+    assert_eq!(req.capabilities_header(), Some(CAPABILITY_RESET_2FA));
     let body = req.body.unwrap();
     opaque_protocol::server_registration_finish(&b64().decode(body["opaque_registration"].as_str().unwrap()).unwrap())
         .unwrap();
     assert_eq!(b64().decode(body["recovery_check"].as_str().unwrap()).unwrap(), check);
-    f.on_finalize_response(&final_resp)
+    f
 }
 
 #[test]
@@ -96,9 +102,9 @@ fn full_recovery_signs_in_with_the_same_master_key() {
 }
 
 #[test]
-fn two_factor_or_an_older_server_asks_for_a_sign_in() {
+fn an_older_server_asks_for_a_sign_in() {
     assert!(matches!(
-        recover(ok(json!({ "requires_2fa": true, "partial_token": "p" }))).unwrap(),
+        recover(ok(json!({ "requires_2fa": true }))).unwrap(),
         Recovered::SignInRequired
     ));
     let r = HttpResponse::new(409, json!({ "error": "password_set_sign_in_required" }));
@@ -107,4 +113,73 @@ fn two_factor_or_an_older_server_asks_for_a_sign_in() {
         recover(HttpResponse::new(410, json!({}))).unwrap_err(),
         SignupError::RecoveryExpired
     );
+}
+
+fn to_second_factor() -> PhraseRecovery {
+    let mut f = to_finalize();
+    let r = f.on_finalize_response(&ok(json!({ "requires_2fa": true, "partial_token": "pt" })));
+    assert!(matches!(r.unwrap(), Recovered::SecondFactor));
+    f
+}
+
+#[test]
+fn the_second_factor_ends_with_the_session_and_the_key() {
+    let mut f = to_second_factor();
+    let check = *f.recovery_check;
+    let req = f.verify_request("123 456").unwrap();
+    assert_eq!(req.path, "/api/v1/auth/2fa/verify");
+    assert_eq!(req.body.unwrap(), json!({ "partial_token": "pt", "code": "123456" }));
+    // A wrong code and too many tries keep the step.
+    assert_eq!(
+        f.on_verify_response(HttpResponse::new(401, json!({}))).unwrap_err(),
+        SignupError::WrongCode
+    );
+    assert!(matches!(
+        f.on_verify_response(HttpResponse::new(429, json!({}))).unwrap_err(),
+        SignupError::RateLimited { .. }
+    ));
+    match f.on_verify_response(ok(json!({ "session_token": "s2" }))).unwrap() {
+        Recovered::SignedIn {
+            session_token,
+            master_key,
+        } => {
+            assert_eq!(session_token.as_str(), "s2");
+            assert_eq!(*opaque::compute_recovery_check(&master_key), check);
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(f.verify_request("123456").unwrap_err(), SignupError::WrongState);
+}
+
+#[test]
+fn a_deleted_account_ends_the_second_factor_and_wipes_the_key() {
+    let mut f = to_second_factor();
+    let gone = HttpResponse::new(403, json!({ "error": "account_deleted" }));
+    assert_eq!(f.on_verify_response(gone).unwrap_err().code(), "account_deleted");
+    assert!(f.master_key.is_none());
+    assert_eq!(f.verify_request("123456").unwrap_err(), SignupError::WrongState);
+}
+
+#[test]
+fn a_finalize_without_an_answer_can_go_both_ways() {
+    // A sign-in with the new password found it changed.
+    let mut f = to_finalize();
+    let failed = HttpResponse::new(503, json!({}));
+    assert!(f.on_finalize_unanswered(Some(&failed)).is_err());
+    assert!(matches!(
+        f.on_finalize_unanswered(Some(&ok(json!({ "session_token": "s3" }))))
+            .unwrap(),
+        Some(Recovered::SignedIn { .. })
+    ));
+    // It did not: the key is kept and a new password can be set.
+    let mut f = to_finalize();
+    assert!(f.on_finalize_unanswered(None).unwrap().is_none());
+    assert!(f.master_key.is_some());
+    f.set_password("a brand new password", "a brand new password").unwrap();
+    // The token was used up after all.
+    assert_eq!(
+        f.on_register_response(&HttpResponse::new(400, json!({}))).unwrap_err(),
+        SignupError::RecoveryExpired
+    );
+    assert!(f.master_key.is_none());
 }

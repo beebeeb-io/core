@@ -337,3 +337,87 @@ fn adopt_after_confirm_is_refused() {
     let mut f = to_password(false);
     assert!(matches!(f.adopt_phrase(&phrase), Err(SignupError::WrongState)));
 }
+
+/// Password set and the register-finish request sent; its body comes back.
+fn to_finishing(f: &mut SignupFlow) -> serde_json::Value {
+    let setup = opaque_protocol::create_server_setup();
+    let body = f.register_start().unwrap().body.unwrap();
+    let msg = b64().decode(body["client_message"].as_str().unwrap()).unwrap();
+    let sm = opaque_protocol::server_registration_start(&setup, &msg, b"anna@example.eu").unwrap();
+    f.on_register_start(&ok(json!({ "server_message": b64().encode(sm) })))
+        .unwrap()
+        .body
+        .unwrap()
+}
+
+#[test]
+fn a_password_is_checked_in_any_step_and_not_kept() {
+    let mut f = SignupFlow::new(policy(true));
+    let pw = "long enough pass";
+    assert_eq!(f.check_password(pw, "x").unwrap_err(), SignupError::PasswordMismatch);
+    assert_eq!(
+        f.check_password("short pw", "short pw").unwrap_err(),
+        SignupError::PasswordTooShort { missing: 4 }
+    );
+    assert_eq!(f.check_password(pw, pw).unwrap_err(), SignupError::BreachCheckMissing);
+    f.breach_request(pw).unwrap();
+    f.on_breach_response(Some(200), "0000000000000000000000000000000000A:1\n");
+    assert!(f.check_password(pw, pw).unwrap().meets_minimum);
+    // It did not count as the password step.
+    f.send_code("anna@example.eu").unwrap();
+    f.on_code_verified(&ok(json!({ "signup_ticket": "t" }))).unwrap();
+    confirm(&mut f);
+    assert!(f.register_start().is_err());
+}
+
+#[test]
+fn a_registration_without_an_answer_can_go_both_ways() {
+    let mut f = to_password(false);
+    assert_eq!(f.on_register_unanswered(None).unwrap_err(), SignupError::WrongState);
+    to_finishing(&mut f);
+    // No account: the same words and password register again.
+    assert!(f.on_register_unanswered(None).unwrap().is_none());
+    to_finishing(&mut f);
+    assert!(
+        f.on_register_unanswered(Some(&HttpResponse::new(503, json!({}))))
+            .is_err()
+    );
+    // The sign-in found it.
+    let session = ok(json!({ "user_id": "u1", "session_token": "s1" }));
+    let created = f.on_register_unanswered(Some(&session)).unwrap().unwrap();
+    assert_eq!((created.session_token.as_str(), created.user_id.as_str()), ("s1", "u1"));
+}
+
+#[test]
+fn the_hardware_id_goes_with_the_last_request() {
+    let mut f = to_password(false);
+    assert!(to_finishing(&mut f).get("hardware_id").is_none());
+    for bad in ["", "  ", "my phone"] {
+        assert_eq!(f.set_hardware_id(bad).unwrap_err(), SignupError::InvalidHardwareId);
+    }
+    f.set_hardware_id(" 6F9619FF-8B86-4D01-B42D-00CF4FC964FF ").unwrap();
+    assert_eq!(
+        to_finishing(&mut f)["hardware_id"],
+        "6f9619ff-8b86-4d01-b42d-00cf4fc964ff"
+    );
+}
+
+#[test]
+fn a_refusal_that_trying_again_does_not_change_has_its_own_code() {
+    for (status, code) in [
+        (403, "signup_web_only"),
+        (403, "region_unavailable"),
+        (422, "disposable_email"),
+        (409, "account_exists"),
+        (409, "terms_version_stale"),
+        (403, "pilot_key_required"),
+    ] {
+        let refused = HttpResponse::new(status, json!({ "error": code }));
+        let mut f = to_password(false);
+        assert_eq!(f.on_code_sent(&refused).unwrap_err().code(), code);
+        f.register_start().unwrap();
+        assert_eq!(f.on_register_start(&refused).unwrap_err().code(), code);
+        to_finishing(&mut f);
+        assert_eq!(f.on_register_finish(&refused).unwrap_err().code(), code);
+    }
+}

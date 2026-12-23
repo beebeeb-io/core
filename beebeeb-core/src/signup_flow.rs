@@ -26,7 +26,7 @@ use serde_json::json;
 use zeroize::Zeroizing;
 
 use crate::auth_flow::sign_in::{can_submit, canonical_email};
-use crate::auth_flow::{HttpRequest, HttpResponse, RequestAuth, b64, b64_decode};
+use crate::auth_flow::{AuthFlowError, HttpRequest, HttpResponse, RequestAuth, b64, b64_decode};
 use crate::error::CoreError;
 use crate::kdf::MasterKey;
 use crate::onboarding::{
@@ -187,6 +187,18 @@ pub enum SignupError {
     TicketExpired,
     /// Sign-up is by invitation on this server and no pilot key was given.
     PilotKeyRequired,
+    /// This server makes accounts in the web app only.
+    SignupWebOnly,
+    /// No account can be made from this country.
+    RegionUnavailable,
+    /// The address is of a provider of throwaway addresses.
+    DisposableEmail,
+    /// There is an account with this address: sign in.
+    AccountExists,
+    /// The terms changed since the policy was read: read it again and show the new text.
+    TermsVersionStale,
+    /// The hardware id is not a UUID.
+    InvalidHardwareId,
     PasswordMismatch,
     PasswordTooShort {
         missing: u32,
@@ -206,6 +218,8 @@ pub enum SignupError {
     RecoveryExpired,
     /// Registration failed before anything was stored (DW-A43's Try again).
     RegistrationFailed,
+    /// The second factor after a recovery was refused, with the code signing in gives.
+    SecondFactor(AuthFlowError),
     WrongState,
     Server {
         status: u16,
@@ -221,6 +235,12 @@ impl SignupError {
             Self::WrongCode => "wrong_code",
             Self::TicketExpired => "ticket_expired",
             Self::PilotKeyRequired => "pilot_key_required",
+            Self::SignupWebOnly => "signup_web_only",
+            Self::RegionUnavailable => "region_unavailable",
+            Self::DisposableEmail => "disposable_email",
+            Self::AccountExists => "account_exists",
+            Self::TermsVersionStale => "terms_version_stale",
+            Self::InvalidHardwareId => "invalid_hardware_id",
             Self::PasswordMismatch => "password_mismatch",
             Self::PasswordTooShort { .. } => "password_too_short",
             Self::PasswordBreached => "password_breached",
@@ -231,9 +251,19 @@ impl SignupError {
             Self::PhraseNotAccepted => "phrase_not_accepted",
             Self::RecoveryExpired => "recovery_expired",
             Self::RegistrationFailed => "registration_failed",
+            Self::SecondFactor(e) => e.code(),
             Self::WrongState => "wrong_state",
             Self::Server { .. } => "server",
             Self::Protocol(_) => "protocol",
+        }
+    }
+
+    /// How long to wait, for the codes that say so.
+    pub fn retry_after_secs(&self) -> Option<u64> {
+        match self {
+            Self::RateLimited { retry_after_secs } => Some(*retry_after_secs),
+            Self::SecondFactor(AuthFlowError::PasswordLocked { retry_after_secs }) => *retry_after_secs,
+            _ => None,
         }
     }
 
@@ -243,6 +273,30 @@ impl SignupError {
                 retry_after_secs: resp.retry_after_secs.unwrap_or(60),
             },
             status => Self::Server { status },
+        }
+    }
+
+    /// Why no account can be made, when the server names a reason that trying again does not change.
+    fn refusal(resp: &HttpResponse) -> Option<Self> {
+        Some(match resp.error_code()? {
+            "pilot_key_required" => Self::PilotKeyRequired,
+            "signup_web_only" => Self::SignupWebOnly,
+            "region_unavailable" => Self::RegionUnavailable,
+            "disposable_email" => Self::DisposableEmail,
+            "account_exists" => Self::AccountExists,
+            "terms_version_stale" => Self::TermsVersionStale,
+            _ => return None,
+        })
+    }
+}
+
+impl From<AuthFlowError> for SignupError {
+    fn from(e: AuthFlowError) -> Self {
+        match e {
+            AuthFlowError::WrongCode => Self::WrongCode,
+            AuthFlowError::RateLimited { retry_after_secs } => Self::RateLimited { retry_after_secs },
+            AuthFlowError::WrongState => Self::WrongState,
+            other => Self::SecondFactor(other),
         }
     }
 }
@@ -305,6 +359,19 @@ impl BreachSlot {
     pub(crate) fn get(&self) -> Option<&BreachCheck> {
         self.check.as_ref()
     }
+}
+
+/// [`password_gate`] on a password that was typed twice.
+pub(crate) fn check_typed_password(
+    policy: &SignupPolicy,
+    breach: Option<&BreachCheck>,
+    password: &str,
+    confirmation: &str,
+) -> Result<(), SignupError> {
+    if password != confirmation {
+        return Err(SignupError::PasswordMismatch);
+    }
+    password_gate(policy, breach, password)
 }
 
 /// The password gate every flow that sets a password runs (sign-up's rules, DW-A49/A67): the
@@ -371,6 +438,7 @@ pub struct SignupFlow {
     email: Option<String>,
     ticket: Option<Zeroizing<String>>,
     breach: BreachSlot,
+    hardware_id: Option<String>,
     registering: Registering,
 }
 
@@ -392,6 +460,7 @@ impl SignupFlow {
             email: None,
             ticket: None,
             breach: BreachSlot::default(),
+            hardware_id: None,
             registering: Registering::No,
         }
     }
@@ -422,8 +491,14 @@ impl SignupFlow {
         Ok(req)
     }
 
-    /// The same answer for any address (anti-enumeration): only a rate limit or a failure differs.
+    /// The same answer for any address (anti-enumeration): only a rate limit, a failure or a refusal
+    /// that says nothing about the account differs.
     pub fn on_code_sent(&self, resp: &HttpResponse) -> Result<(), SignupError> {
+        if !resp.ok()
+            && let Some(refusal) = SignupError::refusal(resp)
+        {
+            return Err(refusal);
+        }
         match resp.status {
             s if (200..300).contains(&s) => Ok(()),
             400 | 422 => Err(SignupError::InvalidEmail),
@@ -451,7 +526,7 @@ impl SignupFlow {
             return Err(SignupError::WrongCode);
         }
         if !resp.ok() {
-            return Err(SignupError::from_status(resp));
+            return Err(SignupError::refusal(resp).unwrap_or_else(|| SignupError::from_status(resp)));
         }
         let ticket = resp
             .str_field("signup_ticket")
@@ -477,6 +552,21 @@ impl SignupFlow {
     /// Record the breach endpoint's answer (`status` None: no answer at all).
     pub fn on_breach_response(&mut self, status: Option<u16>, body: &str) -> Option<BreachVerdict> {
         self.breach.record(&self.policy, status, body)
+    }
+
+    /// The gate of [`Self::set_password`] without the step: for an app that asks for the password before
+    /// the 12 words. It holds in every step and keeps nothing; `set_password` still comes after the words.
+    pub fn check_password(&self, password: &str, confirmation: &str) -> Result<PasswordEvaluation, SignupError> {
+        check_typed_password(&self.policy, self.breach.get(), password, confirmation)?;
+        Ok(self.evaluate(password))
+    }
+
+    /// The device's stable hardware id (a UUID), sent with the last request. A server can refuse to
+    /// make an account without it.
+    pub fn set_hardware_id(&mut self, hardware_id: &str) -> Result<(), SignupError> {
+        let id = uuid::Uuid::parse_str(hardware_id.trim()).map_err(|_| SignupError::InvalidHardwareId)?;
+        self.hardware_id = Some(id.to_string());
+        Ok(())
     }
 
     /// The password step's gate (DW-A36). The master key comes first: `WrongState` until the 12 words
@@ -549,16 +639,12 @@ impl SignupFlow {
                 self.ceremony.email_ticket_invalidated();
                 SignupError::TicketExpired
             }
-            Some("pilot_key_required") => {
-                self.ceremony.registration_failed();
-                SignupError::PilotKeyRequired
-            }
             _ => {
                 self.ceremony.registration_failed();
-                if resp.status == 429 {
-                    SignupError::from_status(resp)
-                } else {
-                    SignupError::RegistrationFailed
+                match SignupError::refusal(resp) {
+                    Some(refusal) => refusal,
+                    None if resp.status == 429 => SignupError::from_status(resp),
+                    None => SignupError::RegistrationFailed,
                 }
             }
         }
@@ -599,6 +685,9 @@ impl SignupFlow {
         if let (Some(version), Some(map)) = (self.policy.terms_version.as_ref(), body.as_object_mut()) {
             map.insert("terms_version".to_string(), json!(version));
         }
+        if let (Some(id), Some(map)) = (self.hardware_id.as_ref(), body.as_object_mut()) {
+            map.insert("hardware_id".to_string(), json!(id));
+        }
         Ok(HttpRequest::post(REGISTER_FINISH_PATH, body, RequestAuth::None))
     }
 
@@ -610,6 +699,32 @@ impl SignupFlow {
         if !resp.ok() {
             return Err(self.registration_refused(resp));
         }
+        self.created(resp)
+    }
+
+    /// No answer came to the last request, so the account may exist. `session`: the answer of a sign-in
+    /// with the new password that found it, which ends the flow as [`Self::on_register_finish`] does;
+    /// one without a session changes nothing. `None`: there is no account, and [`Self::register_start`]
+    /// may be asked for again with the same password and master key (also after a lost answer to it).
+    pub fn on_register_unanswered(&mut self, session: Option<&HttpResponse>) -> Result<Option<Created>, SignupError> {
+        let Some(resp) = session else {
+            if self.registering == Registering::No {
+                return Err(SignupError::WrongState);
+            }
+            self.registering = Registering::No;
+            self.ceremony.registration_failed();
+            return Ok(None);
+        };
+        if self.registering != Registering::Finishing {
+            return Err(SignupError::WrongState);
+        }
+        if !resp.ok() {
+            return Err(SignupError::from_status(resp));
+        }
+        self.created(resp).map(Some)
+    }
+
+    fn created(&mut self, resp: &HttpResponse) -> Result<Created, SignupError> {
         let session_token = Zeroizing::new(
             resp.str_field("session_token")
                 .map_err(|_| SignupError::Protocol("missing session_token"))?
@@ -647,6 +762,7 @@ impl SignupFlow {
         self.ceremony.wipe();
         self.ticket = None;
         self.breach = BreachSlot::default();
+        self.hardware_id = None;
         self.registering = Registering::No;
     }
 }
