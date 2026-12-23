@@ -16,12 +16,12 @@ use crate::TransportError;
 /// Renewed after every chunk, and longer than one may take (a host stops it after 10 minutes);
 /// what a run that died with its process leaves behind waits this long.
 pub(super) const RUN_LEASE_MS: i64 = 11 * 60 * 1000;
-const FIRST_WAIT_MS: u64 = 2_000;
-const LONGEST_WAIT_MS: u64 = 60_000;
+pub(crate) const FIRST_WAIT_MS: u64 = 2_000;
+pub(crate) const LONGEST_WAIT_MS: u64 = 60_000;
 /// From this many waits in a row the server is asked for the session before a chunk goes out.
 pub(super) const WAITS_BEFORE_ASKING: u32 = 3;
 /// So many waits that say something about the upload, and it starts over.
-pub(super) const MOST_STUCK: u32 = 20;
+pub(crate) const MOST_STUCK: u32 = 20;
 /// A chunk cut off after this long may have sent all of its bytes for nothing, and weighs as
 /// many waits when a fresh session can make it smaller.
 pub(super) const SLOW_CHUNK_MS: i64 = 60_000;
@@ -213,7 +213,7 @@ pub(super) fn already_in_progress(error: &ClientError) -> bool {
 
 /// Trouble that passes on its own and says nothing about the request, with the seconds the
 /// server asked to wait. A full account (507) is no such trouble.
-pub(super) fn passing(error: &ClientError) -> Option<Option<u64>> {
+pub(crate) fn passing(error: &ClientError) -> Option<Option<u64>> {
     match error {
         ClientError::Transport(TransportError::Network) => Some(None),
         ClientError::Api(ApiError::Server(server)) if status_passes(server.status) => Some(server.retry_after()),
@@ -226,13 +226,13 @@ pub(super) fn status_passes(status: u16) -> bool {
 }
 
 /// The time to wait after `waits` earlier ones without success.
-pub(super) fn wait_ms(waits: u32, seconds: Option<u64>, first: u64, longest: u64) -> u64 {
+pub(crate) fn wait_ms(waits: u32, seconds: Option<u64>, first: u64, longest: u64) -> u64 {
     match seconds {
         Some(seconds) => seconds.saturating_mul(1000).max(first),
         None => first.saturating_mul(1 << waits.min(20)).min(longest),
     }
 }
 
-pub(super) fn later(now_ms: i64, after_ms: u64) -> i64 {
+pub(crate) fn later(now_ms: i64, after_ms: u64) -> i64 {
     now_ms.saturating_add(i64::try_from(after_ms).unwrap_or(i64::MAX))
 }

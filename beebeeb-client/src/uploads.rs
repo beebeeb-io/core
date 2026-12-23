@@ -23,7 +23,7 @@ use crate::{Client, ClientError};
 mod moved;
 mod publish;
 mod queue;
-mod run;
+pub(crate) mod run;
 mod steps;
 
 pub use beebeeb_transfer::background::{

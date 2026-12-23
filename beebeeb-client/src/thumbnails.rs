@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
 use crate::row_keys::RowKeyError;
+use crate::uploads::run::{FIRST_WAIT_MS, LONGEST_WAIT_MS, MOST_STUCK, later, passing, wait_ms};
 use crate::uploads::{NetworkKind, TransferRule, claim_on};
 use crate::{Client, ClientError};
 
@@ -102,6 +103,9 @@ pub enum ThumbnailServiceError {
     Authentication,
     #[error("the thumbnail is not available")]
     NotFound,
+    /// The thumbnails that are left were put off for a while ([`ThumbnailService::run_next_own`]).
+    #[error("the thumbnails that are left wait for {seconds} s")]
+    Waiting { seconds: u64 },
     #[error(transparent)]
     Client(#[from] ClientError),
 }
@@ -117,6 +121,16 @@ struct StoredJob {
     wifi_only: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     preview_sealed: Option<String>,
+    /// How often in a row the job was put off.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    waits: u32,
+    /// How many of those waits were for a server that answered.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    busy: u32,
+}
+
+fn is_zero(value: &u32) -> bool {
+    *value == 0
 }
 
 pub struct ThumbnailService {
@@ -184,6 +198,8 @@ impl ThumbnailService {
             created_at_ms: job.created_at_ms,
             wifi_only: job.wifi_only,
             preview_sealed: job.preview_sealed,
+            waits: 0,
+            busy: 0,
         };
         let payload = serde_json::to_vec(&stored).map_err(|_| ThumbnailServiceError::State)?;
         let id = self
@@ -231,6 +247,8 @@ impl ThumbnailService {
                 created_at_ms: candidate.created_at_ms,
                 wifi_only: true,
                 preview_sealed: None,
+                waits: 0,
+                busy: 0,
             };
             ids.push(self.enqueue_fetch(&stored, now_ms)?);
         }
@@ -270,14 +288,70 @@ impl ThumbnailService {
     }
 
     /// Runs the next thumbnail of this device's own uploads, never a fetch: for a host whose next
-    /// upload waits for it.
+    /// upload waits for it. `None` when none is left; when those left were put off, for a lost
+    /// network or a busy server, that is `Waiting`: the host keeps their sources and asks later.
     pub async fn run_next_own(
         &self,
         network: NetworkKind,
         now_ms: i64,
     ) -> Result<Option<PathBuf>, ThumbnailServiceError> {
         self.client.work_call()?;
-        self.run_next_of(THUMBNAIL_KIND, network, now_ms).await
+        if let Some(path) = self.run_next_of(THUMBNAIL_KIND, network, now_ms).await? {
+            return Ok(Some(path));
+        }
+        let waits_until = self
+            .store
+            .lock()
+            .map_err(|_| ThumbnailServiceError::State)?
+            .transfers(Some(THUMBNAIL_KIND))
+            .map_err(|_| ThumbnailServiceError::State)?
+            .into_iter()
+            .filter(|transfer| transfer.state == beebeeb_store::TransferState::Queued)
+            .filter_map(|transfer| transfer.lease_until.filter(|until| *until > now_ms))
+            .min();
+        match waits_until {
+            Some(until) => Err(ThumbnailServiceError::Waiting {
+                seconds: until.abs_diff(now_ms).div_ceil(1000),
+            }),
+            None => Ok(None),
+        }
+    }
+
+    /// Puts the job off without counting a try when `error` passes on its own and says nothing
+    /// about it. The server's own trouble counts once it lasts; no answer never does. Whether it
+    /// was put off.
+    fn put_off(&self, id: i64, error: &ThumbnailServiceError, now_ms: i64) -> Result<bool, ThumbnailServiceError> {
+        let ThumbnailServiceError::Client(error) = error else {
+            return Ok(false);
+        };
+        let Some(seconds) = passing(error) else {
+            return Ok(false);
+        };
+        let answered = !matches!(error, ClientError::Transport(_));
+        let mut store = self.store.lock().map_err(|_| ThumbnailServiceError::State)?;
+        let transfer = store
+            .transfer(id)
+            .map_err(|_| ThumbnailServiceError::State)?
+            .ok_or(ThumbnailServiceError::State)?;
+        let mut job: StoredJob = serde_json::from_slice(&transfer.payload).map_err(|_| ThumbnailServiceError::State)?;
+        let lasted = answered && job.busy >= MOST_STUCK;
+        let after_ms = wait_ms(job.waits, seconds, FIRST_WAIT_MS, LONGEST_WAIT_MS);
+        if lasted {
+            (job.waits, job.busy) = (0, 0);
+        } else {
+            job.waits = job.waits.saturating_add(1);
+            job.busy = job.busy.saturating_add(u32::from(answered));
+        }
+        let payload = serde_json::to_vec(&job).map_err(|_| ThumbnailServiceError::State)?;
+        store
+            .update_transfer_payload(id, &payload, now_ms)
+            .map_err(|_| ThumbnailServiceError::State)?;
+        if !lasted {
+            store
+                .postpone_transfer(id, later(now_ms, after_ms), now_ms)
+                .map_err(|_| ThumbnailServiceError::State)?;
+        }
+        Ok(!lasted)
     }
 
     async fn run_next_of(
@@ -335,6 +409,10 @@ impl ThumbnailService {
                 Ok(Some(path))
             }
             Err(error) => {
+                if self.put_off(transfer.id, &error, now_ms)? {
+                    self.emit(ThumbnailEvent::Retry { id: transfer.id });
+                    return Err(error);
+                }
                 let updated = self
                     .store
                     .lock()
@@ -411,6 +489,8 @@ impl ThumbnailService {
             created_at_ms: now_ms,
             wifi_only: false,
             preview_sealed: None,
+            waits: 0,
+            busy: 0,
         };
         self.enqueue_fetch(&job, now_ms).map(|_| ())
     }

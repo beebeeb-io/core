@@ -346,6 +346,9 @@ pub(crate) fn map_client_error(error: impl std::error::Error + 'static) -> Servi
                 detail: protected.message.to_string(),
             };
         }
+        if let Some(beebeeb_client::thumbnails::ThumbnailServiceError::Waiting { seconds }) = current.downcast_ref() {
+            return ServiceError::RetryAfter { seconds: *seconds };
+        }
         if let Some(beebeeb_client::uploads::UploadServiceError::StaleBaseVersion) = current.downcast_ref() {
             return ServiceError::StaleBaseVersion;
         }
