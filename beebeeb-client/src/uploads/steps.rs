@@ -22,10 +22,20 @@ impl UploadService {
         if record.backup_local_identifier.is_none() {
             match &record.replacement {
                 Some(replacement) => {
+                    let row = self.client.get_file_inner(&replacement.file_id).await?;
+                    // The file may have been moved since the work queued this.
+                    if let Some(folder) = record.only_in_folder.as_deref()
+                        && !row
+                            .parent_id
+                            .as_deref()
+                            .is_some_and(|parent| parent.eq_ignore_ascii_case(folder))
+                    {
+                        return Err(UploadServiceError::OutsideFolder);
+                    }
                     self.client
-                        .check_backup_mutation(
+                        .check_backup_row(
                             crate::backup_guard::Rule::App,
-                            &replacement.file_id,
+                            &row,
                             beebeeb_core::backup::Mutation::Write,
                         )
                         .await?

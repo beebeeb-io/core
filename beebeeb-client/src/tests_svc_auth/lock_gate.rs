@@ -375,7 +375,7 @@ async fn a_host_that_never_started_the_lock_is_refused_nothing() {
 #[test]
 fn every_public_call_asks_the_lock_or_is_listed_as_ungated() {
     // (file, source, the public functions that do not ask the lock)
-    let sources: [(&str, &str, &[&str]); 16] = [
+    let sources: [(&str, &str, &[&str]); 18] = [
         (
             "platform.rs",
             include_str!("../platform.rs"),
@@ -399,6 +399,13 @@ fn every_public_call_asks_the_lock_or_is_listed_as_ungated() {
             ],
         ),
         ("files.rs", include_str!("../files.rs"), &[]),
+        ("transfers.rs", include_str!("../transfers.rs"), &[]),
+        (
+            "work_files.rs",
+            include_str!("../work_files.rs"),
+            // Whom and which folder it was made for.
+            &["account_id", "folder_id"],
+        ),
         ("settings.rs", include_str!("../settings.rs"), &[]),
         ("contacts.rs", include_str!("../contacts.rs"), &[]),
         ("shares.rs", include_str!("../shares.rs"), &[]),
@@ -507,7 +514,11 @@ fn every_public_call_asks_the_lock_or_is_listed_as_ungated() {
         for block in source.split("\nimpl ").skip(1) {
             let header = block.lines().next().unwrap_or_default();
             let owner = header.trim_end_matches(" {");
-            if !(owner == "Client" || owner.ends_with("Service") || owner == "ServiceCoordinator") {
+            if !(owner == "Client"
+                || owner == "WorkFiles"
+                || owner.ends_with("Service")
+                || owner == "ServiceCoordinator")
+            {
                 continue;
             }
             let block = block.split("\n}\n").next().unwrap_or_default();
@@ -535,7 +546,7 @@ fn every_public_call_asks_the_lock_or_is_listed_as_ungated() {
             "{file}: the public functions that do not ask the lock"
         );
     }
-    assert_eq!(gated, 104, "the public functions that ask the lock");
+    assert_eq!(gated, 114, "the public functions that ask the lock");
 }
 
 /// Every `pub fn` and `pub async fn` of one source file, free or in an `impl`, with its body.
@@ -642,7 +653,7 @@ fn no_public_entry_point_reaches_the_ungated_internals_without_asking_the_lock()
     assert!(files.len() >= 40, "{} source files", files.len());
     assert!(walked >= 300, "{walked} public functions");
     assert_eq!(
-        asking, 93,
+        asking, 97,
         "public entry points that reach an ungated internal and ask the lock"
     );
 }

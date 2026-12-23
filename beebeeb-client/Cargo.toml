@@ -12,9 +12,12 @@ beebeeb-core = { path = "../beebeeb-core", default-features = false }
 beebeeb-transfer = { path = "../beebeeb-transfer", optional = true }
 beebeeb-store = { path = "../beebeeb-store", optional = true }
 beebeeb-types = { path = "../beebeeb-types", optional = true }
+# With http-body: the body of an upload is read from its file while it goes out. reqwest brings both already.
+bytes = { version = "1", optional = true }
 chrono = "0.4"
 # With tokio-tungstenite: its socket is a stream and a sink.
 futures-util = { version = "0.3", default-features = false, features = ["sink"], optional = true }
+http-body = { version = "1", optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["native-tls"], optional = true }
 serde.workspace = true
 serde_json.workspace = true
@@ -37,7 +40,7 @@ default = [
     "sync", "uploads", "downloads", "thumbnails", "backup", "file_provider", "shares",
     "contacts", "search", "settings",
 ]
-native-transport = ["dep:reqwest", "dep:futures-util", "dep:tokio-tungstenite"]
+native-transport = ["dep:reqwest", "dep:bytes", "dep:http-body", "dep:futures-util", "dep:tokio-tungstenite"]
 runtime-multi-thread = ["tokio/rt-multi-thread"]
 runtime-lightweight = []
 store = ["dep:beebeeb-store", "dep:beebeeb-types"]

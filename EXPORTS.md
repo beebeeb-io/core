@@ -916,6 +916,8 @@ own keys, and the records key (`beebeeb/records/v1/<slug>`), which seals its rec
 | `NativeClientHandle::client(&self) -> Arc<Client>`, `runtime(&self) -> ClientRuntime` | The client with its session and lock, and the runtime its calls run on. |
 | `NativeClientHandle::product_key(&self, slug: &str) -> Result<ProductKey, ServiceError>` | For the account that is signed in. `SessionRequired`, `ScreenLocked` or `VaultClosed` and no key when nobody is or the app is locked. |
 | `NativeClientHandle::records_key(&self, product: &beebeeb_records::Product) -> Result<RecordsKey, ServiceError>` | The same, for `RunConfig.key`. |
+| `NativeClientHandle::person_session(&self) -> Result<Arc<Session>, ServiceError>` | For the calls a person drives. It holds the account key, so it is refused as `Client::session_key` is: `ScreenLocked`, `VaultClosed`, `SessionRequired`; `Unavailable` during a change of account. Asked for at every call, never kept. |
+| `NativeClientHandle::work_files(&self, folder_id: &str) -> Result<WorkFiles, ServiceError>` | The files of one folder for the work of a product, on a locked screen too. `VaultClosed`, `SessionRequired`, `InvalidInput`. |
 
 | WASM | Rust | Meaning |
 |---|---|---|
@@ -925,6 +927,32 @@ own keys, and the records key (`beebeeb/records/v1/<slug>`), which seals its rec
 - **Raw bytes on the web.** Two wasm modules share no memory, so these two exports return key bytes. A product's module gets no
   more than its own key. This module wipes its copies when the call returns; the page wipes the array (`fill(0)`) once it was
   handed over, and the product's module wipes what it was given.
+- **The files of a product's work** (`beebeeb_client::work_files`, Rust only and never to be exported): see the next section.
 - **While the screen is locked** `NativeClientHandle` gives no key. A product that works behind the lock keeps the key it got before.
 - **Another account.** Read `generation()` before the key and compare it again before something made with the key is sent or
   stored. When it changed, drop the key and ask again.
+
+## The files of a product's work, and sending an upload
+
+Rust only: no symbol in Swift, Kotlin or WASM, and it stays that way, because `WorkFiles` works while the screen is locked.
+Additive, but for one new error (`UploadServiceError::OutsideFolder`).
+
+| `beebeeb-client` | Meaning |
+|---|---|
+| `Client::send_transfer(&self, &TransferRequest) -> Result<ProductAnswer, ClientError>` | Sends one request of `UploadService::next_transfers` with its own headers and nothing of the session. Every status is an answer, a redirect too; an error means that none came (status 0 for `transfer_finished`). |
+| `Client::send_transfer_for(&self, account_id: &str, &TransferRequest) -> Result<ProductAnswer, ClientError>` | The same for work of one account: `StaleAccount` when another is signed in. |
+| `Transport::send_transfer(&self, TransferCall, max_response_bytes: usize) -> TransportFuture` | For a transport of one's own. Unless it is written, `TransportError::Configuration`. |
+| `work_files::WorkFiles::new(client: Arc<Client>, folder_id: impl Into<String>) -> Result<WorkFiles, ClientError>` | One folder of the account that is signed in now; also `account_id()` and `folder_id()`. |
+| `WorkFiles::record(&self, file_id: &str) -> Result<FileRecord, WorkFilesError>` | The record of a file in the folder. |
+| `WorkFiles::list_page(&self, cursor: Option<&str>, limit: u16) -> Result<FileRecordPage, WorkFilesError>` | The folder, a page at a time. |
+| `WorkFiles::open(&self, &DownloadService, file_id: &str) -> Result<WorkReader, WorkFilesError>` | The current version, for `read`; `WorkReader::file()` has its size and that of its pieces. |
+| `WorkFiles::read(&self, &DownloadService, &mut WorkReader, Range<u64>) -> Result<Vec<u8>, WorkFilesError>` | Bytes of it. |
+| `WorkFiles::put(&self, &UploadService, name: &str, mime_type: Option<String>, WorkSource, now_ms: i64) -> Result<WorkUpload, WorkFilesError>` | Queues a new file. `WorkUpload` has the `upload_id` and the `file_id`. |
+| `WorkFiles::replace(&self, &UploadService, file_id: &str, WorkSource, now_ms: i64) -> Result<WorkUpload, WorkFilesError>` | Queues a new version; the file keeps its name and type. |
+| `WorkFiles::trash(&self, file_id: &str) -> Result<(), WorkFilesError>` | To the Trash. |
+
+- **Outside the folder** is `WorkFilesError::OutsideFolder`, before a name or a byte is opened. A file that was moved away while
+  its new version waited ends that upload with `UploadServiceError::OutsideFolder`.
+- **One run.** After a sign-out or another sign-in every call answers `StaleAccount`: make a new `WorkFiles`.
+- **The files on the disk.** The pieces and the file that goes up are read while the device is locked too, so an iOS app keeps
+  them under a protection class that allows it.

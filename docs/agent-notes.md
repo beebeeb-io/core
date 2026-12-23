@@ -639,7 +639,7 @@ never starts the lock through core: nothing is refused there.
 | A person, files | `session_key`; `list_files`, `list_file_records_page`, `get_file`, `get_file_record`, `file_versions`, `storage_usage`, `create_folder`, `rename_entry`, `move_entry`, `trash_*`, `restore_*`, `delete_*_forever`, `restore_version`, `files::duplicate_file`; `DownloadService::open` / `save_to` / `video_range` / `read_range` / `range_reader` / `read_with`; `ThumbnailService::get`; `ArchiveService::open` / `preview` / `extract` / `open_entry`; `UploadService::list` / `upload_progress` (no answer instead of an error) / `enqueue` / `pause` / `resume` / `cancel` | refused | refused |
 | A person, sharing | every call of `shares.rs` and the client calls of `contacts.rs` | refused | refused |
 | A person, account | `setup_authenticator`, `enable_authenticator`, `remove_authenticator`, `request_account_deletion`, `change_password`, `change_email`, `create_passkey_copy`, the settings calls of `settings.rs`, `pending_device_links`, `approve_device_link`, `begin_typed_device_approval`, `approve_typed_device_link`, `deny_device_link`, `list_devices`, `remove_device`, `list_account_sessions`, `revoke_account_session`, `BackupService::configure` / `back_up_again`; `set_ask_password_at_start` and `set_app_lock` need `Open` | refused | refused |
-| Work | the five sync calls of `sync.rs`; `UploadService::enqueue_work` (a host's sync of a local change) / `cancel_work` (the work's cancel of an upload it queued) / `next_transfers`; `ThumbnailService::run_next`; `BackupService::next_batch` / `configure_saved` (a start putting the saved choice back); `FileProviderService::fetch_contents` / `create_folder` / `create_file` / `modify` / `delete` / `delete_local`; the products: `product_request` / `product_request_for` / `product_live` / `product_live_for` (work that belongs to one account, as everything in the background does, takes the `_for` call and names it) | run | refused |
+| Work | the five sync calls of `sync.rs`; `UploadService::enqueue_work` (a host's sync of a local change) / `cancel_work` (the work's cancel of an upload it queued) / `next_transfers`; `ThumbnailService::run_next`; `BackupService::next_batch` / `configure_saved` (a start putting the saved choice back); `FileProviderService::fetch_contents` / `create_folder` / `create_file` / `modify` / `delete` / `delete_local`; the products: `product_request` / `product_request_for` / `product_live` / `product_live_for` (work that belongs to one account, as everything in the background does, takes the `_for` call and names it); `send_transfer` / `send_transfer_for` (one request of `next_transfers`, on the token of that upload); every call of `WorkFiles` (`new`, `record`, `list_page`, `open`, `read`, `put`, `replace`, `trash`: one folder, one session) | run | refused |
 | Not gated | constructors, event subscriptions, cache clears, a download's cancel, the queue's and the backup's bookkeeping of what the work finished, `UploadService::cancel_sources_matching` (the archive service's clean-up of its own staged files), `DownloadService::share_view_download` (account-free), `device_revoked`, `leave_revoked_device` (clears this device and sends nothing) | run | run |
 
 Who drives a work call is the host's word. Core cannot tell a synced change from a person's: a host
@@ -650,6 +650,14 @@ thumbnail path `ThumbnailService::run_next` returns for a job it queued, is not 
 calls are for sync, backup and the operating system's file provider, never for the window.
 `enqueue_work` is not bound to a sync root: core holds no list of roots, and one supplied by the host
 would be the same word.
+
+`WorkFiles` (`work_files.rs`) is, next to the file provider's calls, the only way of the work to read a
+record, a listing or a range, and to trash a file. It is for the Rust crate of a product and is **never exported** over UniFFI or WASM: a
+window could then read on a locked screen. It is bound to the client, the account generation and one
+folder, asks the server for a file's parent before it opens anything of it, looks again every minute of
+a read and once more when a queued replacement begins (`UploadRecord::only_in_folder`), and gives out no
+key and no `Session`. A `Session` holds the account key: outside this workspace it comes only from
+`NativeClientHandle::person_session`, gated as `session_key` is (`LockedAction::UseKey`).
 
 Core cannot see either, and the host still refuses while the screen is locked (it may ask
 `Client::check_call`): anything it reads from the local store or renders from memory

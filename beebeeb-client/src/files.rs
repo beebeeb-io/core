@@ -1,5 +1,7 @@
 use beebeeb_api::routes::files::{self as api, FileEntry, ListResponse};
 use beebeeb_core::backup::{Mutation, Protected};
+use beebeeb_core::encrypt::decrypt_name_metadata;
+use beebeeb_core::kdf::MasterKey;
 use beebeeb_core::system_folders::{SYSTEM_FOLDER_MANAGED_CODE, SYSTEM_FOLDER_MANAGED_MESSAGE};
 #[cfg(feature = "store")]
 use beebeeb_core::{
@@ -524,8 +526,12 @@ impl Client {
 }
 
 fn open_record(session: &Session, entry: FileEntry) -> Result<FileRecord, FileServiceError> {
+    open_record_with(session.master_key(), entry)
+}
+
+pub(crate) fn open_record_with(key: &MasterKey, entry: FileEntry) -> Result<FileRecord, FileServiceError> {
     let encrypted = entry.name_encrypted.as_deref().ok_or(FileServiceError::InvalidRecord)?;
-    let metadata = session.open_name(&entry.id, encrypted)?;
+    let metadata = decrypt_name_metadata(key, &entry.id, encrypted)?;
     let managed_by = entry.extra.get("managed_by").and_then(Value::as_str).map(str::to_owned);
     let storage_country = entry
         .extra
@@ -548,7 +554,7 @@ fn open_record(session: &Session, entry: FileEntry) -> Result<FileRecord, FileSe
     })
 }
 
-fn refuse_managed(entry: &FileEntry) -> Result<(), FileServiceError> {
+pub(crate) fn refuse_managed(entry: &FileEntry) -> Result<(), FileServiceError> {
     if entry.extra.get("managed_by").is_some_and(|value| !value.is_null()) {
         return Err(FileServiceError::ManagedByService {
             code: SYSTEM_FOLDER_MANAGED_CODE,

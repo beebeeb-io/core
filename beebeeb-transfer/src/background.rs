@@ -62,7 +62,7 @@ pub struct TransferRequest {
 impl fmt::Debug for TransferRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TransferRequest")
-            .field("ticket", &self.ticket)
+            .field("ticket", &"<redacted>")
             .field("url", &"<redacted>")
             .field(
                 "header_names",

@@ -11,6 +11,8 @@ mod products;
 mod runtime;
 mod secrets;
 mod session;
+#[cfg(feature = "uploads")]
+mod transfers;
 mod transport;
 
 pub use chunk_transport::*;
@@ -22,6 +24,8 @@ pub use products::*;
 pub use runtime::*;
 pub use secrets::*;
 pub use session::*;
+#[cfg(feature = "uploads")]
+pub use transfers::*;
 pub use transport::*;
 
 #[cfg(all(feature = "store", feature = "uploads", feature = "downloads", feature = "files"))]
@@ -71,6 +75,8 @@ pub mod uploads;
 #[cfg(all(feature = "uploads", not(feature = "store")))]
 #[path = "uploads_minimal.rs"]
 pub mod uploads;
+#[cfg(all(feature = "store", feature = "uploads", feature = "downloads", feature = "files"))]
+pub mod work_files;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
@@ -95,6 +101,8 @@ mod tests_svc_live;
 mod tests_svc_platform;
 #[cfg(test)]
 mod tests_svc_products;
+#[cfg(test)]
+mod tests_svc_send_transfer;
 #[cfg(test)]
 mod tests_svc_shares;
 #[cfg(test)]
