@@ -614,10 +614,13 @@ pub struct ThumbnailEnqueueData {
 impl ThumbnailServiceHandle {
     pub fn enqueue(&self, data: ThumbnailEnqueueData) -> Result<i64, ServiceError> {
         let session = self.root.session()?;
-        let store = self.store.store.lock().map_err(|_| ServiceError::unavailable())?;
-        let settings = beebeeb_client::settings::load_local_settings(&store, &session, &self.device_id, &self.product)
-            .map_err(map_client_error)?
-            .ok_or_else(|| ServiceError::new(ServiceErrorKind::InvalidInput))?;
+        // The store is free again before the job is queued: the queue takes it itself.
+        let settings = {
+            let store = self.store.store.lock().map_err(|_| ServiceError::unavailable())?;
+            beebeeb_client::settings::load_local_settings(&store, &session, &self.device_id, &self.product)
+                .map_err(map_client_error)?
+                .ok_or_else(|| ServiceError::new(ServiceErrorKind::InvalidInput))?
+        };
         self.service
             .enqueue_generation(
                 ThumbnailJob {
