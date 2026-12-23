@@ -2,7 +2,8 @@
 //!
 //! A key waits for the shared folder the person put the item in. Once they take the item out, or a
 //! folder it is in, that is over, whatever the server still says about the item: the key goes to
-//! the shared folder it is in now, or to nobody. What is below the item is what this device showed
+//! the shared folder it is in now, or to nobody. An upload that still goes on takes over the folder
+//! its file moved to, so one that starts over goes there. What is below the item is what this device showed
 //! when the person moved it, read before the first request of the move.
 
 use std::collections::{HashMap, HashSet};
@@ -53,7 +54,7 @@ impl Client {
         }))
     }
 
-    /// After the item moved to `parent_id`: its key, and those of what was shown in it, go to the
+    /// After the item moved to `parent_id`: its own upload goes there from now on; its key, and those of what was shown in it, go to the
     /// members of the shared folder the person was shown there, `way` up from it, and to no other
     /// any more.
     pub(crate) fn queue_moved_keys(
@@ -76,7 +77,7 @@ impl Client {
             &mut store,
             item,
             place.map(|(_, shared)| (shared, way.as_slice())),
-            false,
+            Destination::Folder(parent_id),
             now_ms,
         );
         if let Some((parent_id, shared_folder_id)) = place {
@@ -92,19 +93,33 @@ impl Client {
         if let (Some(item), Some(store)) = (item, self.waiting_key_store())
             && let Ok(mut store) = store.lock()
         {
-            let _ = take_along(&mut store, item, None, true, chrono::Utc::now().timestamp_millis());
+            let _ = take_along(
+                &mut store,
+                item,
+                None,
+                Destination::Trash,
+                chrono::Utc::now().timestamp_millis(),
+            );
         }
     }
 }
 
+/// Where an item went.
+#[derive(Clone, Copy)]
+enum Destination<'a> {
+    /// Into a folder; `None` is the top level.
+    Folder(Option<&'a str>),
+    Trash,
+}
+
 /// Gives every waiting key of what is in `item` to the shared folder `to` with the way up to it, or
-/// to nobody, except the item's own: that one ends here. Uploads into it that still go on follow. A shared folder that
-/// moved along keeps what waits for it.
+/// to nobody, except the item's own: that one ends here. Uploads into it that still go on follow, and the item's own
+/// takes the new folder. A shared folder that moved along keeps what waits for it.
 fn take_along(
     store: &mut Store,
     item: &ShownItem,
     to: Option<(&str, &[String])>,
-    trashed: bool,
+    destination: Destination<'_>,
     now_ms: i64,
 ) -> Result<(), UploadServiceError> {
     let mut waiting = Vec::new();
@@ -131,7 +146,7 @@ fn take_along(
             break;
         }
     }
-    let stays = |shared_folder_id: &str| !trashed && taken.contains(shared_folder_id);
+    let stays = |shared_folder_id: &str| !matches!(destination, Destination::Trash) && taken.contains(shared_folder_id);
     for (transfer, mut pending) in waiting.into_iter().filter(|(transfer, _)| is_waiting(transfer)) {
         let is_item = pending.item_id == item.id;
         if is_item || taken.contains(&pending.item_id) || taken.contains(&pending.parent_id) {
@@ -166,12 +181,27 @@ fn take_along(
         let Ok(mut record) = decode_record(&transfer.payload) else {
             continue;
         };
-        let (Some(shared), Some(parent)) = (&record.shared_folder_id, &record.parent_id) else {
+        let is_item = record.file_id == item.id;
+        let is_in = is_item
+            || record
+                .parent_id
+                .as_ref()
+                .is_some_and(|parent| taken.contains(&parent.to_ascii_lowercase()));
+        // A new version goes to its file, wherever that is.
+        let placed = match destination {
+            Destination::Folder(parent_id) if is_item && record.replacement.is_none() => {
+                let before = std::mem::replace(&mut record.parent_id, parent_id.map(str::to_owned));
+                before != record.parent_id
+            }
+            _ => false,
+        };
+        let Some(shared) = record.shared_folder_id.as_ref().map(|id| id.to_ascii_lowercase()) else {
+            if placed {
+                store_record(store, transfer.id, &record, now_ms)?;
+            }
             continue;
         };
-        let is_item = record.file_id == item.id;
-        let is_in = is_item || taken.contains(&parent.to_ascii_lowercase());
-        if is_in && !is_item && stays(&shared.to_ascii_lowercase()) {
+        if is_in && !is_item && stays(&shared) {
             continue;
         }
         if !is_in {
@@ -187,16 +217,18 @@ fn take_along(
             record.shared_folder_id = None;
             record.shared_way.clear();
         }
-        let payload = encode_record(&record)?;
-        // A failed upload can still be tried again.
-        if !store
-            .update_transfer_payload(transfer.id, &payload, now_ms)
-            .map_err(state)?
-        {
-            store
-                .update_final_transfer_payload(transfer.id, &payload, now_ms)
-                .map_err(state)?;
-        }
+        store_record(store, transfer.id, &record, now_ms)?;
+    }
+    Ok(())
+}
+
+/// Writes the record of an upload, also of a failed one: that can still be tried again.
+fn store_record(store: &mut Store, id: i64, record: &UploadRecord, now_ms: i64) -> Result<(), UploadServiceError> {
+    let payload = encode_record(record)?;
+    if !store.update_transfer_payload(id, &payload, now_ms).map_err(state)? {
+        store
+            .update_final_transfer_payload(id, &payload, now_ms)
+            .map_err(state)?;
     }
     Ok(())
 }
