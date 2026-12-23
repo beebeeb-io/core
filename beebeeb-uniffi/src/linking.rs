@@ -1,5 +1,5 @@
-//! Device linking for Swift (`beebeeb_core::transfer`, the derivations web uses). Thin: no rule
-//! lives here. `session_id` is the server's UUID text. The private key, the shared secret and the
+//! Sending a file between two devices, for Swift (`beebeeb_core::transfer`, the derivations web uses).
+//! Thin: no rule lives here. `session_id` is the server's UUID text. The private key, the shared secret and the
 //! transfer key stay in Rust.
 use std::sync::{Arc, Mutex};
 
@@ -14,7 +14,8 @@ enum Stage {
     Spent,
 }
 
-/// One side of one transfer, with a key pair of its own.
+/// One side of one transfer, with a key pair of its own. It is for sending a file from one device to
+/// another, not for account keys.
 #[derive(uniffi::Object)]
 pub struct LinkingSession {
     public_key: [u8; 32],

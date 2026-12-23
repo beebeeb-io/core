@@ -113,7 +113,8 @@ device: then the app signs out and removes what it keeps. `key_owner_check`,
 `key_owner_proof`, `key_owner_request` and `key_owner_verdict` say whose a stored key is, and
 `LockFlowHandle` is the two-level lock. Paged reads, bulk Trash, versions, sharing, file requests,
 `ReceivedLinkHandle`, the name, preview and thumbnail rules, `plan_answer`, `account_step` and the
-`linking_*` calls serve the app's screens. `UploadServiceHandle.run_next` sends what is due,
+`linking_*` calls serve the app's screens. `LinkingSession` is for sending a file from one device to
+another, not for account keys. `UploadServiceHandle.run_next` sends what is due,
 `publish_pending` is for the app's start, a returning network and after a new folder or a move;
 `waiting_key_count` and `publish_all_keys` are for a sign-out. `ThumbnailServiceHandle.run_next_own` makes the
 thumbnails of the app's own uploads and leaves those to fetch to `run_next`. `DownloadServiceHandle.open_sealed_file`
