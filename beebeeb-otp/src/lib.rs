@@ -15,7 +15,6 @@ mod merge;
 pub mod new_code;
 mod position;
 pub mod scan;
-mod seal;
 pub mod sync;
 pub mod time;
 mod trash;
@@ -33,6 +32,7 @@ pub use item::{
     OtpSyncReport, OtpSyncState, OtpTextField,
 };
 pub use new_code::OtpNewCode;
+pub use sync::{OtpSyncRun, OtpSyncStep};
 
 use rand::RngCore;
 use zeroize::Zeroizing;
@@ -47,7 +47,12 @@ pub fn new_vault_key() -> Zeroizing<Vec<u8>> {
     key
 }
 
-/// A random UUID, kept next to the vault key.
+/// The name of this product with `beebeeb-records`: in the addresses of the server, in the key and in every record.
+pub fn records_product() -> beebeeb_records::Product {
+    beebeeb_records::Product::new("twofa").expect("a fixed name that is a slug")
+}
+
+/// A random UUID. Kept where no backup and no move to another phone brings it along: see `README.md`.
 pub fn new_device_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
