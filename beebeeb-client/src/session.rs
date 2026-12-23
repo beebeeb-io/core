@@ -177,6 +177,12 @@ impl Session {
         })
     }
 
+    /// The same session, as the one of this account generation.
+    pub(crate) fn at_generation(mut self, generation: u64) -> Self {
+        self.generation = generation;
+        self
+    }
+
     pub(crate) fn refresh(&self, token: String, generation: u64) -> Result<Self, SecretError> {
         let key = Zeroizing::new(*self.master_key.to_bytes());
         Self::from_authenticated(

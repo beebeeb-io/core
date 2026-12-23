@@ -208,16 +208,16 @@ impl Client {
     async fn ask_product(&self, request: ProductRequest, account: Option<&str>) -> Result<ProductAnswer, ClientError> {
         let max_answer_bytes = request.max_answer_bytes.min(MAX_PRODUCT_ANSWER_BYTES);
         let mut call = checked_call(request)?;
-        let (session, generation) = self.session_headers(account)?;
+        let (session, sent_on) = self.session_headers(account)?;
         call.add_headers(session);
         let mut answer = self
             .transport()
             .send_product(call, max_answer_bytes.max(MAX_REFUSAL_BYTES))
             .await?;
-        if generation != self.generation() {
+        if sent_on.generation != self.generation() {
             return Err(ClientError::StaleAccount);
         }
-        self.heed_answer(&answer, generation);
+        self.heed_answer(&answer, sent_on);
         if (200..=299).contains(&answer.status) && answer.body.len() > max_answer_bytes {
             return Err(TransportError::ResponseTooLarge.into());
         }

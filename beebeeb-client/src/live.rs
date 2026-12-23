@@ -345,7 +345,8 @@ impl Client {
         let path = live_path(&request).ok_or(TransportError::Configuration)?;
         // Listening begins before the session is read, so no change falls in between.
         let (account_events, generation) = self.watch_account();
-        let (session, opened_for) = self.session_headers(account)?;
+        let (session, sent_on) = self.session_headers(account)?;
+        let opened_for = sent_on.generation;
         let call = ProductCall::new(Method::Get, path, session, Vec::new());
         let opening = self.transport().open_live(call, MAX_FRAME_BYTES).await?;
         if opened_for != self.generation() {
@@ -366,7 +367,7 @@ impl Client {
                     opened_for,
                 })
             }
-            LiveOpening::Http(answer) => Err(match self.heed_answer(&answer, opened_for) {
+            LiveOpening::Http(answer) => Err(match self.heed_answer(&answer, sent_on) {
                 Some(refusal) => {
                     let wait = answer
                         .headers

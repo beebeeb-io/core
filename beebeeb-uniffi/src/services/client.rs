@@ -162,13 +162,57 @@ impl NativeClientHandle {
         Ok(true)
     }
 
+    /// Signs this handle in with a session that the app keeps itself, in a store of its own, and returns the account
+    /// generation. For an account package that does not use core's store: it calls this at every start and after every
+    /// sign-in, and [`Self::drop_adopted_session`] when the session ends. Nothing is written to a store, and
+    /// `secret_access` is not asked. `master_key` is copied; the caller may clear its handle afterwards.
+    ///
+    /// Call it again with each new token. With the same account and key the generation stays and all work goes on, on
+    /// the new token. Another account or another key is a new generation, and work of the session before it ends.
+    ///
+    /// `InvalidInput`: an empty account or token, or a key handle that was cleared. `VaultClosed` on a closed vault.
+    pub fn adopt_session(
+        &self,
+        account_id: String,
+        token: String,
+        master_key: Arc<MasterKeyHandle>,
+    ) -> Result<u64, ServiceError> {
+        let token = Zeroizing::new(token);
+        if account_id.is_empty() || token.is_empty() {
+            return Err(ServiceError::new(ServiceErrorKind::InvalidInput));
+        }
+        let key = master_key
+            .with_key(|key| MasterKey::from_bytes(*key.to_bytes()))
+            .map_err(|_| ServiceError::new(ServiceErrorKind::InvalidInput))?;
+        // Held to the end, so that the session here and the one in the client are never of two calls.
+        let mut kept = self.session.lock().map_err(|_| ServiceError::unavailable())?;
+        let (session, generation) = self
+            .client
+            .adopt_session(&self.api_base, &account_id, token, key)
+            .map_err(map_client_error)?;
+        *kept = Some(Arc::new(session));
+        Ok(generation)
+    }
+
+    /// Takes a session of [`Self::adopt_session`] out of this process, and returns the new account generation: the key
+    /// is wiped, the event `work_stopped` goes out, and every `WorkFiles`, live socket and transfer of it ends. Nothing in
+    /// a store is touched and nothing is sent: the app ends the session at the server and deletes what it keeps. It is
+    /// the last step here on a device that somebody signed out, too, in place of [`Self::leave_revoked_device`].
+    pub fn drop_adopted_session(&self) -> Result<u64, ServiceError> {
+        let mut kept = self.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let dropped = self.client.drop_adopted_session();
+        // The session here holds the account key too. It goes whatever the client said.
+        *kept = None;
+        dropped.map_err(map_client_error)
+    }
+
     pub fn generation(&self) -> u64 {
         self.client.generation()
     }
 
     /// Whether somebody signed this device out (`Client::device_revoked`). Read it when the event `session_expired` comes.
     /// True: what belongs to the account leaves this device: delete the data of the app, then call
-    /// [`Self::leave_revoked_device`]. False: the session just ended; keep everything and ask to sign in. False again from
+    /// [`Self::leave_revoked_device`], or [`Self::drop_adopted_session`] for a session the app keeps itself. False: the session just ended; keep everything and ask to sign in. False again from
     /// the next sign-in or sign-out on.
     pub fn device_revoked(&self) -> bool {
         self.client.device_revoked()
