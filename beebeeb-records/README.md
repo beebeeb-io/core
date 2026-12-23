@@ -7,7 +7,11 @@ time, never the kind or the content.
 It has no network, no storage and no clock of its own. The app sends the requests it is given, and stores what it is given in one local
 transaction. The rules are here, once, for iPhone, Mac, Android and web.
 
-`product` is a slug (`twofa` in the examples). Every call blocks for a short time; call from a background thread.
+`product` is a slug (`twofa` in the examples): a lower-case letter, then lower-case letters, digits and dashes, 32 at most. Every call blocks for a
+short time; call from a background thread.
+
+What a product writes itself: the format of `body`, the merge of two bodies, the storage, and sending. An app calls `RecordsRun` of the bindings and a
+product crate gives it the body and the merge; a product crate that is Rust all the way drives `Run` itself. Both do the same.
 
 ## The three things an app stores
 
@@ -15,7 +19,7 @@ transaction. The rules are here, once, for iPhone, Mac, Android and web.
 
    | column | meaning |
    |---|---|
-   | `id` | a UUID; `records_new_id()` for a new record. Never use the id of a deleted record again. |
+   | `id` | a UUID; `records_new_id()` for a new record. Never use the id of a deleted record again. In Swift, Kotlin and TypeScript it is text, in lower case with dashes; any other spelling is `bad_input` (Swift's `uuidString` is upper case). |
    | `body` | the product's own bytes; `NULL` means "deleted here, the account does not know it yet" |
    | `sync` | bytes that belong to this crate; empty for a new row. Store what you are given, never change it. |
 
@@ -26,6 +30,9 @@ transaction. The rules are here, once, for iPhone, Mac, Android and web.
 
 A local edit is: write the new `body`. A local delete is: set `body` to `NULL` (keep the row and its `sync`). A new record is: a new row with
 an empty `sync`. This may happen at any time, also in the middle of a run, also in another process. Then start a run.
+
+"All rows" is always every row of this account and product, those with `body` `NULL` too: without them a delete is never sent. The list a person sees
+leaves them out. A body longer than `records_max_body_bytes()` is not refused here, but it is never sent and stays waiting: check before saving.
 
 ## One run
 
@@ -45,7 +52,7 @@ loop:
 ```
 
 A run can be dropped at any moment, also by a crash: nothing is lost, the next one goes on. Rows that `ids` names and that do not exist are
-left out of `rows`. The first step is always a `Store` of all rows. `commit` throws `Superseded` when the stored state is no longer the one of
+left out of `rows`; the order does not matter. The first step is always a `Store` of all rows. `commit` throws `superseded` when the stored state is no longer the one of
 this run (another process ran, sync was turned off, another account signed in): roll the transaction back, drop the run, start a new one if
 still wanted. The same edit is never lost in this way: a run never stores a change it did not read in the same transaction.
 
@@ -56,17 +63,30 @@ for good on the word of the server: the product keeps such a body for 30 days in
 Trash already or is of a kind that costs nothing to make again. Restoring it makes a new record with a new id. `commit.remove` is what the person
 deleted here, or asked to remove here too.
 
-Start a run when the app opens, when the network returns, after a local change, and when `records.changed` arrives with a revision for
-which `records_behind(state, revision)` is true.
+Start a run when the app opens, when the network returns, after a local change, and when `records.changed` (it holds `product` and `revision`) arrives
+with a revision for which `records_behind(state, revision)` is true. One run at a time per account and product is enough; a second one does no harm.
+
+**Sending.** `path` comes after the address of the API, and `body` is JSON (`Content-Type: application/json`). Send it with the session like every other
+request of the app, and `confirm_token`, when there is one, as the header `X-Confirm-Token`. Give every answer to `answer`, whatever its status, with its
+text unchanged and with `Retry-After` in seconds. Do not repeat a request in the network layer: the run does that and knows when. Renew a session that ran
+out before giving a 401: a 401 ends the run with `SignedOut`.
+
+**Merging.** `merge` gets the last body both sides had and the two that came of it. The result has to hold every change of both. Give the same bytes whichever
+side is `mine`, and exactly `theirs` when `mine` adds nothing: then two devices that merge at the same time agree at once. Keep fields the app does not
+know. A record written by an app that is too new to merge: answer "cannot".
 
 `Trouble` codes: `server` (an answer that makes no sense, or it keeps failing), `resync` (told to read everything again more than three times),
 `rate_limited`, `too_much` (more than an account can hold), `invalid` (one record was refused, the rest went), `bad_request`, `old_key` (see "A new
-master key"). All of them: nothing is lost, run again later.
+master key"), and in Swift and Kotlin `trouble` (a call broke off inside the run). All of them: nothing is lost, run again later.
+
+**Outside a run** there are `records_answer_emptied`, `records_after_wipe` and `records_start_over`. They too work on the state and all rows as read in one
+local transaction and give a `commit` to write in it. A run that is busy meanwhile ends with `superseded`. Start a run afterwards, unless sync is off now.
 
 ## Swift and Kotlin
 
 In the generated `beebeeb_uniffi`. Swift and Kotlin names are the usual camelCase forms (`records_new_id` is `recordsNewId`,
-`retry_after_secs` is `retryAfterSecs`). `AuthHttpRequest`, `AuthHttpResponse` and `MasterKeyHandle` are the existing types.
+`retry_after_secs` is `retryAfterSecs`; an error type ends in `Exception` in Kotlin). `AuthHttpRequest`, `AuthHttpResponse` and `MasterKeyHandle` are
+the existing types. The bytes (`Vec<u8>` below) are `Data` in Swift and `ByteArray` in Kotlin.
 
 ```rust
 object RecordsRun {
@@ -81,10 +101,12 @@ object RecordsRun {
 
 callback interface RecordsMerger {
     // Both sides changed the record. Return bytes in which nothing of either side is lost. `base` is what both started from; nil when that
-    // is not known. nil as the answer: "cannot" (a newer app wrote it); both stay where they are and the row waits.
-    // Do not call the run from here, and do not start a transaction: this is called inside `commit`.
-    fn merge(id: String, base: Option<Vec<u8>>, mine: Vec<u8>, theirs: Vec<u8>) -> Option<Vec<u8>>
+    // is not known. nil or an error as the answer: "cannot" (a newer app wrote it); both stay where they are and the row waits. What was
+    // thrown is dropped unread, also an exception that is not declared. A merge that never throws needs no `throws` in Swift.
+    // Do not call the run from here (it says `wrong_order`), and do not start a transaction: this is called inside `commit`.
+    fn merge(id: String, base: Option<Vec<u8>>, mine: Vec<u8>, theirs: Vec<u8>) -> Result<Option<Vec<u8>>, RecordsMergeError>
 }
+enum RecordsMergeError { Cannot }
 
 enum RecordsStep {
     Send { request: AuthHttpRequest },
@@ -108,7 +130,7 @@ struct RecordsReport {
 enum RecordsOutcome {
     UpToDate,
     ReadOnly { code: String },               // read, but may not write: "product_not_enabled"
-    Refused { code: String },                // may not even read
+    Refused { code: String },                // may not even read: "product_not_enabled", "not_found", or another code of the server
     SignedOut,
     EmptiedElsewhere { missing: u32 },       // another device emptied the account; ask, then records_answer_emptied. Nothing was sent
     Emptied,                                 // this device emptied the account to stop using it and the answer got lost: records_start_over. Nothing was sent
@@ -123,13 +145,14 @@ fn records_max_body_bytes() -> u32                                      // 65,24
 fn records_row_waiting(row: RecordRow) -> bool                          // the account does not have this row as it is now
 fn records_behind(state: Option<Vec<u8>>, revision: i64) -> bool
 
-// The answer to EmptiedElsewhere. send_again false: remove here what was removed there (own unsent changes stay).
+// The answer to EmptiedElsewhere. send_again false: remove here what was removed there (own unsent changes stay). "wrong_order": nothing was asked.
 fn records_answer_emptied(state: Option<Vec<u8>>, rows: Vec<RecordRow>, send_again: bool) -> Result<RecordsCommit, RecordsFfiError>
 
 // Sync off on this device, or the same rows for another account: forgets the account, keeps every body. The state goes.
 fn records_start_over(rows: Vec<RecordRow>) -> RecordsCommit
 
-// Remove everything of this product from the account, as the last complete run saw it. The token comes from the step-up. Store `state` first, then
+// Remove everything of this product from the account, as the last complete run saw it. The token comes from `StepUpFlow` without a
+// purpose. Store `state` first, then
 // send `request`. "bad_state": no complete run yet, so run once first. `send_again` is the same here and in records_after_wipe.
 fn records_wipe_request(product: String, state: Option<Vec<u8>>, send_again: bool, confirm_token: String) -> Result<RecordsWipe, RecordsFfiError>
 struct RecordsWipe { request: AuthHttpRequest, state: Vec<u8> }
@@ -181,9 +204,20 @@ function recordsAfterWipe(accountId: string, product: string, masterKey: Uint8Ar
                           status: number, body: string, sendAgain: boolean): RecordsCommit;
 ```
 
-Errors are thrown as an `Error` whose message is the code. A merge function that throws counts as "cannot".
+Errors are thrown as an `Error` whose message is the code. A merge function that throws, or gives anything that is no `Uint8Array`, counts as "cannot".
+A row has all three fields: `body: null` is a delete, a `body` that is missing is `bad_input`. `recordsBehind` throws `bad_input` for a revision that is no
+whole number from 0 to 2^53 - 1. The confirm token comes from `AuthStepUp` without a purpose. A run has no clock and no promise in it: `await` between the calls, never inside the
+IndexedDB transaction between reading the rows and writing the commit.
 
 ## Rust (a product crate that drives the run itself)
+
+```toml
+beebeeb-records = { path = "../beebeeb-records" }
+beebeeb-core = { path = "../beebeeb-core", default-features = false }   # MasterKey
+uuid = { version = "1", features = ["v4"] }
+```
+
+On the web the crate that is built for `wasm32-unknown-unknown` turns on the randomness, as `beebeeb-wasm` does (`uuid` with `js`, `getrandom` 0.2 with `js`).
 
 ```rust
 use beebeeb_records::{Run, RunConfig, Step, Row, Commit, Merge, Request, Answer, Report, Outcome, Wipe, RecordsError, Product, RecordsKey};
@@ -214,7 +248,35 @@ fn wipe_request(&Product, Option<&[u8]>, send_again: bool, confirm_token: String
 fn after_wipe(account_id: &str, &Product, &RecordsKey, Option<&[u8]>, Vec<Row>, &Answer, send_again: bool) -> Result<Commit, RecordsError>;
 ```
 
-`Row::sync` may live inside the product's own file; `RecordsError::code()` gives the codes above.
+`Report` and `Outcome` have the fields and names of the section for Swift and Kotlin. A closure `|id, base, mine, theirs| ...` with these types is a `Merge`
+too. `Run` can move to another thread. `Row` wipes itself, so its fields cannot be moved out: `row.body.take()`. `Row::sync` may live inside the product's
+own file; `RecordsError::code()` gives the codes above. `seal`, `open`, `Edit` and `OpenError` are there for a tool that works on one envelope; a
+product that uses `Run` needs none of them.
+
+The whole loop, with a `db` and a `http` of the product:
+
+```rust
+fn sync(db: &mut Db, http: &Http, config: RunConfig, merge: &dyn Merge) -> Result<Report, SyncError> {
+    let mut run = Run::new(config, db.state()?.as_deref())?;
+    loop {
+        match run.next() {
+            Step::Send(request) => match http.send(&request) {
+                Some(answer) => run.answer(&answer)?,   // whatever its status
+                None => run.failed()?,
+            },
+            Step::Store { ids } => {
+                let tx = db.write_transaction()?;       // nobody else writes from here on; dropped without `commit` it rolls back
+                let commit = run.commit(tx.state()?.as_deref(), tx.rows(ids.as_deref())?, merge)?;
+                tx.write(&commit)?;                     // put, remove, gone to the Trash, state
+                tx.commit()?;
+                run.stored()?;
+            }
+            Step::Wait { seconds } => std::thread::sleep(std::time::Duration::from_secs(seconds.into())),
+            Step::Done(report) => return Ok(report),
+        }
+    }
+}
+```
 
 ## What happens when
 
@@ -237,8 +299,8 @@ fn after_wipe(account_id: &str, &Product, &RecordsKey, Option<&[u8]>, Vec<Row>, 
 
 ## The device id
 
-A random UUID, made on this device and kept outside every backup and every move to another phone. No id beside the rows (a phone that was put back
-from a copy): make a new one. Two devices with the same id take each other's edits for their own and lose them.
+A random UUID, made on this device and kept outside every backup and every move to another phone (upper or lower case). No id beside the rows (a phone
+that was put back from a copy): make a new one. Two devices with the same id take each other's edits for their own and lose them.
 
 ## Emptying the account
 
@@ -261,7 +323,8 @@ the account on it.
 
 ## Another account
 
-A state belongs to one account; `RecordsRun` refuses another (`other_account`) before anything is sent. Signing out: remove rows and state, or
+A state belongs to one account; `RecordsRun` refuses another (`other_account`) before anything is sent. `account_id` is the user id the server gives at
+sign-in, always in the same spelling: it is compared as text. Signing out: remove rows and state, or
 `records_start_over` when the product keeps its data on the device. Bodies then go to the next account only when the person turns sync on there.
 
 ## Sealing
