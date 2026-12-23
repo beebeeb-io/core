@@ -210,8 +210,8 @@ enum OtpSyncOutcome { UpToDate, ReadOnly { reason: String }, NotEnabled, SignedO
     // When only some do not open it is not KeyChanged: they are left alone and nothing is wiped.
     // SignedOut: also when the account has a new key and this phone still holds the old one; signing in again gives it.
     // This phone took its codes off the account and the answer got lost: UpToDate, and sync is off afterwards. Nothing is asked.
-    // Trouble: nothing is lost, run again later. The codes of beebeeb-records, "offline" (it gave up after several tries), "storage" (the vault
-    // file could not be written), and "vault", "bad_state" and "internal" for faults of our own.
+    // Trouble: nothing is lost, run again later. The codes of beebeeb-records ("server": it kept failing after several tries),
+    // "storage" (the vault file could not be written), and "vault", "bad_state" and "internal" for faults of our own.
     // A run that is overtaken (sync was turned off, or another process ran one) stops by itself and gives the outcome that stands in sync_state.
 struct OtpSyncState { on: bool, user_id: Option<String>, last_synced_ms: Option<i64>, waiting: u32, outcome: Option<OtpSyncOutcome> }
     // user_id: the account these codes last synced with; stays after sync_off and signing out, gone after erase_all
