@@ -43,7 +43,7 @@ pub fn answer_emptied(state: Option<&[u8]>, rows: Vec<Row>, send_again: bool) ->
     let mut table = Table::new(&rows)?;
     for id in table.ids() {
         let Some(row) = table.get(id) else { continue };
-        if row.body.is_none() || (!send_again && !row.edited()) {
+        if row.body.is_none() || (!send_again && !row.changed()) {
             table.remove(id);
         } else {
             let mut row = row.clone();

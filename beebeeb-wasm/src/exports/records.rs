@@ -17,7 +17,7 @@ use super::auth_flow::to_js;
 // What the functions below take and give, for the generated `.d.ts`.
 #[wasm_bindgen(typescript_custom_section)]
 const RECORDS_TS: &'static str = r#"
-/** `id`: a lower-case UUID (`recordsNewId`). `body`: the product's own bytes, `null` for a record deleted here. `sync`: bytes of core, empty for a new row; store them unchanged. They hold a readable copy of the last body this device and the account agreed on, also while `body` is `null`: protect them exactly like `body` (same encryption, never in a log). */
+/** `id`: a lower-case UUID (`recordsNewId`). `body`: the product's own bytes, `null` for a record deleted here. `sync`: bytes of core, empty for a new row; store them unchanged. They hold readable copies of what was sent without an answer and of the last body this device and the account agreed on, also while `body` is `null`: protect them exactly like `body` (same encryption, never in a log). */
 export type RecordRow = { id: string; body: Uint8Array | null; sync: Uint8Array };
 
 /** `body` is JSON text. Send it with the session of the run's account, and `confirmToken` as `X-Confirm-Token`. Another account is signed in by now, or nobody: do not send it, drop the run. Look every time, also after a `wait`. */

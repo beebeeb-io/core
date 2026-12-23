@@ -65,9 +65,9 @@ impl Merge for MergerAdapter<'_> {
 }
 
 /// One record as the app stores it: a lower-case UUID (`records_new_id`), the product's bytes (nil: deleted here) and
-/// the bytes of this crate (empty for a new row). `sync` holds a readable copy of the last body this device and the
-/// account agreed on, also while `body` is nil: protect it exactly like `body` (same encryption, same file protection,
-/// never in a log).
+/// the bytes of this crate (empty for a new row). `sync` holds readable copies of the last body this device and the
+/// account agreed on and of what was sent since without an answer, also while `body` is nil: protect it exactly like
+/// `body` (same encryption, same file protection, never in a log).
 #[derive(uniffi::Record)]
 pub struct RecordRow {
     pub id: String,

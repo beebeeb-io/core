@@ -407,6 +407,8 @@ mod tests {
         let edit = Edit {
             counter: 3,
             device: Uuid::from_bytes([2; 16]),
+            version: [5; 8],
+            below: Vec::new(),
             body: Zeroizing::new(b"body".to_vec()),
         };
         BASE64.encode(crate::seal::seal(&key(), id(text).unwrap(), &edit).unwrap())

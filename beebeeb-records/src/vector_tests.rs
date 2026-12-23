@@ -35,6 +35,10 @@ struct Record {
     id: String,
     counter: String,
     device: String,
+    /// The version ids below it, the nearest first.
+    below: Vec<String>,
+    /// Its own version id: random in real life.
+    version: String,
     nonce: String,
     envelope_len: usize,
     envelope_sha256: String,
@@ -105,6 +109,8 @@ fn every_record_seals_to_the_same_bytes_and_opens() {
         let edit = Edit {
             counter: row.counter.parse().unwrap(),
             device: uuid(&row.device),
+            version: bytes(&row.version).try_into().unwrap(),
+            below: row.below.iter().map(|id| bytes(id).try_into().unwrap()).collect(),
             body: Zeroizing::new(body),
         };
         let key = key(&vectors, &row.product);

@@ -26,7 +26,7 @@ pub use after::{Wipe, after_wipe, answer_emptied, behind, start_over, wipe_reque
 pub use local::{Row, row_waiting};
 pub use reconcile::Merge;
 pub use run::{Outcome, Report, Run, RunConfig, Step};
-pub use seal::{Edit, MAX_BODY_BYTES, OpenError, Product, RecordsKey, open, seal};
+pub use seal::{Edit, MAX_BODY_BYTES, OpenError, Product, RecordsKey, VersionId, open, seal};
 pub use table::Commit;
 pub use wire::{Answer, Request};
 
