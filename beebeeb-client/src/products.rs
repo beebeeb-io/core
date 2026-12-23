@@ -11,7 +11,8 @@
 //!   again is for the caller, who knows its id.
 //! - **401.** An answer like any other, and the client acts on it as on every other request: an app that runs core's lock
 //!   is left with a closed vault, and `EngineEvent::SessionExpired` goes out. [`Client::device_revoked`] says whether
-//!   somebody signed this device out. Being suspended (403 `account_suspended`) is for the app to act on.
+//!   somebody signed this device out, and what to do then. Being suspended (403 `account_suspended`) is for the app to
+//!   act on.
 //! - **The lock.** These calls are work: they run while the screen is locked, and not on a closed vault. For what a
 //!   person does in the window the app asks [`Client::check_call`] first.
 
@@ -55,40 +56,56 @@ const ANSWER_HEADERS: [&str; 10] = [
     "x-request-id",
 ];
 
-/// The parts of the API that are not a product. They have calls of their own in this crate, with rules a bare request
-/// would go around: the step-up, the lock, the backups folder.
-const OTHER_AREAS: [&str; 31] = [
+/// The parts of the API that are not a product. A bare request there would go around the rules of the calls this crate
+/// has for them: the step-up, the lock, the backups folder. The routes of an administrator are refused by their word, see
+/// [`is_product_path`].
+const OTHER_AREAS: [&str; 46] = [
     "account",
-    "admin",
+    "activity",
+    "announcements",
     "auth",
     "backups",
     "billing",
     "breach",
     "clients",
+    "contacts",
+    "coupons",
     "devices",
     "f",
+    "feature-flags",
     "file-requests",
     "files",
     "folder-digests",
+    "import",
     "index",
+    "legal",
     "live",
     "me",
     "notifications",
     "onboarding",
     "opaque",
+    "p",
     "preferences",
     "products",
     "r",
     "records",
     "recovery",
+    "referrals",
+    "reports",
     "search-index",
     "services",
     "shared-folders",
     "shares",
+    "storage-regions",
+    "support",
+    "surveys",
     "sync",
     "tokens",
     "transfer",
     "uploads",
+    "version-settings",
+    "webhooks",
+    "workspaces",
 ];
 
 /// One request to a product.
@@ -97,7 +114,7 @@ pub struct ProductRequest {
     pub method: Method,
     /// From `/api/v1/` on, with its query: `/api/v1/twofa/…`, `/api/v1/records/…`, `/api/v1/devices…`,
     /// `/api/v1/products` or `/api/v1/live/ticket`. Never an address. Values in the query are percent-encoded; a part of
-    /// the path has only letters, digits, `-`, `_`, `.` and `~`.
+    /// the path has only letters, digits, `-`, `_`, `.` and `~`, and is never `admin`.
     pub path: String,
     /// `Accept`, `Content-Type`, `If-Match`, `If-None-Match`, `Range`, `X-Chunk-Sha256`, `X-Confirm-Token` and
     /// `X-Download-Key`, each once. A body without a `Content-Type` is JSON.
@@ -260,7 +277,8 @@ fn are_caller_headers(headers: &[Header]) -> bool {
 }
 
 /// Whether this is a path of a product, and one that every server on the way reads the same: no address, no step up,
-/// no empty part, no backslash, and nothing percent-encoded in the path, so no slash or dot in disguise.
+/// no empty part, no backslash, and nothing percent-encoded in the path, so no slash or dot in disguise. Never one for an
+/// administrator either, whichever area it is in.
 fn is_product_path(whole: &str) -> bool {
     if whole.len() > MAX_PATH_BYTES {
         return false;
@@ -273,7 +291,7 @@ fn is_product_path(whole: &str) -> bool {
         return false;
     };
     let parts: Vec<&str> = path.split('/').collect();
-    parts.iter().all(|part| is_plain_part(part))
+    parts.iter().all(|part| is_plain_part(part) && *part != "admin")
         && query.is_none_or(is_plain_query)
         && match parts.as_slice() {
             ["products"] | ["live", "ticket"] | ["devices", ..] | ["records", _, ..] => true,
@@ -391,6 +409,11 @@ mod tests {
             "/api/v1/auth/logout",
             "/api/v1/account/devices",
             "/api/v1/admin/twofa/overview",
+            "/api/v1/twofa/admin/x",
+            "/api/v1/devices/admin",
+            "/api/v1/legal/admin/x",
+            "/api/v1/contacts/resolve",
+            "/api/v1/version-settings/x",
             "/api/v1/files/x",
             "/api/v1/uploads/x",
         ] {
