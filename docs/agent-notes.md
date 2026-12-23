@@ -695,8 +695,8 @@ Wire conventions the server must match:
 - `POST …/{id}/approve` body: `{via, proof, approver_key?, nonce, ciphertext}` (key) or `{via: "none", name?}` + `X-Confirm-Token`.
 - Redirect: the approve answer's `redirect_to` is `<redirect_uri>?code=<code>&state=<handoff_id>`, the deny answer's
   `<redirect_uri>?error=access_denied&state=<handoff_id>`, as does the 403 `product_off` to an approve.
-  The approver passes one on (`ApprovalStep::Approved`, `Approval::denied_redirect_to`, WASM `redirectTo`) only when it runs on the new device itself (`from_authorize_url`) and
-  the address is one an app registers, with this request's `state`; the page opens nothing else.
+  The approver passes one on (`ApprovalStep::Approved`, `Approval::denied_redirect_to`, WASM `redirectTo`) only when it runs
+  on the new device itself (`from_authorize_url`) and the address is one an app registers, with this request's `state`; the page opens nothing else.
 - The page: `SignIn::on_started` puts the QR text after `#` of the answer's `authorization_uri` only when that is `/authorize` on
   `ClientInfo::account_origin` (none: `ACCOUNT_PAGE_ORIGIN`), an app setting that never comes from the server. The addresses are
   compared as text (`account_signin/page.rs`), so the server sends the origin exactly as the app has it: lower case, no default
