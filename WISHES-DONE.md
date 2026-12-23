@@ -90,6 +90,37 @@ sealed with `seal_for_device`.
 - `is_device_request_qr(text: String, app_origins: Vec<String>) -> bool`
 - `device_socket_path() -> String`, `masked_address(address: String) -> String`
 
+How an app uses them. Only `ApprovalFlow::on_response` is slow, and only on the first answer after `approve`: it proves the password, so call it off
+the main thread.
+
+- `ApprovalFlow`: `new(code)`, `start`, `on_lookup_response`, then `approve` and `on_response` until `Approved`, or `deny` and `on_deny_response`. One
+  object for the whole request: do not make a new one for each try.
+  - An error of `approve`, or of `on_response` before the claim (`POST /api/v1/auth/cli-session`) was handed out: the request is under review again,
+    so `approve` with the next password, or `deny`. The object holds no password and no master key meanwhile. `code_matches` is true again too.
+  - An error after that: it is over, and every next call answers `wrong_state`. An answer of 5xx (`server`) to `POST /api/v1/auth/cli-authorize` can
+    also come from something in between: say the same as for `result_unknown`.
+  - `on_deny_response`: after any error but `request_not_found` the request can be denied or approved again.
+- `on_unanswered`: when no answer came to the request that `approve`, `on_response` or `deny` gave; not when an answer came. It returns when the
+  request is under review again, and fails with `result_unknown` when the claim was sent: the request is over and the other device can have the
+  keys. Do not send the request again by hand. To the look-up it answers `wrong_state`: make a new `ApprovalFlow`.
+- `RequesterFactsFfi`: `client_version` is what the device says about itself, like its name. `unusual_place` and `same_network` are measured by the
+  server; none is "not known", never "no".
+- `DeviceRequestEventFfi::Approved`: store the session and the key at once; the frame comes only once. `approved_by` is cleaned (one line, no invisible
+  characters, at most 64 characters) and none when nothing is left. It is a hint from the server, not proof: show it, decide nothing with it.
+- `is_device_request_qr`: on every scanned text. `app_origins` is the app's own setting, `https://<host>` or `https://<host>:<port>` in lower case and
+  without a slash at the end; `http://localhost:<port>` only in a development build. Only the address that the asking device shows
+  (`verification_uri`: `<origin>/cli-auth`, nothing after it) is a yes. A yes opens the page where the code is typed, nothing more. Do not log or keep
+  the text of a QR that is a no.
+- `device_socket_path`: relative to the API base, for the socket on which `DeviceRequestFlow::init_frame` is the first message.
+- `masked_address`: `203.0.113.x`, `2001:db8:85a3:…`; empty for a text that is no address, so leave the row out then. A short IPv6 address such as
+  `::1` stays as it is.
+
+Not made:
+
+- The code inside the QR (P 19): a picture can be passed on, so the code is typed by the person who sees the screen of the asking device.
+- `beebeeb-link:v3:` texts are a no in `is_device_request_qr`: neither package approves those requests, and the code of such a request is not the one
+  the page takes. An app that does gives the text to `AccountApprovalFlow::from_scan`, which refuses any other text.
+
 ## Creating and recovering an account (A 7, 8, 9, 28, 29; P 10, 11, 12)
 
 `src/signup_flow.rs`
@@ -193,3 +224,9 @@ Answers and plans:
 - Any answer with the session: `error` is `account_deleted`, with 401 or 403, when the session ended because the account was deleted. Without it that is `Ended`.
 - `GET /api/v1/billing/plans`: `plans[].store_products.google_play.<app>.monthly` and `.yearly`, the product ids. `<app>` is the id the app gives
   `offers_merge`. The same under `store_products.apple` for other apps than `pass-ios` and `mobile-ios`.
+
+Other devices:
+
+- `GET /api/v1/auth/cli-pubkey`: `request.unusual_place` and `request.same_network` (true or false), beside `request.ip` and `request.country`.
+- The last frame on the socket `/api/v1/auth/cli`: `approved_by` (a text, the name of the approving device), at the top beside `nonce_b64`,
+  `encrypted_payload_b64` and `browser_ecdh_public_b64`.
