@@ -341,7 +341,7 @@ fn sync(db: &mut Db, http: &Http, config: RunConfig, merge: &dyn Merge) -> Resul
 - **Deleted here, changed there**: the change wins, the record is back here. **Deleted there, changed here**: the change wins and is sent again.
 - **An answer got lost**: the record on the account that this device wrote itself is recognised and never merged with its own next edit.
 - **Deleted there, not changed here**: it comes in `gone`, never away without a word.
-- **Away for longer than 30 days** (`410`): everything is read again. What the account no longer has and was not changed here comes in `gone`;
+- **Away for longer than 30 days, or more than 20,000 deletes ago** (`410`): everything is read again. What the account no longer has and was not changed here comes in `gone`;
   what was changed here is sent as new.
 - **The account was emptied from another device** and is still empty: nothing is sent, nothing is removed, also no new record, before the person
   answered (`EmptiedElsewhere`). When there are records again that open with this key, nobody is asked: both sides are joined. A record that is on both
