@@ -91,6 +91,8 @@ struct Server {
     deletes_down: Cell<bool>,
     puts_conflict: Cell<bool>,
     gated: Cell<bool>,
+    /// The fixed vault id belongs to a vault this account does not see.
+    fixed_taken: Cell<bool>,
 }
 
 impl Server {
@@ -125,7 +127,8 @@ impl Server {
             }
             ("POST", ["vaults"]) => {
                 let id = uuid(&body["id"]).unwrap();
-                if vaults.iter().any(|v| v.id == id) {
+                let taken = self.fixed_taken.get() && id == keys().ids.vault_id();
+                if taken || vaults.iter().any(|v| v.id == id) {
                     return (409, Value::Null);
                 }
                 vaults.push(Vault {
@@ -268,7 +271,8 @@ fn entries(s: &Server) -> Vec<(Uuid, Uuid, KeyEntry)> {
         let Ok(key) = unwrap_vault_key(&root, &v.id, &bytes(&json!(v.wrapped_key)).unwrap()) else {
             continue;
         };
-        open_vault_meta(&key, &v.id, &bytes(&json!(v.meta)).unwrap()).unwrap();
+        let meta = open_vault_meta(&key, &v.id, &bytes(&json!(v.meta)).unwrap()).unwrap();
+        assert!(meta.name == VAULT_NAME || meta.name == "Mine");
         for (id, (_, c)) in &v.items {
             let (entry, _) = open_item(&key, &v.id, id, &bytes(&json!(c)).unwrap()).expect("every item opens");
             out.push((v.id, *id, entry));
@@ -375,7 +379,7 @@ fn a_new_account_gets_one_vault_and_one_entry_with_the_fixed_ids() {
 }
 
 #[test]
-fn two_clients_at_once_end_with_one_entry_under_the_servers_vault_key() {
+fn two_clients_at_once_end_with_one_entry_in_one_vault() {
     let s = Server::default();
     let (d1, d2) = (draft(), draft());
     let m = &account().master;
@@ -383,8 +387,7 @@ fn two_clients_at_once_end_with_one_entry_under_the_servers_vault_key() {
     assert_eq!(a.unwrap(), KeyEntryStatus::Stored);
     assert_eq!(b.unwrap(), KeyEntryStatus::Stored);
     assert_eq!(s.vaults.borrow().len(), 1);
-    let winner = s.vaults.borrow()[0].wrapped_key.clone();
-    assert!(winner == b64(&d1.wrapped_key) || winner == b64(&d2.wrapped_key));
+    assert_eq!(s.vaults.borrow()[0].id, keys().ids.vault_id());
     assert_eq!(entries(&s).len(), 1);
     assert_eq!(
         s.writes().iter().filter(|w| w.starts_with("POST")).count(),
@@ -409,7 +412,11 @@ fn a_new_field_from_two_clients_is_one_field() {
     assert_eq!(b.unwrap(), KeyEntryStatus::Stored);
     let all = entries(&s);
     assert_eq!(all.len(), 1);
-    assert_eq!(all[0].0, vault, "the own vault that exists is used");
+    assert_eq!(
+        all[0].0,
+        keys().ids.vault_id(),
+        "the words go into a vault of their own"
+    );
     for name in ["Master key", "Email", "API base", "User ID", "Password"] {
         assert_eq!(count(&all[0].2, name), 1, "{name}");
     }
@@ -417,7 +424,7 @@ fn a_new_field_from_two_clients_is_one_field() {
 }
 
 #[test]
-fn values_already_there_are_never_replaced() {
+fn values_of_an_entry_without_the_words_are_kept_in_the_new_one() {
     let s = Server::default();
     let vault = Uuid::new_v4();
     add_vault(&s, vault, 1);
@@ -429,9 +436,10 @@ fn values_already_there_are_never_replaced() {
     assert!(block_on(reveal(&&s, &account().master)).unwrap().is_none());
     assert_eq!(put_words(&s, "new@beebeeb.io").unwrap(), KeyEntryStatus::Stored);
     let entry = &entries(&s)[0].2;
-    assert_eq!(entry.field("Email"), Some("old@beebeeb.io"));
+    assert_eq!(entry.field("Email"), Some("new@beebeeb.io"));
+    assert_eq!(entry.field("Email (2)"), Some("old@beebeeb.io"));
     assert_eq!(entry.field("Password"), Some("kept"));
-    assert_eq!(entry.field("Master key"), Some("not the words"));
+    assert_eq!(entry.field("Master key (2)"), Some("not the words"));
     assert!(shown(&s));
 }
 
@@ -447,29 +455,58 @@ fn wrong_words_make_no_request() {
 }
 
 #[test]
-fn a_vault_others_can_open_gets_nothing() {
+fn the_words_go_into_no_vault_that_was_there() {
     let s = Server::default();
     let (shared_vault, own) = (Uuid::new_v4(), Uuid::new_v4());
     add_vault(&s, shared_vault, 2);
     add_vault(&s, own, 1);
     assert_eq!(put_words(&s, "a@beebeeb.io").unwrap(), KeyEntryStatus::Stored);
-    assert_eq!(entries(&s)[0].0, own);
-
-    // Only shared vaults: a new one, not under the fixed id (that is for a first vault).
-    let s = Server::default();
-    add_vault(&s, shared_vault, 2);
-    assert_eq!(put_draft(&s, &draft()).unwrap(), KeyEntryStatus::Stored);
     let all = entries(&s);
-    assert_eq!(all.len(), 1);
-    assert!(all[0].0 != shared_vault && all[0].0 != keys().ids.vault_id());
+    assert_eq!((all.len(), all[0].0), (1, keys().ids.vault_id()));
 
-    // An entry without words in a shared vault is left alone.
+    // Also not into one with the fixed id, whatever the role.
+    for role in ["owner", "editor"] {
+        let s = Server::default();
+        add_vault(&s, keys().ids.vault_id(), 1);
+        s.vaults.borrow_mut()[0].role = role;
+        assert_eq!(put_draft(&s, &draft()).unwrap(), KeyEntryStatus::Stored);
+        let all = entries(&s);
+        assert_eq!(all.len(), 1);
+        assert!(all[0].0 != keys().ids.vault_id());
+    }
+
+    // An entry without words in a shared vault stays; what it holds is in the new one too.
     let s = Server::default();
     add_vault(&s, shared_vault, 2);
-    add_item(&s, shared_vault, Uuid::new_v4(), &old_entry(false, None, None));
-    assert_eq!(code(put_words(&s, "a@beebeeb.io")), "failed");
-    assert_eq!(put_draft(&s, &draft()).unwrap(), KeyEntryStatus::NotStored);
-    assert!(s.writes().is_empty());
+    add_item(&s, shared_vault, Uuid::new_v4(), &old_entry(false, None, Some("kept")));
+    assert_eq!(put_words(&s, "a@beebeeb.io").unwrap(), KeyEntryStatus::Stored);
+    let all = entries(&s);
+    assert_eq!(all.len(), 2);
+    for (vault, _, entry) in &all {
+        assert_eq!(entry.has_words(), *vault != shared_vault);
+        assert_eq!(entry.field("Password"), Some("kept"));
+    }
+}
+
+#[test]
+fn words_stored_in_an_older_vault_stay_there() {
+    let s = Server::default();
+    let vault = Uuid::new_v4();
+    add_vault(&s, vault, 1);
+    add_item(&s, vault, Uuid::new_v4(), &old_entry(true, None, None));
+    assert_eq!(put_draft(&s, &draft()).unwrap(), KeyEntryStatus::Stored);
+    assert_eq!(put_words(&s, "a@beebeeb.io").unwrap(), KeyEntryStatus::Stored);
+    let all = entries(&s);
+    assert_eq!((all.len(), all[0].0), (1, vault));
+    assert_eq!(s.vaults.borrow().len(), 1);
+}
+
+#[test]
+fn a_fixed_id_the_server_refuses_and_does_not_list_gives_way_to_a_random_one() {
+    let s = Server::default();
+    s.fixed_taken.set(true);
+    assert_eq!(put_words(&s, "a@beebeeb.io").unwrap(), KeyEntryStatus::Stored);
+    assert!(entries(&s)[0].0 != keys().ids.vault_id());
 }
 
 #[test]
@@ -589,7 +626,8 @@ fn a_deleted_entry_comes_back_only_when_the_words_are_typed_again() {
     assert_eq!(s.writes().len(), writes);
     assert_eq!(put_words(&s, "a@beebeeb.io").unwrap(), KeyEntryStatus::Stored);
     let all = entries(&s);
-    assert_eq!((all.len(), all[0].0, all[0].1), (1, vault, item));
+    assert_eq!((all.len(), all[0].1), (1, item));
+    assert!(all[0].0 != vault, "in a vault of its own");
 }
 
 #[test]
@@ -603,6 +641,7 @@ fn failures_reach_the_host_as_codes() {
     s.offline.set(false);
     s.puts_conflict.set(true);
     assert_eq!(code(put_words(&s, "a@beebeeb.io")), "busy");
+    assert_eq!(s.vaults.borrow().len(), 1, "one vault for every try of a call");
 }
 
 #[test]

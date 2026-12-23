@@ -6,8 +6,13 @@
 //!   another member or an open invite.
 //! - Travel mode on, or not known: nothing is created, the answer is `Hidden`.
 //! - Another client was first (409, or a vault gone under our feet): load again, [`TRIES`] times,
-//!   then `busy`. A vault that exists keeps the key the server has.
+//!   then `busy`.
 //! - A deleted entry stays deleted unless the person adds the words again ([`store_words`]).
+//! - The words go into a vault made here for them, with a key of its own, and into no other vault: not
+//!   into one that was there already, and not into an entry without them. What such an entry holds is
+//!   folded into the new one. Words an entry already holds stay where they are.
+//! - The vault has the fixed id when the account has none under it, so two clients meet on one; else a
+//!   random one. The entry in it has the fixed item id, which is how a deleted one is recognised.
 //! - Before an entry is removed, the winner is written, also when nothing in it changed: its new
 //!   revision refuses a client that is removing the winner at the same moment.
 
@@ -30,6 +35,8 @@ const VAULTS: &str = "/v1/pass/vaults";
 const SETTINGS: &str = "/v1/pass/settings";
 /// Rounds of load and write before the answer is `busy`.
 pub const TRIES: usize = 4;
+/// The name of the vault made for the entry.
+const VAULT_NAME: &str = "Beebeeb";
 
 /// What Settings shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,31 +65,30 @@ fn failed<E>(_: E) -> AccountError {
     FAILED
 }
 
-/// Whether the entry is there. Several own entries are folded on the way, as far as that succeeds.
+/// Whether the entry is there. Several own entries are folded on the way into one that holds the
+/// words, as far as that succeeds.
 pub async fn status<H: AccountHttp>(http: &H, master: &MasterKey, now_ms: i64) -> Result<KeyEntryStatus> {
     let keys = Keys::derive(master)?;
     for _ in 0..TRIES {
-        let state = match load(http, &keys).await? {
+        let state = match load(http, &keys, master, None).await? {
             Load::Hidden => return Ok(KeyEntryStatus::Hidden),
             Load::Moved => continue,
             Load::Ready(state) => state,
         };
-        let stored = state.entries.iter().any(|f| f.entry.proven_words(master).is_some());
+        let Some(first) = pick_proven(&state.entries) else {
+            return Ok(KeyEntryStatus::NotStored);
+        };
         if state.entries.len() > 1 {
             // Best effort: the answer does not depend on it, and the next call folds what is left.
-            let _ = write(http, &keys, master, state, None, now_ms).await;
+            let _ = update(http, &keys, state, first, None, now_ms).await;
         }
-        return Ok(if stored {
-            KeyEntryStatus::Stored
-        } else {
-            KeyEntryStatus::NotStored
-        });
+        return Ok(KeyEntryStatus::Stored);
     }
     Err(BUSY)
 }
 
 /// Stores the new account's draft, or completes the entry that is already there. `NotStored` when the
-/// entry was deleted on purpose (or sits, without words, in a vault others can open).
+/// entry was deleted on purpose.
 pub async fn store_draft<H: AccountHttp>(
     http: &H,
     master: &MasterKey,
@@ -91,13 +97,12 @@ pub async fn store_draft<H: AccountHttp>(
 ) -> Result<KeyEntryStatus> {
     let keys = Keys::derive(master)?;
     let key = unwrap_vault_key(&keys.root, &draft.vault_id, &draft.wrapped_key).map_err(failed)?;
-    let (entry, item_key) = open_item(&key, &draft.vault_id, &draft.item_id, &draft.ciphertext).map_err(failed)?;
+    let (entry, _) = open_item(&key, &draft.vault_id, &draft.item_id, &draft.ciphertext).map_err(failed)?;
     let words = entry.proven_words(master).ok_or(FAILED)?;
     let ours = Ours {
         entry: &entry,
         words,
-        item_key,
-        draft: Some(draft),
+        typed: false,
     };
     store(http, &keys, master, &ours, now_ms).await
 }
@@ -127,8 +132,7 @@ pub async fn store_words<H: AccountHttp>(
     let ours = Ours {
         entry: &entry,
         words,
-        item_key: None,
-        draft: None,
+        typed: true,
     };
     match store(http, &keys, master, &ours, account.now_ms).await? {
         KeyEntryStatus::NotStored => Err(FAILED),
@@ -141,17 +145,12 @@ pub async fn store_words<H: AccountHttp>(
 pub async fn reveal<H: AccountHttp>(http: &H, master: &MasterKey) -> Result<Option<Zeroizing<String>>> {
     let keys = Keys::derive(master)?;
     for _ in 0..TRIES {
-        let state = match load(http, &keys).await? {
+        let mut state = match load(http, &keys, master, None).await? {
             Load::Hidden => return Ok(None),
             Load::Moved => continue,
             Load::Ready(state) => state,
         };
-        let first = pick(&candidates(&state.entries));
-        let winner = first.map(|i| &state.entries[i]);
-        return Ok(winner
-            .into_iter()
-            .chain(&state.entries)
-            .find_map(|f| f.entry.proven_words(master)));
+        return Ok(pick_proven(&state.entries).and_then(|i| state.entries[i].words.take()));
     }
     Err(BUSY)
 }
@@ -169,12 +168,22 @@ impl Keys {
     }
 }
 
-/// What a store call brings: a draft, or typed words. `words` are proven.
+/// What a store call brings. `words` are proven.
 struct Ours<'a> {
     entry: &'a KeyEntry,
     words: Zeroizing<String>,
-    item_key: Option<ItemKey>,
-    draft: Option<&'a KeyEntryDraft>,
+    /// The person typed them now: that also brings back a deleted entry.
+    typed: bool,
+}
+
+/// What one store call did in its earlier rounds.
+#[derive(Default)]
+struct Made {
+    /// The vault it made for the entry. A later round uses it again.
+    vault: Option<(Uuid, VaultKey)>,
+    /// Another client made the vault with the fixed id first.
+    refused: bool,
+    waited: bool,
 }
 
 struct OwnVault {
@@ -189,13 +198,17 @@ struct Found {
     revision: i64,
     entry: KeyEntry,
     item_key: Option<ItemKey>,
+    /// Its words that open this account.
+    words: Option<Zeroizing<String>>,
 }
 
 struct State {
     vaults: Vec<OwnVault>,
     entries: Vec<Found>,
-    /// Vault and revision of a deleted entry at the fixed id.
-    tombstone: Option<(Uuid, i64)>,
+    /// An entry with the fixed id was deleted.
+    deleted: bool,
+    /// The account has a vault with the fixed id, in any role.
+    has_fixed_vault: bool,
 }
 
 impl State {
@@ -248,7 +261,8 @@ fn b64(raw: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(raw)
 }
 
-async fn load<H: AccountHttp>(http: &H, keys: &Keys) -> Result<Load> {
+/// `known` are words already proven, so the (slow) proof is not repeated for them.
+async fn load<H: AccountHttp>(http: &H, keys: &Keys, master: &MasterKey, known: Option<&str>) -> Result<Load> {
     let (status, body) = call(http, "GET", VAULTS, None).await?;
     if !ok(status) {
         return Err(FAILED);
@@ -261,13 +275,15 @@ async fn load<H: AccountHttp>(http: &H, keys: &Keys) -> Result<Load> {
     let mut state = State {
         vaults: Vec::new(),
         entries: Vec::new(),
-        tombstone: None,
+        deleted: false,
+        has_fixed_vault: false,
     };
     for row in list(&body, "vaults")? {
+        let id = uuid(&row["id"])?;
+        state.has_fixed_vault |= id == keys.ids.vault_id();
         if row["role"] != "owner" {
             continue;
         }
-        let id = uuid(&row["id"])?;
         let key = bytes(&row["wrapped_key"]).and_then(|w| unwrap_vault_key(&keys.root, &id, &w).ok());
         if let Some(key) = &key {
             let (status, items) = call(http, "GET", &format!("{VAULTS}/{id}/items?since=0"), None).await?;
@@ -281,9 +297,7 @@ async fn load<H: AccountHttp>(http: &H, keys: &Keys) -> Result<Load> {
                 let item_id = uuid(&item["id"])?;
                 let revision = item["revision"].as_i64().ok_or(FAILED)?;
                 if item["deleted"] == true {
-                    if item_id == keys.ids.item_id() {
-                        state.tombstone = Some((id, revision));
-                    }
+                    state.deleted |= item_id == keys.ids.item_id();
                     continue;
                 }
                 // An item this build cannot open is not the entry it looks for.
@@ -296,6 +310,7 @@ async fn load<H: AccountHttp>(http: &H, keys: &Keys) -> Result<Load> {
                         vault: id,
                         id: item_id,
                         revision,
+                        words: proven(&entry, master, known),
                         entry,
                         item_key,
                     });
@@ -316,34 +331,62 @@ async fn shared<H: AccountHttp>(http: &H, vault: Uuid) -> Result<bool> {
     Ok(list(&body, "members")?.len() > 1 || body["invites"].as_array().is_some_and(|i| !i.is_empty()))
 }
 
+fn candidate(f: &Found) -> Candidate<'_> {
+    Candidate {
+        vault: f.vault,
+        id: f.id,
+        entry: &f.entry,
+    }
+}
+
 fn candidates(entries: &[Found]) -> Vec<Candidate<'_>> {
-    entries
-        .iter()
-        .map(|f| Candidate {
-            vault: f.vault,
-            id: f.id,
-            entry: &f.entry,
+    entries.iter().map(candidate).collect()
+}
+
+/// Vault, id and revision of the entries that may be removed once another holds what they hold.
+async fn removable<H: AccountHttp>(http: &H, entries: &[Found]) -> Result<Vec<(Uuid, Uuid, i64)>> {
+    let mut free = Vec::new();
+    for f in entries {
+        if !shared(http, f.vault).await? {
+            free.push((f.vault, f.id, f.revision));
+        }
+    }
+    Ok(free)
+}
+
+/// Best effort: a removal that fails is done next time.
+async fn remove<H: AccountHttp>(http: &H, entries: Vec<(Uuid, Uuid, i64)>) {
+    for (vault, id, revision) in entries {
+        let path = format!("{VAULTS}/{vault}/items/{id}?base_revision={revision}");
+        let _ = call(http, "DELETE", &path, None).await;
+    }
+}
+
+/// The entry's words that open the account. See [`load`] for `known`.
+fn proven(entry: &KeyEntry, master: &MasterKey, known: Option<&str>) -> Option<Zeroizing<String>> {
+    known
+        .filter(|k| {
+            entry
+                .fields()
+                .iter()
+                .any(|f| f.name.starts_with(FIELD_WORDS) && normalize_phrase(&f.value).as_str() == *k)
         })
-        .collect()
+        .map(|k| Zeroizing::new(k.to_owned()))
+        .or_else(|| entry.proven_words(master))
 }
 
-/// Whether `entry` holds words that open the account. `known` are words already proven, so the
-/// (slow) proof is not repeated for them.
-fn has_proven(entry: &KeyEntry, master: &MasterKey, known: Option<&str>) -> bool {
-    known.is_some_and(|k| {
-        entry
-            .fields()
-            .iter()
-            .any(|f| f.name.starts_with(FIELD_WORDS) && normalize_phrase(&f.value).as_str() == k)
-    }) || entry.proven_words(master).is_some()
+/// The index of the entry the others are folded into: [`pick`]'s order among those with proven words.
+fn pick_proven(entries: &[Found]) -> Option<usize> {
+    let proven: Vec<usize> = (0..entries.len()).filter(|&i| entries[i].words.is_some()).collect();
+    let among: Vec<Candidate<'_>> = proven.iter().map(|&i| candidate(&entries[i])).collect();
+    pick(&among).map(|i| proven[i])
 }
 
-/// Adds what `ours` has and the entry lacks. A value that is there is never replaced: words that do
-/// not open the account keep their place and the proven ones are added beside them.
-fn complete(entry: &mut KeyEntry, ours: &Ours<'_>, master: &MasterKey, ids: &FixedIds, now_ms: i64) -> bool {
+/// Adds the account fields the entry lacks. A value that is there is never replaced.
+fn complete(entry: &mut KeyEntry, ours: &KeyEntry, ids: &FixedIds, now_ms: i64) -> bool {
     let missing = |name: &'static str| match entry.field(name) {
         Some(_) => None,
-        None => ours.entry.field(name),
+        None => ours.field(name),
     };
     let up = KeyEntryUpdate {
         words: None,
@@ -352,24 +395,7 @@ fn complete(entry: &mut KeyEntry, ours: &Ours<'_>, master: &MasterKey, ids: &Fix
         api_base: missing(FIELD_API_BASE),
         user_id: missing(FIELD_USER_ID),
     };
-    let mut changed = entry.apply(&up, ids, now_ms);
-    if !has_proven(entry, master, Some(&ours.words)) {
-        let words = KeyEntry::new(
-            &KeyEntryUpdate {
-                words: Some(&ours.words),
-                ..Default::default()
-            },
-            ids,
-            now_ms,
-        );
-        let beside = Candidate {
-            vault: Uuid::nil(),
-            id: Uuid::nil(),
-            entry: &words,
-        };
-        changed |= fold(entry, &[beside], ids, now_ms).changed;
-    }
-    changed
+    entry.apply(&up, ids, now_ms)
 }
 
 async fn put<H: AccountHttp>(http: &H, vault: Uuid, item: Uuid, sealed: &[u8], base: i64) -> Result<Option<()>> {
@@ -389,65 +415,49 @@ async fn store<H: AccountHttp>(
     ours: &Ours<'_>,
     now_ms: i64,
 ) -> Result<KeyEntryStatus> {
+    let mut made = Made::default();
     for _ in 0..TRIES {
-        match load(http, keys).await? {
+        let state = match load(http, keys, master, Some(&ours.words)).await? {
             Load::Hidden => return Ok(KeyEntryStatus::Hidden),
-            Load::Moved => {}
-            Load::Ready(state) => {
-                if let Some(status) = write(http, keys, master, state, Some(ours), now_ms).await? {
-                    return Ok(status);
-                }
-            }
+            Load::Moved => continue,
+            Load::Ready(state) => state,
+        };
+        let done = match pick_proven(&state.entries) {
+            Some(first) => update(http, keys, state, first, Some(ours), now_ms).await?,
+            // Deleted on purpose: only the person typing the words again brings it back.
+            None if state.deleted && !ours.typed => return Ok(KeyEntryStatus::NotStored),
+            None => create(http, keys, &state, ours, &mut made, now_ms).await?,
+        };
+        if done.is_some() {
+            return Ok(KeyEntryStatus::Stored);
         }
     }
     Err(BUSY)
 }
 
-/// One write on what was loaded. `None`: another client was first, load again.
-async fn write<H: AccountHttp>(
+/// Folds the others into the entry at `first`, which holds the words, and adds what it lacks of `ours`.
+/// `None`: another client was first, load again.
+async fn update<H: AccountHttp>(
     http: &H,
     keys: &Keys,
-    master: &MasterKey,
     mut state: State,
+    first: usize,
     ours: Option<&Ours<'_>>,
     now_ms: i64,
-) -> Result<Option<KeyEntryStatus>> {
-    let known = ours.map(|o| o.words.as_str());
-    let status = |stored: bool| {
-        if stored {
-            KeyEntryStatus::Stored
-        } else {
-            KeyEntryStatus::NotStored
-        }
-    };
-    let Some(first) = pick(&candidates(&state.entries)) else {
-        return match ours {
-            Some(ours) => create(http, keys, state, ours).await,
-            None => Ok(Some(KeyEntryStatus::NotStored)),
-        };
-    };
+) -> Result<Option<()>> {
     let mut winner = state.entries.swap_remove(first);
     if shared(http, winner.vault).await? {
-        let stored = std::iter::once(&winner)
-            .chain(&state.entries)
-            .any(|f| has_proven(&f.entry, master, known));
-        return Ok(Some(status(stored)));
+        return Ok(Some(()));
     }
-    let mut removable = Vec::new();
-    for loser in &state.entries {
-        if !shared(http, loser.vault).await? {
-            removable.push((loser.vault, loser.id, loser.revision));
-        }
-    }
-
+    let mut free = removable(http, &state.entries).await?;
     let before = winner.entry.to_json().map_err(failed)?;
     let report = fold(&mut winner.entry, &candidates(&state.entries), &keys.ids, now_ms);
-    removable.retain(|(v, i, _)| !report.keep.contains(&(*v, *i)));
+    free.retain(|(v, i, _)| !report.keep.contains(&(*v, *i)));
     let mut changed = report.changed;
     if let Some(ours) = ours {
-        changed |= complete(&mut winner.entry, ours, master, &keys.ids, now_ms);
+        changed |= complete(&mut winner.entry, ours.entry, &keys.ids, now_ms);
     }
-    if changed || !removable.is_empty() {
+    if changed || !free.is_empty() {
         let key = state.key(winner.vault)?;
         let item_key = winner.item_key.take().unwrap_or_else(ItemKey::generate);
         let seal = |entry: &KeyEntry| seal_item(key, &item_key, &winner.vault, &winner.id, entry);
@@ -455,11 +465,11 @@ async fn write<H: AccountHttp>(
             Ok(sealed) => sealed,
             // Too large to hold everything: leave every other entry where it is.
             Err(KeyEntryError::TooLarge) => {
-                removable.clear();
+                free.clear();
                 winner.entry = KeyEntry::from_json(&before).map_err(failed)?;
                 let ours = ours.ok_or(FAILED)?;
-                if !complete(&mut winner.entry, ours, master, &keys.ids, now_ms) {
-                    return Ok(Some(status(has_proven(&winner.entry, master, known))));
+                if !complete(&mut winner.entry, ours.entry, &keys.ids, now_ms) {
+                    return Ok(Some(()));
                 }
                 seal(&winner.entry).map_err(failed)?
             }
@@ -472,95 +482,74 @@ async fn write<H: AccountHttp>(
             return Ok(None);
         }
     }
-    // The server holds the winner with all their values. A removal that fails is done next time.
-    for (vault, id, revision) in removable {
-        let path = format!("{VAULTS}/{vault}/items/{id}?base_revision={revision}");
-        let _ = call(http, "DELETE", &path, None).await;
-    }
-    let stored =
-        has_proven(&winner.entry, master, known) || state.entries.iter().any(|f| has_proven(&f.entry, master, known));
-    Ok(Some(status(stored)))
+    // The server holds the winner with all their values.
+    remove(http, free).await;
+    Ok(Some(()))
 }
 
-/// No entry anywhere: add one to the first own vault without other members, else to a new "Personal".
+/// No entry holds the words: makes one in a new vault, with what the entries without them hold.
+/// `None`: another client was first, load again.
 async fn create<H: AccountHttp>(
     http: &H,
     keys: &Keys,
-    state: State,
+    state: &State,
     ours: &Ours<'_>,
-) -> Result<Option<KeyEntryStatus>> {
-    // Deleted on purpose: only the person typing the words again brings it back.
-    if ours.draft.is_some() && state.tombstone.is_some() {
-        return Ok(Some(KeyEntryStatus::NotStored));
-    }
-    let mut target = None;
-    // Where it was deleted first, so it comes back in its old place.
-    let old = state.tombstone.map(|(v, _)| v);
-    let order = state
-        .vaults
-        .iter()
-        .filter(|v| Some(v.id) == old)
-        .chain(state.vaults.iter().filter(|v| Some(v.id) != old));
-    for vault in order {
-        if vault.key.is_some() && !shared(http, vault.id).await? {
-            target = Some(vault.id);
-            break;
+    made: &mut Made,
+    now_ms: i64,
+) -> Result<Option<()>> {
+    if made.vault.is_none() {
+        // The other client's vault is there and its entry is on its way: look once more. Only an entry
+        // with the words shows that the vault is this account's own; without one it is left alone.
+        if made.refused && state.has_fixed_vault && !made.waited {
+            made.waited = true;
+            return Ok(None);
         }
-    }
-    let new_key;
-    let (vault, key) = match target {
-        Some(id) => (id, state.key(id)?),
-        None => {
-            // The fixed id is for a first vault only.
-            let id = if state.vaults.is_empty() {
-                keys.ids.vault_id()
-            } else {
-                Uuid::new_v4()
-            };
-            let (key, wrapped, meta) = match ours.draft.filter(|d| d.vault_id == id) {
-                Some(d) => (
-                    unwrap_vault_key(&keys.root, &id, &d.wrapped_key).map_err(failed)?,
-                    d.wrapped_key.clone(),
-                    d.encrypted_meta.clone(),
-                ),
-                None => {
-                    let key = VaultKey::generate();
-                    let meta = KeyVaultMeta {
-                        name: "Personal".into(),
-                        icon: String::new(),
-                        color: String::new(),
-                        extra: Default::default(),
-                    };
-                    let wrapped = wrap_vault_key(&keys.root, &id, &key).map_err(failed)?;
-                    let meta = seal_vault_meta(&key, &id, &meta).map_err(failed)?;
-                    (key, wrapped, meta)
-                }
-            };
-            let body = json!({ "id": id, "wrapped_key": b64(&wrapped), "encrypted_meta": b64(&meta) });
-            match call(http, "POST", VAULTS, Some(body)).await?.0 {
-                s if ok(s) => {}
-                // Another client made it: its key is the server's, read it from the list.
-                409 => return Ok(None),
-                _ => return Err(FAILED),
+        let id = if state.has_fixed_vault || made.refused {
+            Uuid::new_v4()
+        } else {
+            keys.ids.vault_id()
+        };
+        let key = VaultKey::generate();
+        let meta = KeyVaultMeta {
+            name: VAULT_NAME.into(),
+            icon: String::new(),
+            color: String::new(),
+            extra: Default::default(),
+        };
+        let wrapped = wrap_vault_key(&keys.root, &id, &key).map_err(failed)?;
+        let meta = seal_vault_meta(&key, &id, &meta).map_err(failed)?;
+        let body = json!({ "id": id, "wrapped_key": b64(&wrapped), "encrypted_meta": b64(&meta) });
+        match call(http, "POST", VAULTS, Some(body)).await?.0 {
+            s if ok(s) => made.vault = Some((id, key)),
+            409 => {
+                made.refused = true;
+                return Ok(None);
             }
-            new_key = key;
-            (id, &new_key)
+            _ => return Err(FAILED),
         }
-    };
+    }
+    let (vault, key) = made.vault.as_ref().ok_or(FAILED)?;
     let item = keys.ids.item_id();
-    let base = state.tombstone.filter(|(v, _)| *v == vault).map_or(0, |(_, r)| r);
-    let fresh;
-    let item_key = match &ours.item_key {
-        Some(k) => k,
-        None => {
-            fresh = ItemKey::generate();
-            &fresh
+    let item_key = ItemKey::generate();
+    let seal = |entry: &KeyEntry| seal_item(key, &item_key, vault, &item, entry);
+
+    let mut free = removable(http, &state.entries).await?;
+    let mut entry = KeyEntry::from_json(&ours.entry.to_json().map_err(failed)?).map_err(failed)?;
+    let report = fold(&mut entry, &candidates(&state.entries), &keys.ids, now_ms);
+    free.retain(|(v, i, _)| !report.keep.contains(&(*v, *i)));
+    let sealed = match seal(&entry) {
+        // Too large to hold everything: leave every other entry where it is.
+        Err(KeyEntryError::TooLarge) => {
+            free.clear();
+            seal(ours.entry).map_err(failed)?
         }
+        sealed => sealed.map_err(failed)?,
     };
-    let sealed = seal_item(key, item_key, &vault, &item, ours.entry).map_err(failed)?;
-    Ok(put(http, vault, item, &sealed, base)
-        .await?
-        .map(|()| KeyEntryStatus::Stored))
+    if put(http, *vault, item, &sealed, 0).await?.is_none() {
+        return Ok(None);
+    }
+    remove(http, free).await;
+    Ok(Some(()))
 }
 
 #[cfg(test)]

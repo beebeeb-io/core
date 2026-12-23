@@ -5,9 +5,10 @@
 //! AAD is invented for the bytes Pass already writes; the three labels below derive the ids of things
 //! made from now on.
 //!
-//! Order of use: find the entry among the items of the person's own vaults ([`pick`]), [`fold`] the
-//! others into it, [`KeyEntry::apply`] an update (words proven with [`prove_words`] first), seal it with
-//! [`seal_item`]. [`FixedIds`] gives the ids of a new vault, entry and field, so two clients that create
+//! Order of use: find the entries among the items of the person's own vaults, [`pick`] one that already
+//! holds proven words ([`KeyEntry::proven_words`]) or make a new one in a new vault, [`fold`] the others
+//! into it, [`KeyEntry::apply`] an update, seal it with [`seal_item`]. The words never go into a vault or
+//! an entry that was there without them. [`FixedIds`] gives the ids of a new vault, entry and field, so two clients that create
 //! at the same moment meet on one id instead of leaving two.
 //!
 //! Nothing here prints a word, a password or a key, and errors carry none.
@@ -84,7 +85,7 @@ impl FixedIds {
         }
     }
 
-    /// The id of a first vault. An account that already owns a vault uses that one.
+    /// The id of the vault made for the entry, unless the account has a vault with this id already.
     pub fn vault_id(&self) -> Uuid {
         self.id(&[VAULT_ID_LABEL])
     }
