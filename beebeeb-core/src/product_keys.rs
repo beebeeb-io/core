@@ -9,6 +9,10 @@ use crate::kdf::MasterKey;
 
 pub(crate) const PASS_KEY_INFO: &[u8] = b"beebeeb/product/pass/v1";
 pub(crate) const CHAT_KEY_INFO: &[u8] = b"beebeeb/product/chat/v1";
+/// HKDF `info` of a product key made from the slug: this, then the slug, then [`PRODUCT_KEY_INFO_END`]. The two labels
+/// above are this pattern written out, so a product has one key whichever way it is asked for.
+pub(crate) const PRODUCT_KEY_INFO: &[u8] = b"beebeeb/product/";
+pub(crate) const PRODUCT_KEY_INFO_END: &[u8] = b"/v1";
 /// HKDF `info` of the key that seals a product's encrypted records: this label, then the product slug.
 pub(crate) const RECORDS_KEY_INFO: &[u8] = b"beebeeb/records/v1/";
 /// The start of the associated data of a sealed record (`beebeeb-records` adds the product, the id and the version).
@@ -55,6 +59,21 @@ pub fn derive_product_key(master_key: &MasterKey, product: Product) -> Result<Pr
     let hk = Hkdf::<Sha256>::new(None, master_key.as_bytes());
     let mut key = Zeroizing::new([0u8; 32]);
     hk.expand(product.label(), &mut *key)
+        .map_err(|_| CoreError::Kdf("product-key derivation failed".into()))?;
+    Ok(ProductKey { bytes: *key })
+}
+
+/// Derive the key of the product named by `slug`, from which the product derives its own keys.
+///
+/// The same bytes as [`derive_product_key`] for the products that have a fixed label, so a new product needs no change
+/// here. A slug holds no `/`, so no slug gives the label of another product or of another purpose.
+pub fn derive_product_key_for(master_key: &MasterKey, slug: &str) -> Result<ProductKey, CoreError> {
+    if !is_product_slug(slug) {
+        return Err(CoreError::InvalidInput("product slug".into()));
+    }
+    let hk = Hkdf::<Sha256>::new(None, master_key.as_bytes());
+    let mut key = Zeroizing::new([0u8; 32]);
+    hk.expand_multi_info(&[PRODUCT_KEY_INFO, slug.as_bytes(), PRODUCT_KEY_INFO_END], &mut *key)
         .map_err(|_| CoreError::Kdf("product-key derivation failed".into()))?;
     Ok(ProductKey { bytes: *key })
 }
@@ -118,6 +137,26 @@ mod tests {
     }
 
     #[test]
+    fn a_slug_gives_the_same_key_as_the_fixed_label() {
+        let master = MasterKey::from_bytes([7u8; 32]);
+        for (product, slug) in [(Product::Pass, "pass"), (Product::Chat, "chat")] {
+            assert_eq!(
+                derive_product_key(&master, product).unwrap().as_bytes(),
+                derive_product_key_for(&master, slug).unwrap().as_bytes(),
+                "{slug}"
+            );
+        }
+    }
+
+    /// Computed outside Rust, as the known answers above, with the label `beebeeb/product/twofa/v1`.
+    #[test]
+    fn a_product_without_a_fixed_label_matches_the_known_answer() {
+        let key = derive_product_key_for(&MasterKey::from_bytes([7u8; 32]), "twofa").unwrap();
+        let hex: String = key.as_bytes().iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(hex, "9a63e98520ce04b6666f74b21488a0df30c5ccd6d047a2acaa508a7525563f54");
+    }
+
+    #[test]
     fn records_keys_are_separated_per_product_and_from_the_product_keys() {
         let master = MasterKey::from_bytes([7u8; 32]);
         let one = derive_records_key(&master, "twofa").unwrap();
@@ -127,9 +166,10 @@ mod tests {
             two.as_bytes(),
             derive_product_key(&master, Product::Chat).unwrap().as_bytes()
         );
-        assert_eq!(
+        assert_eq!(one.as_bytes(), derive_records_key(&master, "twofa").unwrap().as_bytes());
+        assert_ne!(
             one.as_bytes(),
-            derive_records_key(&master, "twofa").unwrap().as_bytes()
+            derive_product_key_for(&master, "twofa").unwrap().as_bytes()
         );
     }
 
@@ -142,6 +182,7 @@ mod tests {
         for bad in ["", "Twofa", "2fa", "-a", "a/b", "a b", "a\0", "é", &"a".repeat(33)] {
             assert!(!is_product_slug(bad), "{bad:?}");
             assert!(derive_records_key(&master, bad).is_err(), "{bad:?}");
+            assert!(derive_product_key_for(&master, bad).is_err(), "{bad:?}");
         }
     }
 }

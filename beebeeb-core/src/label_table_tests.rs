@@ -34,6 +34,9 @@ enum Slot {
     InfoWithId,
     /// HKDF-SHA256 `info` = exactly the label.
     Info,
+    /// HKDF-SHA256 `info` = label || product slug || `/v1`. Only a label that is this pattern written out for one slug
+    /// may begin with it (`a_slug_makes_no_label_but_its_own_products`).
+    InfoOfSlug,
     /// AES-256-GCM associated data = label || fields, under a key derived
     /// elsewhere (never an HKDF `info`).
     Aad,
@@ -169,6 +172,12 @@ const LABELS: &[Label] = &[
         product_keys::CHAT_KEY_INFO,
         Slot::Info,
         "master key",
+    ),
+    label(
+        "product_keys::PRODUCT_KEY_INFO",
+        product_keys::PRODUCT_KEY_INFO,
+        Slot::InfoOfSlug,
+        "master key; || product slug || /v1",
     ),
     label(
         "product_keys::RECORDS_KEY_INFO",
@@ -535,6 +544,16 @@ const STR_CONTEXT_LABELS: &[&str] = &["folder_digest::DIGEST_CONTEXT", "folder_d
 /// confusion. `every_prefix_pair_is_documented` requires this list to be exact.
 const CROSS_SLOT_PREFIX_PAIRS: &[(&str, &str, &str)] = &[
     (
+        "product_keys::PRODUCT_KEY_INFO",
+        "product_keys::PASS_KEY_INFO",
+        "the longer label is the pattern written out for one slug: the same key of the same product, on purpose",
+    ),
+    (
+        "product_keys::PRODUCT_KEY_INFO",
+        "product_keys::CHAT_KEY_INFO",
+        "the longer label is the pattern written out for one slug: the same key of the same product, on purpose",
+    ),
+    (
         "product_keys::RECORDS_AAD_DOMAIN",
         "product_keys::RECORDS_KEY_INFO",
         "the domain is XChaCha20-Poly1305 associated data under the records key; the longer label is only the HKDF \
@@ -621,7 +640,7 @@ const NOT_LABELS: &[(&[u8], &str)] = &[(
 )];
 
 fn is_hkdf_info(slot: Slot) -> bool {
-    matches!(slot, Slot::InfoWithId | Slot::Info)
+    matches!(slot, Slot::InfoWithId | Slot::Info | Slot::InfoOfSlug)
 }
 
 fn find(name: &str) -> &'static Label {
@@ -633,7 +652,7 @@ fn find(name: &str) -> &'static Label {
 
 #[test]
 fn every_label_is_distinct_and_no_id_carrying_info_is_a_prefix_of_another_info() {
-    assert_eq!(LABELS.len(), 73, "a label was added or removed: review the slot rules");
+    assert_eq!(LABELS.len(), 74, "a label was added or removed: review the slot rules");
     for (i, a) in LABELS.iter().enumerate() {
         assert!(!a.with.is_empty());
         for b in &LABELS[i + 1..] {
@@ -650,6 +669,31 @@ fn every_label_is_distinct_and_no_id_carrying_info_is_a_prefix_of_another_info()
             }
         }
     }
+}
+
+/// `beebeeb/product/<slug>/v1` is the label of that product and of nothing else, whatever the slug: no other label begins
+/// with the pattern. That no label with an id can grow into it is the rule of the first test.
+#[test]
+fn a_slug_makes_no_label_but_its_own_products() {
+    let pattern = product_keys::PRODUCT_KEY_INFO;
+    let mut fixed = Vec::new();
+    for l in LABELS.iter().filter(|l| l.slot != Slot::InfoOfSlug) {
+        let Some(rest) = l.bytes.strip_prefix(pattern) else {
+            continue;
+        };
+        let slug = rest
+            .strip_suffix(product_keys::PRODUCT_KEY_INFO_END)
+            .and_then(|slug| std::str::from_utf8(slug).ok())
+            .filter(|slug| product_keys::is_product_slug(slug))
+            .unwrap_or_else(|| panic!("{} begins like the label of a product and is none", l.name));
+        assert_eq!(l.slot, Slot::Info, "{}", l.name);
+        fixed.push(slug);
+    }
+    assert_eq!(
+        fixed,
+        ["pass", "chat"],
+        "a product with a fixed label: compare its key in product_keys.rs"
+    );
 }
 
 #[test]
