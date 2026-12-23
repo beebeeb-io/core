@@ -409,6 +409,9 @@ pub struct DuplicateResult {
 
 /// Duplicate by opening authenticated plaintext and queuing a fresh upload.
 /// Ciphertext is never copied because v2 authenticates the original file id.
+/// The upload reads the opened file in the preview cache: the caller keeps that
+/// file (no `clear_cache`, no newer version opened) until the upload has
+/// succeeded, or copies it and queues that copy itself.
 #[cfg(all(feature = "store", feature = "downloads", feature = "uploads"))]
 pub async fn duplicate_file(
     downloads: &crate::downloads::DownloadService,

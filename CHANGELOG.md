@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Client::restore_version` leaves other versions whose metadata does not open out of the count of the highest version counter; the current version and the highest counter this device remembers always count.
 - Backup: an upload whose file is published counts as completed, also when a later step failed or it was cancelled; the mark is sent again at each pass until the server took it, and does not hold up the pass.
 - `SignupCeremony::skip_key_entry` wipes what the ceremony keeps for `key_entry_draft`. uniffi `SignupCeremonyHandle.account_created` and `beebeeb_client` sign-up, which give no draft, call it; a web page that makes no key entry calls `abandon` after `accountCreated`.
+- `files::duplicate_file` and EXPORTS.md say that the caller keeps the opened source of a copy until its upload has succeeded.
 
 ### Added (key entry)
 
