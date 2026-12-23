@@ -1096,7 +1096,7 @@ fn a_change_that_was_taken_back_before_it_arrived_costs_one_write_and_is_settled
     a.sync_fine(&mut server);
     a.sync_fine(&mut server);
     assert_eq!(server.batches, batches + 1);
-    // The same version again: for the other device nothing happened.
+    // Another version that says the same: for the other device nothing happened.
     assert_eq!(b.sync_fine(&mut server).changed, 0);
     assert_equal(&server, &[&a, &b]);
 }
@@ -1136,20 +1136,176 @@ fn a_delete_that_was_taken_back_before_its_answer_brings_the_record_back_everywh
 }
 
 #[test]
-fn a_past_that_is_longer_than_the_list_changes_nothing_in_one_store() {
+fn a_past_that_is_longer_than_the_list_loses_nothing() {
     let (mut server, mut a, mut b, [one]) = pair(["one"]);
-    b.rule = never;
     let old = server.records[&one].envelope.clone();
     for n in 0..40 {
         a.set(one, &format!("one {n}"));
         a.sync_fine(&mut server);
     }
+    b.rule = never;
     assert_eq!(b.sync_fine(&mut server).changed, 1);
+    // The list does not go back to this one, so it is joined.
+    b.rule = join;
     server.set(one, old);
     b.sync_fine(&mut server);
     a.sync_fine(&mut server);
     assert_equal(&server, &[&a, &b]);
     assert_eq!(a.text(one).as_deref(), Some("one 39"));
+}
+
+/// Runs until nothing is written any more, and says how many rounds that took.
+fn rest(server: &mut Server, devices: &mut [&mut Device]) -> usize {
+    for round in 0..6 {
+        let before = server.revision;
+        for device in devices.iter_mut() {
+            device.sync_fine(server);
+        }
+        if server.revision == before {
+            return round;
+        }
+    }
+    panic!("they keep writing");
+}
+
+#[test]
+fn an_undo_after_a_lost_answer_and_a_restore_comes_to_rest() {
+    let (mut server, mut a, mut b, [one]) = pair(["one"]);
+    a.rule = with_base;
+    b.rule = with_base;
+    let earlier = server.clone();
+    a.set(one, "one pin");
+    assert!(a.sync_with(&mut server, &gone_after_the_write).is_none());
+    b.sync_fine(&mut server);
+    server.put_back(earlier);
+    a.set(one, "one");
+    assert!(rest(&mut server, &mut [&mut a, &mut b]) <= 2);
+    assert_equal(&server, &[&a, &b]);
+    assert_eq!(b.text(one).as_deref(), Some("one"));
+}
+
+#[test]
+fn two_edits_that_say_the_same_with_one_counter_are_not_taken_for_one() {
+    let mut server = Server::new();
+    let empty = server.clone();
+    let (mut a, mut b) = (Device::new(), Device::new());
+    a.rule = with_base;
+    b.rule = with_base;
+    let one = a.add("one");
+    a.sync_fine(&mut server);
+    b.sync_fine(&mut server);
+    for text in ["one x", "one"] {
+        a.set(one, text);
+        a.sync_fine(&mut server);
+    }
+    server.put_back(empty);
+    b.set(one, "one n");
+    for device in [&mut b, &mut a, &mut b] {
+        device.sync_fine(&mut server);
+    }
+    b.set(one, "one");
+    b.sync_fine(&mut server);
+    rest(&mut server, &mut [&mut a, &mut b]);
+    assert_equal(&server, &[&a, &b]);
+    assert_eq!(a.text(one).as_deref(), Some("one"));
+}
+
+#[test]
+fn many_edits_after_a_copy_from_before_the_first_record_all_arrive() {
+    let mut server = Server::new();
+    let empty = server.clone();
+    let (mut a, mut b) = (Device::new(), Device::new());
+    let one = a.add("one");
+    a.sync_fine(&mut server);
+    for n in 0..20 {
+        a.set(one, &format!("one v{n}"));
+        a.sync_fine(&mut server);
+    }
+    b.sync_fine(&mut server);
+    // The counter of this product goes far above that of the store that comes after it.
+    server.revision += 100;
+    for text in ["one v19 x", "one"] {
+        a.set(one, text);
+        a.sync_fine(&mut server);
+    }
+    server.put_back(empty);
+    b.set(one, "one v19 b");
+    b.sync_fine(&mut server);
+    a.sync_fine(&mut server);
+    let mut text = b.text(one).unwrap();
+    for n in 0..17 {
+        text = format!("{text} e{n}");
+        b.set(one, &text);
+        b.sync_fine(&mut server);
+    }
+    rest(&mut server, &mut [&mut a, &mut b]);
+    assert_equal(&server, &[&a, &b]);
+    let text = a.text(one).unwrap();
+    assert!(
+        (0..17).all(|n| text.split(' ').any(|word| word == format!("e{n}"))),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_restore_to_a_copy_that_remembers_an_older_delete_takes_nothing_away() {
+    let (mut server, mut a, mut b, [one]) = pair(["one"]);
+    a.set(one, "one a");
+    b.delete(one);
+    b.sync_fine(&mut server);
+    let earlier = server.clone();
+    a.sync_fine(&mut server);
+    b.sync_fine(&mut server);
+    assert_eq!(b.text(one).as_deref(), Some("one a"));
+    server.put_back(earlier);
+    rest(&mut server, &mut [&mut a, &mut b]);
+    assert_equal(&server, &[&a, &b]);
+    assert_eq!(a.text(one).as_deref(), Some("one a"));
+    assert!(a.trash.is_empty() && b.trash.is_empty());
+}
+
+#[test]
+fn a_merge_that_cannot_in_another_store_writes_nothing_over_theirs() {
+    let mut server = Server::new();
+    let empty = server.clone();
+    let (mut a, mut b) = (Device::new(), Device::new());
+    let one = a.add("one");
+    a.sync_fine(&mut server);
+    b.sync_fine(&mut server);
+    server.put_back(empty);
+    // "one b" is at revision 1 of the new store, as "one" was in the old one.
+    b.set(one, "one b");
+    b.sync_fine(&mut server);
+    a.set(one, "one a");
+    a.rule = cannot;
+    for _ in 0..3 {
+        assert_eq!(a.sync(&mut server).waiting, 1);
+        assert_eq!(server.texts(&key(7))[&one], "one b");
+    }
+    a.rule = join;
+    rest(&mut server, &mut [&mut a, &mut b]);
+    assert_equal(&server, &[&a, &b]);
+    assert_eq!(b.text(one).as_deref(), Some("a b one"));
+}
+
+#[test]
+fn a_write_that_is_refused_again_and_again_does_not_push_out_the_one_that_arrived() {
+    let (mut server, mut a, mut b, [one]) = pair(["one"]);
+    b.rule = with_base;
+    a.set(one, "one pin");
+    assert!(a.sync_with(&mut server, &gone_after_the_write).is_none());
+    b.sync_fine(&mut server);
+    b.set(one, "one pin b");
+    b.sync_fine(&mut server);
+    a.rule = cannot;
+    for text in ["one c", "one c d", "one c d e"] {
+        a.set(one, text);
+        assert_eq!(a.sync(&mut server).waiting, 1);
+    }
+    a.rule = with_base;
+    rest(&mut server, &mut [&mut a, &mut b]);
+    assert_equal(&server, &[&a, &b]);
+    assert_eq!(a.text(one).as_deref(), Some("b c d e one"));
 }
 
 #[test]

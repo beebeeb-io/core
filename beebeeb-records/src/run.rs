@@ -844,12 +844,14 @@ impl Run {
             *rounds += 1;
             let mut row = row.clone();
             let base = row.mark.revision;
-            let edited = row.edited();
+            // Only as new: over something the account has, what is here has to be newer than that for everybody.
+            let as_it_was = base == 0 && !row.changed();
             // What goes out is in the mark before it goes, so that it is known again when its answer gets lost.
             let edit = row
                 .body
                 .as_ref()
-                .map(|body| row.mark.send(body, edited, p.state.counter, self.device_id));
+                .map(|body| row.mark.send(body, as_it_was, p.state.counter, self.device_id))
+                .transpose()?;
             entries.push(match &edit {
                 None => {
                     row.mark.delete_tried = true;
@@ -885,7 +887,7 @@ impl Run {
             p.state.found = Some(p.state.known.clone());
         }
         for (sent, outcome) in sent.iter().zip(&answer.outcomes) {
-            let row = table.get(sent.id).cloned();
+            let mut row = table.get(sent.id).cloned();
             match outcome {
                 wire::Outcome::Stored(revision) => {
                     p.counts.sent += 1;
@@ -917,6 +919,9 @@ impl Run {
                     p.state.closed_or_not(sent.id, shown);
                     p.state.proven |= shown == Shown::Open;
                     if let Some(theirs) = theirs(current) {
+                        if let (Some(row), Some(edit)) = (&mut row, &sent.edit) {
+                            row.mark.refused(edit.version, theirs.edit.as_ref());
+                        }
                         let (row, effect) = reconcile(sent.id, row, theirs, true, false, self.device_id, merge);
                         p.counts.add(effect);
                         if effect == Effect::CannotMerge {

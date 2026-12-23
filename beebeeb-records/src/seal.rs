@@ -23,12 +23,12 @@ const PAD: usize = 256;
 /// 64 KiB per envelope is the limit of the contract.
 pub(crate) const MAX_ENVELOPE: usize = 64 * 1024;
 const MAX_PLAIN: usize = (MAX_ENVELOPE - 1 - NONCE - TAG) / PAD * PAD;
-/// How many versions below it an edit names, at most. A list with fewer holds every version there was, so what is not in it
-/// was never below this edit; a full one may have dropped the oldest. Part of the format: every device has to use the same.
+/// How many versions below it an edit names, at most. A full list may have dropped the oldest. Part of the format: every
+/// device has to use the same.
 pub(crate) const MAX_BELOW: usize = 16;
 const VERSION_ID: usize = 8;
 /// Everything of the CBOR map around the body, with the longest counter, the longest list and the longest length.
-const MAX_FRAME: usize = 1 + (2 + 9) + (2 + 1 + 16) + (2 + 2 + MAX_BELOW * VERSION_ID) + (2 + 3);
+const MAX_FRAME: usize = 1 + (2 + 9) + (2 + 1 + 16) + (2 + 1 + VERSION_ID) + (2 + 2 + MAX_BELOW * VERSION_ID) + (2 + 3);
 /// The largest body that fits in one record, whatever its edit counter and its past.
 pub const MAX_BODY_BYTES: usize = MAX_PLAIN - MAX_FRAME - 1;
 
@@ -98,9 +98,19 @@ impl RecordsKey {
     }
 }
 
-/// Names one version of one record: the edit counter and the body, so that a version keeps its name when another device
-/// sends it again. The first 8 bytes of a SHA-256. It only stands inside an envelope and beside the bodies on a device.
+/// Names one version of one record: random, made when an edit is sealed for the first time, and kept when another device
+/// sends that version again. Not made of the content: two edits that say the same are two versions, and with one name for
+/// both of them a device takes the newer one for the older. It only stands inside an envelope and beside the bodies on a
+/// device.
 pub type VersionId = [u8; VERSION_ID];
+
+pub(crate) fn new_version() -> Result<VersionId, RecordsError> {
+    let mut id = [0u8; VERSION_ID];
+    rand::rngs::OsRng
+        .try_fill_bytes(&mut id)
+        .map_err(|_| RecordsError::Trouble)?;
+    Ok(id)
+}
 
 /// What is inside an envelope.
 #[derive(Clone, PartialEq, Eq)]
@@ -109,27 +119,12 @@ pub struct Edit {
     pub counter: u64,
     /// The device that made the edit.
     pub device: Uuid,
+    /// The name of this version.
+    pub version: VersionId,
     /// The versions this edit was built on, the nearest first, 16 at most: everything in them was seen by who made it.
     pub below: Vec<VersionId>,
     /// The product's own bytes.
     pub body: Zeroizing<Vec<u8>>,
-}
-
-impl Edit {
-    pub fn version(&self) -> VersionId {
-        version_id(self.counter, &self.body)
-    }
-}
-
-pub(crate) fn version_id(counter: u64, body: &[u8]) -> VersionId {
-    let mut hash = Sha256::new();
-    hash.update(b"beebeeb/records/version/v1\0");
-    hash.update(counter.to_be_bytes());
-    hash.update(body);
-    let digest = hash.finalize();
-    let mut id = [0u8; VERSION_ID];
-    id.copy_from_slice(&digest[..VERSION_ID]);
-    id
 }
 
 impl std::fmt::Debug for Edit {
@@ -242,8 +237,9 @@ fn associated_data(product: &Product, id: Uuid, version: u8) -> Vec<u8> {
     aad
 }
 
-// The plaintext is one fixed CBOR shape, `{"s": uint, "d": bytes(16), "p": bytes(8 * n), "b": bytes}` in this order and in
-// the shortest form, with `p` always there, also when it is empty. Writing and reading exactly that takes less than a CBOR library and leaves one form per edit.
+// The plaintext is one fixed CBOR shape, `{"s": uint, "d": bytes(16), "v": bytes(8), "p": bytes(8 * n), "b": bytes}` in this
+// order and in the shortest form, with `p` always there, also when it is empty. Writing and reading exactly that takes
+// less than a CBOR library and leaves one form per edit.
 
 const UINT: u8 = 0x00;
 const BYTES: u8 = 0x40;
@@ -269,11 +265,14 @@ fn put_head(out: &mut Vec<u8>, major: u8, value: u64) {
 
 fn encode(edit: &Edit) -> Zeroizing<Vec<u8>> {
     let mut out = Zeroizing::new(Vec::with_capacity(padded(edit.body.len() + MAX_FRAME)));
-    out.extend_from_slice(&[0xa4, 0x61, b's']);
+    out.extend_from_slice(&[0xa5, 0x61, b's']);
     put_head(&mut out, UINT, edit.counter);
     out.extend_from_slice(&[0x61, b'd']);
     put_head(&mut out, BYTES, 16);
     out.extend_from_slice(edit.device.as_bytes());
+    out.extend_from_slice(&[0x61, b'v']);
+    put_head(&mut out, BYTES, VERSION_ID as u64);
+    out.extend_from_slice(&edit.version);
     out.extend_from_slice(&[0x61, b'p']);
     put_head(&mut out, BYTES, (edit.below.len() * VERSION_ID) as u64);
     for version in &edit.below {
@@ -323,7 +322,7 @@ fn decode(plain: &[u8]) -> Option<Edit> {
         return None;
     }
     let mut rest = &plain[..end];
-    if take(&mut rest, 3)? != [0xa4, 0x61, b's'] {
+    if take(&mut rest, 3)? != [0xa5, 0x61, b's'] {
         return None;
     }
     let counter = take_head(&mut rest, UINT)?;
@@ -331,6 +330,10 @@ fn decode(plain: &[u8]) -> Option<Edit> {
         return None;
     }
     let device = Uuid::from_slice(take(&mut rest, 16)?).ok()?;
+    if take(&mut rest, 2)? != [0x61, b'v'] || take_head(&mut rest, BYTES)? != VERSION_ID as u64 {
+        return None;
+    }
+    let version = take(&mut rest, VERSION_ID)?.try_into().ok()?;
     if take(&mut rest, 2)? != [0x61, b'p'] {
         return None;
     }
@@ -340,12 +343,9 @@ fn decode(plain: &[u8]) -> Option<Edit> {
     }
     let below = take(&mut rest, length)?
         .chunks_exact(VERSION_ID)
-        .map(|bytes| {
-            let mut version = [0u8; VERSION_ID];
-            version.copy_from_slice(bytes);
-            version
-        })
-        .collect();
+        .map(VersionId::try_from)
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
     if take(&mut rest, 2)? != [0x61, b'b'] {
         return None;
     }
@@ -356,6 +356,7 @@ fn decode(plain: &[u8]) -> Option<Edit> {
     Some(Edit {
         counter,
         device,
+        version,
         below,
         body: Zeroizing::new(rest.to_vec()),
     })
@@ -373,6 +374,7 @@ mod tests {
         Edit {
             counter,
             device: Uuid::from_bytes([3; 16]),
+            version: [4; VERSION_ID],
             below: Vec::new(),
             body: Zeroizing::new(body.to_vec()),
         }
@@ -432,16 +434,8 @@ mod tests {
     }
 
     #[test]
-    fn a_version_is_named_by_its_counter_and_body_and_not_by_who_sent_it() {
-        let first = edit(4, b"abc");
-        let again = Edit {
-            device: Uuid::from_bytes([9; 16]),
-            below: vec![[1; VERSION_ID]],
-            ..first.clone()
-        };
-        assert_eq!(first.version(), again.version());
-        assert_ne!(first.version(), edit(5, b"abc").version());
-        assert_ne!(first.version(), edit(4, b"abd").version());
+    fn two_versions_never_get_one_name() {
+        assert_ne!(new_version().unwrap(), new_version().unwrap());
     }
 
     #[test]
@@ -513,7 +507,7 @@ mod tests {
         assert_eq!(sealed(&longer), Err(OpenError::Unreadable));
 
         // The counter 5 in two bytes instead of one, another key, no CBOR at all.
-        let mut wide = vec![0xa4, 0x61, b's', 24, 5];
+        let mut wide = vec![0xa5, 0x61, b's', 24, 5];
         wide.extend_from_slice(&good[4..]);
         wide.truncate(PAD);
         assert_eq!(sealed(&wide), Err(OpenError::Unreadable));

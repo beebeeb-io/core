@@ -10,7 +10,7 @@ use uuid::Uuid;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::RecordsError;
-use crate::seal::{Edit, MAX_BELOW, Product, VERSION, VersionId, version_id};
+use crate::seal::{Edit, MAX_BELOW, Product, VERSION, VersionId, new_version};
 
 pub(crate) type Body = Zeroizing<Vec<u8>>;
 
@@ -21,8 +21,8 @@ pub struct Row {
     /// The product's own bytes; `None`: deleted here.
     pub body: Option<Vec<u8>>,
     /// Bytes of this crate; empty for a new row. They hold readable copies of the last body this device and the account
-    /// agreed on and of what was sent since without an answer, also while `body` is `None`: protect them exactly like `body` (same encryption, same file protection,
-    /// never in a log).
+    /// agreed on and of what was sent since without an answer, also while `body` is `None`: protect them exactly like
+    /// `body` (same encryption, same file protection, never in a log).
     pub sync: Vec<u8>,
 }
 
@@ -51,7 +51,8 @@ pub(crate) struct Tried {
 pub(crate) struct Mark {
     /// The revision to build the next write on; 0: the account does not have it.
     pub revision: i64,
-    /// The highest edit counter of the versions on which this device and the account agreed.
+    /// The edit counter of the version on which this device and the account last agreed. Not the highest one ever: after a
+    /// restore of the server that can be of another past, far above everything that is written now.
     pub seen: u64,
     /// The highest edit counter this device has sent, also when no answer came. Only to recognise an own write: it is no
     /// part of the next counter.
@@ -59,12 +60,12 @@ pub(crate) struct Mark {
     /// The body on which this device and the account last agreed.
     pub agreed: Option<Body>,
     /// Every version that what is here came after, the nearest first, `MAX_BELOW` at most. While `agreed` is there, the first
-    /// one is its version. This is what tells an old copy from an edit that nobody here has seen, in every store.
+    /// one is its version. This alone tells an old copy from an edit that nobody here has seen, in every store.
     pub known: Vec<VersionId>,
     /// What went out since and got no answer, the newest last, `MAX_TRIED` at most.
     pub tried: Vec<Tried>,
     /// The account does not hold `agreed` (any more), or it has something this app could not take in: it has to be sent, also
-    /// when nobody changes it here.
+    /// when nobody changes it here, and it wins from a delete.
     pub resend: bool,
     /// What the account has need not be built on `agreed`: whoever wrote it may never have seen that. It decides only when
     /// the list in a version is full and cannot say it. Never without `resend`.
@@ -206,7 +207,6 @@ impl Mark {
     /// `edit` is on the account at this revision, and what is here came after it. Nothing older is waiting for an answer then:
     /// a write is only taken on top of the version it names.
     pub(crate) fn agree(&mut self, edit: &Edit, revision: i64) {
-        let version = edit.version();
         let tried = self.tried.iter().rev().map(|tried| tried.version);
         let mut known = Vec::with_capacity(MAX_BELOW);
         let mut add = |id: VersionId| {
@@ -214,7 +214,7 @@ impl Mark {
                 known.push(id);
             }
         };
-        add(version);
+        add(edit.version);
         tried.for_each(&mut add);
         // Two pasts can come together here, so the nearest of both go first.
         for at in 0..MAX_BELOW {
@@ -227,22 +227,31 @@ impl Mark {
         self.known = known;
         self.tried.clear();
         self.revision = revision;
-        self.seen = self.seen.max(edit.counter);
+        self.seen = edit.counter;
         self.agreed = Some(edit.body.clone());
         self.resend = false;
         self.forked = false;
         self.delete_tried = false;
     }
 
-    /// What `body` is sent as, and the mark remembers that it went out. `edited`: it is not `agreed` as it was.
-    pub(crate) fn send(&mut self, body: &Body, edited: bool, account: i64, device: Uuid) -> Edit {
-        // Sent again as it was: the same version keeps its counter.
-        let counter = if edited {
-            self.next_counter(account)
-        } else {
-            self.seen.max(1)
+    /// What `body` is sent as, and the mark remembers that it went out. `as_it_was`: it is `agreed`, nothing else went out
+    /// since, and the account has nothing in its place. Then it is the same version again. In every other case it is a new
+    /// one, also when it says what `agreed` says: sent over something older under its old name, it would be older than that
+    /// for whoever took the other one in.
+    pub(crate) fn send(
+        &mut self,
+        body: &Body,
+        as_it_was: bool,
+        account: i64,
+        device: Uuid,
+    ) -> Result<Edit, RecordsError> {
+        // What went out last and is sent once more keeps its name: it may have arrived.
+        let last = self.tried.last().filter(|tried| tried.body == *body);
+        let (version, counter) = match (last, self.agreed_version()) {
+            (Some(last), _) => (last.version, self.next_counter(account)),
+            (None, Some(agreed)) if as_it_was => (agreed, self.seen.max(1)),
+            _ => (new_version()?, self.next_counter(account)),
         };
-        let version = version_id(counter, body);
         let tried = self.tried.iter().rev().map(|tried| &tried.version);
         let mut below: Vec<VersionId> = Vec::with_capacity(MAX_BELOW);
         for id in tried.chain(&self.known) {
@@ -261,11 +270,27 @@ impl Mark {
                 body: body.clone(),
             });
         }
-        Edit {
+        Ok(Edit {
             counter,
             device,
+            version,
             below,
             body: body.clone(),
+        })
+    }
+
+    /// The account did not take this version, and has `current`. When that is not built on it, it never was on the account:
+    /// it must not push what may have arrived out of `tried`.
+    pub(crate) fn refused(&mut self, version: VersionId, current: Option<&Edit>) {
+        let arrived = current.is_some_and(|edit| {
+            let agreed = self.agreed_version();
+            edit.version == version
+                || edit.below.contains(&version)
+                // A full list may have dropped it, unless it still goes back to what both agreed on.
+                || (edit.below.len() == MAX_BELOW && !agreed.is_some_and(|agreed| edit.below.contains(&agreed)))
+        });
+        if !arrived {
+            self.tried.retain(|tried| tried.version != version);
         }
     }
 
@@ -516,7 +541,7 @@ mod tests {
             seen: 7,
             used: 9,
             agreed: agreed.map(|body| Zeroizing::new(body.to_vec())),
-            known: vec![version_id(7, agreed.unwrap_or_default()), [5; 8]],
+            known: vec![[7; 8], [5; 8]],
             ..Mark::default()
         }
     }
@@ -527,7 +552,7 @@ mod tests {
 
     fn tried(text: &[u8]) -> Tried {
         Tried {
-            version: version_id(8, text),
+            version: [8; 8],
             body: body(text),
         }
     }
@@ -612,28 +637,72 @@ mod tests {
         let me = Uuid::from_bytes([1; 16]);
         let mut mark = mark(Some(b"a"));
         let past = mark.known.clone();
-        let first = mark.send(&body(b"b"), true, 0, me);
+        let first = mark.send(&body(b"b"), false, 0, me).unwrap();
         assert_eq!((first.counter, &first.below), (8, &past));
         assert_eq!(mark.used, 9);
         // The same once more is the same version, a next one is built on it, and the oldest makes room.
-        assert_eq!(mark.send(&body(b"b"), true, 0, me).version(), first.version());
+        assert_eq!(mark.send(&body(b"b"), false, 0, me).unwrap(), first);
         assert_eq!(mark.tried.len(), 1);
-        let second = mark.send(&body(b"c"), true, 20, me);
-        assert_eq!((second.counter, second.below[0]), (21, first.version()));
+        let second = mark.send(&body(b"c"), false, 20, me).unwrap();
+        assert_eq!((second.counter, second.below[0]), (21, first.version));
         assert_eq!(second.below[1..], past);
-        let third = mark.send(&body(b"d"), true, 20, me);
+        let third = mark.send(&body(b"d"), false, 20, me).unwrap();
         assert_eq!(mark.tried.len(), MAX_TRIED);
-        assert!(mark.tried.iter().all(|tried| tried.version != first.version()));
+        assert!(mark.tried.iter().all(|tried| tried.version != first.version));
 
         mark.agree(&third, 50);
         assert!(mark.tried.is_empty());
-        assert_eq!(mark.known[..2], [third.version(), second.version()]);
+        assert_eq!(mark.known[..2], [third.version, second.version]);
         assert!(past.iter().all(|id| mark.known.contains(id)));
         assert_eq!((mark.revision, mark.seen, mark.used), (50, 21, 21));
         // As it was: the same version, and no try that is worth remembering.
-        let again = mark.send(&body(b"d"), false, 99, me);
-        assert_eq!(again.version(), third.version());
-        assert!(!again.below.contains(&third.version()) && mark.tried.is_empty());
+        let again = mark.send(&body(b"d"), true, 99, me).unwrap();
+        assert_eq!((again.version, again.counter), (third.version, 21));
+        assert!(!again.below.contains(&third.version) && mark.tried.is_empty());
+        // Over something the account has: another version, on top of the first.
+        let over = mark.send(&body(b"d"), false, 99, me).unwrap();
+        assert_ne!(over.version, third.version);
+        assert_eq!((over.counter, over.below[0]), (100, third.version));
+        // And once more as it was: not the old name, because the new one is built on that.
+        assert_eq!(mark.send(&body(b"d"), true, 99, me).unwrap().version, over.version);
+    }
+
+    #[test]
+    fn two_edits_that_say_the_same_are_two_versions() {
+        let me = Uuid::from_bytes([1; 16]);
+        let send = || mark(Some(b"a")).send(&body(b"b"), false, 0, me).unwrap();
+        let (one, other) = (send(), send());
+        assert_eq!((one.counter, &one.body), (other.counter, &other.body));
+        assert_ne!(one.version, other.version);
+    }
+
+    #[test]
+    fn what_was_refused_makes_no_room_for_itself() {
+        let me = Uuid::from_bytes([1; 16]);
+        let current = |below: Vec<VersionId>| Edit {
+            counter: 9,
+            device: Uuid::nil(),
+            version: [90; 8],
+            below,
+            body: body(b"theirs"),
+        };
+        let mut start = mark(Some(b"a"));
+        let agreed = start.known[0];
+        let arrived = start.send(&body(b"b"), false, 0, me).unwrap().version;
+        let refused = start.send(&body(b"c"), false, 0, me).unwrap().version;
+        let left = |current: Option<Edit>| {
+            let mut mark = start.clone();
+            mark.refused(refused, current.as_ref());
+            mark.tried.iter().map(|tried| tried.version).collect::<Vec<_>>()
+        };
+        assert_eq!(left(None), [arrived]);
+        assert_eq!(left(Some(current(vec![arrived, agreed]))), [arrived]);
+        assert_eq!(left(Some(current(vec![refused, agreed]))), [arrived, refused]);
+        // A list that is full and does not reach what both agreed on cannot say it.
+        let mut full: Vec<VersionId> = (0..MAX_BELOW).map(|n| [200 + n as u8; 8]).collect();
+        assert_eq!(left(Some(current(full.clone()))), [arrived, refused]);
+        full[MAX_BELOW - 1] = agreed;
+        assert_eq!(left(Some(current(full))), [arrived]);
     }
 
     #[test]
@@ -646,14 +715,15 @@ mod tests {
         let edit = Edit {
             counter: 3,
             device: Uuid::nil(),
+            version: [99; 8],
             below: past(100),
             body: body(b"x"),
         };
         mark.agree(&edit, 4);
         assert_eq!(mark.known.len(), MAX_BELOW);
-        assert_eq!(mark.known[..5], [edit.version(), [100; 8], [0; 8], [101; 8], [1; 8]]);
-        // The counter does not go down.
-        assert_eq!(mark.seen, 7);
+        assert_eq!(mark.known[..5], [edit.version, [100; 8], [0; 8], [101; 8], [1; 8]]);
+        // The counter of this version, also when an earlier one was higher.
+        assert_eq!(mark.seen, 3);
     }
 
     #[test]

@@ -23,8 +23,7 @@ KEY_INFO = b"beebeeb/records/v1/"
 AAD_DOMAIN = b"beebeeb/records/v1"
 VERSION = 1
 PAD = 256
-MAX_BODY = 65111
-VERSION_DOMAIN = b"beebeeb/records/version/v1\x00"
+MAX_BODY = 65100
 
 MASTER_KEY = bytes(range(0x20, 0x40))
 OTHER_MASTER_KEY = bytes([7]) * 32
@@ -143,12 +142,9 @@ def head(major, value):
     raise ValueError(value)
 
 
-def version_id(counter, body):
-    return hashlib.sha256(VERSION_DOMAIN + counter.to_bytes(8, "big") + body).digest()[:8]
-
-
-def frame(counter, device, body, below=b""):
-    return (b"\xa4" + b"\x61s" + head(0x00, counter) + b"\x61d" + head(0x40, len(device)) + device
+def frame(counter, device, body, below=b"", version=bytes(8)):
+    return (b"\xa5" + b"\x61s" + head(0x00, counter) + b"\x61d" + head(0x40, len(device)) + device
+            + b"\x61v" + head(0x40, len(version)) + version
             + b"\x61p" + head(0x40, len(below)) + below + b"\x61b" + head(0x40, len(body)) + body)
 
 
@@ -180,13 +176,19 @@ def pattern(n):
     return bytes((i * 7 + 3) % 251 for i in range(n))
 
 
+def version_name(n):
+    """Random in real life; here a name that is the same in every run."""
+    return hashlib.sha256(b"version %d" % n).digest()[:8]
+
+
 def past(n):
-    """The versions of a record that said "version 1" to "version n", one counter each, the nearest first."""
-    return [version_id(i, b"version %d" % i) for i in range(n, 0, -1)]
+    """The names of version 1 to n of a record, the nearest first."""
+    return [version_name(i) for i in range(n, 0, -1)]
 
 
 def record(n, name, counter, body, product="twofa", record_id=ID, whole=True, below=()):
-    plain = padded(frame(counter, DEVICE, body, b"".join(below)))
+    version = version_name(100 + n)
+    plain = padded(frame(counter, DEVICE, body, b"".join(below), version))
     sealed = envelope(MASTER_KEY, product, record_id, nonce(n), plain)
     row = {
         "name": name,
@@ -194,8 +196,8 @@ def record(n, name, counter, body, product="twofa", record_id=ID, whole=True, be
         "id": record_id.hex(),
         "counter": str(counter),
         "device": DEVICE.hex(),
-        "below": [version.hex() for version in below],
-        "version": version_id(counter, body).hex(),
+        "below": [name.hex() for name in below],
+        "version": version.hex(),
         "nonce": nonce(n).hex(),
         "envelope_len": len(sealed),
         "envelope_sha256": hashlib.sha256(sealed).hexdigest(),
@@ -229,13 +231,15 @@ def refusals():
         changed[at] ^= 1
         return bytes(changed)
 
-    wide_counter = b"\xa4\x61s\x18\x05" + good_frame[4:]
-    other_order = (b"\xa4\x61d\x50" + DEVICE + b"\x61s\x05" + b"\x61p\x40" + b"\x61b\x43" + body)
-    no_past = (b"\xa3\x61s\x05" + b"\x61d\x50" + DEVICE + b"\x61b\x43" + body)
+    wide_counter = b"\xa5\x61s\x18\x05" + good_frame[4:]
+    other_order = (b"\xa5\x61d\x50" + DEVICE + b"\x61s\x05" + b"\x61v\x48" + bytes(8) + b"\x61p\x40" + b"\x61b\x43" + body)
+    no_past = (b"\xa4\x61s\x05" + b"\x61d\x50" + DEVICE + b"\x61v\x48" + bytes(8) + b"\x61b\x43" + body)
+    no_name = (b"\xa4\x61s\x05" + b"\x61d\x50" + DEVICE + b"\x61p\x40" + b"\x61b\x43" + body)
+    short_name = frame(5, DEVICE, body, version=bytes(7))
     cut_past = frame(5, DEVICE, body, b"".join(past(2))[:-1])
     long_past = frame(5, DEVICE, body, b"".join(past(17)))
     short_device = frame(5, DEVICE[:15], body)
-    extra_key = b"\xa5" + good_frame[1:] + b"\x61x\x00"
+    extra_key = b"\xa6" + good_frame[1:] + b"\x61x\x00"
     unpadded = good_frame + bytes(-len(good_frame) % PAD)
     return [
         refused("another record", good, record_id=OTHER_ID),
@@ -254,10 +258,12 @@ def refusals():
         refused("a counter that is not in the shortest form", sealed(padded(wide_counter))),
         refused("the keys in another order", sealed(padded(other_order))),
         refused("a device id of 15 bytes", sealed(padded(short_device))),
+        refused("no name", sealed(padded(no_name))),
+        refused("a name of 7 bytes", sealed(padded(short_name))),
         refused("no list of versions below it", sealed(padded(no_past))),
         refused("a version below it that is cut off", sealed(padded(cut_past))),
         refused("seventeen versions below it", sealed(padded(long_past))),
-        refused("a fifth key", sealed(padded(extra_key))),
+        refused("a sixth key", sealed(padded(extra_key))),
         refused("something after the body", sealed(padded(good_frame + b"\x00\x01"))),
         refused("zeros only", sealed(bytes(PAD))),
     ]
@@ -282,8 +288,8 @@ def document():
             record(4, "counter 24", 24, b"x"),
             record(5, "counter 255, another record", 255, b"x", record_id=OTHER_ID),
             record(6, "counter 256, another product", 256, b"x", product="chat"),
-            record(7, "counter 65535, one block exactly full", 65535, pattern(256 - 32 - 1)),
-            record(8, "counter 65536, one byte into the second block", 65536, pattern(256 - 34)),
+            record(7, "counter 65535, one block exactly full", 65535, pattern(256 - 43 - 1)),
+            record(8, "counter 65536, one byte into the second block", 65536, pattern(256 - 45)),
             record(9, "counter 2^32 - 1", (1 << 32) - 1, b"x"),
             record(10, "counter 2^32", 1 << 32, b"x"),
             record(11, "the highest counter", (1 << 64) - 1, b"x"),
