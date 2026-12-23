@@ -220,14 +220,51 @@ transport says that it can with `AccountHttp::declares_capabilities() -> true`, 
 For the web: `PhraseRecovery.onFinalizeResponse` can give `{kind: "second_factor"}`, then `verifyRequest(code)` and `onVerifyResponse(…)`; only for a page
 that sends `capabilities` of the request as the header.
 
-Not made: the emailed way to a new password (`/api/v1/auth/set-password-opaque-register` and `set-password-finish`). Core sends it nowhere, so there
-is nothing to declare; it belongs to the web page that the link opens.
+## A new password from an emailed link
+
+`src/signup_flow.rs` (core `beebeeb_core::set_password_flow`). The link opens a page; the page or an app sets the new password with
+the link's token. No phrase and no master key take part: the vault stays locked, and the person unlocks with the phrase or signs in on a
+device that holds the key.
+
+- `SetPasswordFlowHandle(policy_response: AuthHttpResponse, email: String, token: String) -> Result<Arc<SetPasswordFlowHandle>, SignupFlowFfiError>`;
+  `email` is the account's email (for the second-factor step), `token` comes from the link. Read the policy first
+  (`signup_policy_request()` and the answer to it), as for signing up.
+- `evaluate(password)`, `breach_request(password)`, `on_breach_response(status, body)`: the same as in `PhraseRecoveryHandle`.
+- `set_password(password, confirmation) -> Result<AuthHttpRequest, …>`: the request to `/api/v1/auth/set-password-opaque-register` (no session, no
+  capabilities). After a refused password or a `rate_limited` the same can be asked again: the server does not use the token up on a rate limit.
+- `on_register_response(response) -> Result<AuthHttpRequest, …>`: the request to `/api/v1/auth/set-password-finish`. The app MUST send its `capabilities`;
+  core declares `reset-2fa`. Without it an older server answers `password_set_sign_in_required` and a two-factor account ends in `SignInRequired`.
+- `on_finalize_response(response) -> Result<SetPasswordDoneFfi, …>`:
+  - `SetPasswordDoneFfi { SignedIn { session_token: String }, SecondFactor, SignInRequired }`
+  - `SignedIn`: store the session token, then drop it. `SecondFactor`: the password is changed and two-factor is on; go on with `verify_request(code)`
+    and `on_verify_response(response)`, the same steps and the same codes as `PhraseRecoveryHandle` (`wrong_code`, `rate_limited`,
+    `password_locked`, `server` keep the step; `partial_token_expired` and `account_deleted` end it; `SignedIn` gives only the session token).
+  - `SignInRequired`: an older server (409 `password_set_sign_in_required`), a request without the header, or a two-factor answer without
+    `partial_token`. A normal sign-in comes next.
+  - An invalid or expired link (`400`, `401`, `403`, `404`, `410`) ends the flow with the code `recovery_expired`; the same code as the recovery.
+  - `wrong_state`: the wrong step. The handle is spent after `SignedIn` and `SignInRequired`.
+- `on_finalize_unanswered(session: Option<AuthHttpResponse>) -> Result<Option<SetPasswordDoneFfi>, …>`: the same as for `PhraseRecoveryHandle`, with
+  or without the answer of a sign-in with the new password.
+- `verify_request(code) -> Result<AuthHttpRequest, …>` and `on_verify_response(response) -> Result<SetPasswordDoneFfi, …>`, as for `PhraseRecoveryHandle`
+  but without the key.
+- Slow (roughly a second, not on the main thread): the constructor's `policy_response` is already read; `on_register_response` stretches the password.
+
+For Rust (`beebeeb_account`): `set_password::set_password_begin(http, email, token)`, `set_password::set_password_finish(http, new_password)` (fails with
+`second_factor_required` for a two-factor account when `AccountHttp::declares_capabilities()` is true, else `sign_in_required`), then
+`set_password::set_password_verify(http, code)`; `set_password::set_password_abandon()` wipes the flow. `AccountHttp::declares_capabilities()` now
+covers both `recover_verify` and `set_password_verify`.
+
+For the web: the page at `set-password` already sends the header and reads `{requires_2fa, partial_token}` and the 409. There is no wasm export
+of this flow; a web page that needs one can have it made from the same core flow.
 
 ## Account settings and deleting (A 15 to 21, 27, 30, 31; P 25, 26, 27, 31 to 36)
 
 `src/account_flows.rs`, all on `AccountFlowHandle` and all giving an `AccountFlowStep`
 
-- `AccountFlowFfiError::Failed { code: String, retry_after_secs: Option<u64>, store: Option<String> }`; `store` is `apple` or `google_play`
+- `AccountFlowFfiError::Failed { code: String, retry_after_secs: Option<u64>, store: Option<String> }`; `store` is `apple` or `google_play`.
+  The refusal has no `can_continue` field: `can_continue` is true exactly when `code == "store_renewal_unconfirmed"` (the same as
+  `DeleteRefused::can_continue` in `beebeeb_account::delete`); `managed_by_apple`, `managed_by_google` and `delete_subscription_active` mean the
+  person cannot go on without cancelling first.
 - `resume(status: u16, body_text: String, retry_after_secs: Option<u64> = None)`
 - `change_password_wrapped(current, new_password, master_key, account_id, sign_out_others, onboarding_status, onboarding_body, breach_check)`
 - `resend_email_code()`, `revoke_device(device_id)`, `cancel_subscription()`

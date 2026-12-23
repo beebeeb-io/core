@@ -29,8 +29,9 @@ pub trait AccountHttp {
 
     /// Whether core's capabilities may be declared (`X-Beebeeb-Capabilities`). A transport says yes when
     /// its [`Self::request_with_headers`] sends the header and its host goes on with
-    /// [`crate::recovery::recover_verify`]. With the default no, the requests go out undeclared and a
-    /// recovery with two-factor on ends in `sign_in_required`.
+    /// [`crate::recovery::recover_verify`] and [`crate::set_password::set_password_verify`]. With the
+    /// default no, the requests go out undeclared and the new-password step of a two-factor account
+    /// ends in `sign_in_required`.
     fn declares_capabilities(&self) -> bool {
         false
     }

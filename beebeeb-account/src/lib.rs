@@ -8,6 +8,7 @@ pub mod http;
 pub mod offers;
 pub mod plan_state;
 pub mod recovery;
+pub mod set_password;
 pub mod signup;
 pub mod step_up;
 

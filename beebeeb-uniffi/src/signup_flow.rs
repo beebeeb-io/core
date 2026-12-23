@@ -1,5 +1,6 @@
-//! Account creation and phrase recovery for mobile (`beebeeb_core::signup_flow`,
-//! `beebeeb_core::recovery_flow`), in the style of [`crate::auth_flow`]. Thin: each object wraps
+//! Account creation, phrase recovery and a new password from an emailed link for mobile
+//! (`beebeeb_core::signup_flow`, `beebeeb_core::recovery_flow`, `beebeeb_core::set_password_flow`),
+//! in the style of [`crate::auth_flow`]. Thin: each object wraps
 //! one core flow and converts requests and responses; no rule lives here. The app's transport
 //! sends each [`AuthHttpRequest`] and passes the answer back as an [`AuthHttpResponse`].
 //!
@@ -10,6 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use beebeeb_core::auth_flow::{HttpRequest, HttpResponse};
 use beebeeb_core::recovery_flow::{self as rf, PhraseRecovery, Recovered};
+use beebeeb_core::set_password_flow::{SetPasswordDone, SetPasswordFlow};
 use beebeeb_core::signup_flow::{Created, SignupError, SignupFlow, SignupPolicy};
 use zeroize::Zeroizing;
 
@@ -390,6 +392,118 @@ impl PhraseRecoveryHandle {
     }
 }
 
+// ── A new password from an emailed link ─────────────────────────────────────
+
+#[derive(uniffi::Enum)]
+pub enum SetPasswordDoneFfi {
+    /// Signed in with the new password: store the session token, then drop it.
+    SignedIn { session_token: String },
+    /// The password changed and two-factor is on: call `verify_request(code)`.
+    SecondFactor,
+    /// The password changed; a normal sign-in comes next (an older server, or a request that was sent
+    /// without its `capabilities`).
+    SignInRequired,
+}
+
+impl From<SetPasswordDone> for SetPasswordDoneFfi {
+    fn from(done: SetPasswordDone) -> Self {
+        match done {
+            SetPasswordDone::SignedIn { session_token } => Self::SignedIn {
+                session_token: session_token.to_string(),
+            },
+            SetPasswordDone::SecondFactor => Self::SecondFactor,
+            SetPasswordDone::SignInRequired => Self::SignInRequired,
+        }
+    }
+}
+
+/// One new password set from an emailed link: no phrase and no master key take part.
+#[derive(uniffi::Object)]
+pub struct SetPasswordFlowHandle {
+    inner: Mutex<SetPasswordFlow>,
+}
+
+impl SetPasswordFlowHandle {
+    fn with<T>(&self, f: impl FnOnce(&mut SetPasswordFlow) -> Result<T, SignupError>) -> Result<T, SignupFlowFfiError> {
+        let mut flow = self.inner.lock().map_err(|_| wrong_state())?;
+        Ok(f(&mut flow)?)
+    }
+}
+
+#[uniffi::export]
+impl SetPasswordFlowHandle {
+    /// `email` is the account's email (for the second-factor step); `token` comes from the link.
+    #[uniffi::constructor]
+    pub fn new(
+        policy_response: AuthHttpResponse,
+        email: String,
+        token: String,
+    ) -> Result<Arc<Self>, SignupFlowFfiError> {
+        let token = Zeroizing::new(token);
+        let flow = SetPasswordFlow::new(policy(policy_response)?, &email, &token);
+        Ok(Arc::new(Self {
+            inner: Mutex::new(flow),
+        }))
+    }
+
+    pub fn evaluate(&self, password: String) -> Result<PasswordEvaluationDto, SignupFlowFfiError> {
+        let password = Zeroizing::new(password);
+        self.with(|f| Ok(f.evaluate(&password).into()))
+    }
+
+    pub fn breach_request(&self, password: String) -> Result<Option<AuthHttpRequest>, SignupFlowFfiError> {
+        let password = Zeroizing::new(password);
+        self.with(|f| Ok(f.breach_request(&password).map(out)))
+    }
+
+    pub fn on_breach_response(
+        &self,
+        status: Option<u16>,
+        body: String,
+    ) -> Result<Option<BreachVerdictDto>, SignupFlowFfiError> {
+        self.with(|f| Ok(f.on_breach_response(status, &body).map(Into::into)))
+    }
+
+    /// The same rules as sign-up, then the re-registration request.
+    pub fn set_password(&self, password: String, confirmation: String) -> Result<AuthHttpRequest, SignupFlowFfiError> {
+        let (password, confirmation) = (Zeroizing::new(password), Zeroizing::new(confirmation));
+        self.with(|f| f.set_password(&password, &confirmation)).map(out)
+    }
+
+    /// The finish request: send its `capabilities`, or an account with two-factor on ends in
+    /// `SignInRequired`.
+    pub fn on_register_response(&self, response: AuthHttpResponse) -> Result<AuthHttpRequest, SignupFlowFfiError> {
+        self.with(|f| f.on_register_response(&into(response))).map(out)
+    }
+
+    /// The last step without two-factor; the handle is spent after `SignedIn` and `SignInRequired`.
+    pub fn on_finalize_response(&self, response: AuthHttpResponse) -> Result<SetPasswordDoneFfi, SignupFlowFfiError> {
+        self.with(|f| f.on_finalize_response(&into(response)).map(Into::into))
+    }
+
+    /// In place of `on_finalize_response` when no answer came: the answer of the sign-in with the new
+    /// password that worked, or `None` to go back to `set_password`.
+    pub fn on_finalize_unanswered(
+        &self,
+        session: Option<AuthHttpResponse>,
+    ) -> Result<Option<SetPasswordDoneFfi>, SignupFlowFfiError> {
+        let session: Option<HttpResponse> = session.map(into);
+        self.with(|f| Ok(f.on_finalize_unanswered(session.as_ref())?.map(Into::into)))
+    }
+
+    /// After `SecondFactor`: the request for a 6-digit authenticator or 8-digit backup code.
+    pub fn verify_request(&self, code: String) -> Result<AuthHttpRequest, SignupFlowFfiError> {
+        let code = Zeroizing::new(code);
+        self.with(|f| f.verify_request(&code)).map(out)
+    }
+
+    /// `SignedIn`, or `wrong_code` (ready for the next code). `partial_token_expired` and
+    /// `account_deleted` end the flow; the new password holds, so signing in is the way on.
+    pub fn on_verify_response(&self, response: AuthHttpResponse) -> Result<SetPasswordDoneFfi, SignupFlowFfiError> {
+        self.with(|f| f.on_verify_response(into(response)).map(Into::into))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -476,5 +590,34 @@ mod tests {
         assert!(bad.is_err());
         let words = ["abandon", "zzzz", "ability"].map(String::from).to_vec();
         assert_eq!(recovery_unknown_word_positions(words), [1]);
+    }
+
+    #[test]
+    fn set_password_handle_runs_the_core_steps() {
+        let flow = SetPasswordFlowHandle::new(ok("{}"), "anna@example.eu".into(), "link-token".into()).unwrap();
+        let Err(SignupFlowFfiError::Flow { code, .. }) =
+            flow.set_password("a brand new password".into(), "another one".into())
+        else {
+            panic!("two different entries must be refused")
+        };
+        assert_eq!(code, "password_mismatch");
+        let req = flow
+            .set_password("a brand new password".into(), "a brand new password".into())
+            .unwrap();
+        assert_eq!(
+            (req.method.as_str(), req.path.as_str()),
+            ("POST", "/api/v1/auth/set-password-opaque-register")
+        );
+        // Without the server's answer to the register request the next step is refused.
+        let early = flow.on_finalize_response(AuthHttpResponse {
+            status: 409,
+            body_json: r#"{"error":"password_set_sign_in_required"}"#.into(),
+            retry_after_secs: None,
+        });
+        let Err(SignupFlowFfiError::Flow { code, .. }) = early else {
+            panic!("the finish step must follow the register step")
+        };
+        assert_eq!(code, "wrong_state");
+        assert!(flow.verify_request("123456".into()).is_err());
     }
 }
