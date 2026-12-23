@@ -304,7 +304,7 @@ impl AccountFlowError {
     }
 }
 
-fn generic_error(resp: &ApiResponse) -> AccountFlowError {
+pub(crate) fn generic_error(resp: &ApiResponse) -> AccountFlowError {
     match resp.status {
         401 => AccountFlowError::Unauthorized,
         429 => AccountFlowError::RateLimited,
