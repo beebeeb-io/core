@@ -26,6 +26,15 @@ impl MasterKeyHandle {
         self.with_key(|master| derive_product_key_for(master, slug))?
             .map_err(Into::into)
     }
+
+    /// The key that seals the records of `product`, for `beebeeb_records::RunConfig`. `InvalidInput` for a handle that
+    /// was cleared.
+    pub fn records_key(&self, product: &Product) -> Result<RecordsKey, CryptoError> {
+        self.with_key(|master| RecordsKey::derive(master, product))?
+            .map_err(|error| CryptoError::InvalidInput {
+                detail: error.code().into(),
+            })
+    }
 }
 
 impl NativeClientHandle {
@@ -123,6 +132,18 @@ mod tests {
 
     fn handle(master: u8) -> Arc<MasterKeyHandle> {
         MasterKeyHandle::from_keychain_bytes(vec![master; 32]).unwrap()
+    }
+
+    #[test]
+    fn a_handle_that_was_cleared_gives_no_records_key() {
+        let product = Product::new("twofa").unwrap();
+        let handle = handle(7);
+        assert!(handle.records_key(&product).is_ok());
+        *handle.inner.lock().unwrap() = None;
+        assert!(matches!(
+            handle.records_key(&product),
+            Err(CryptoError::InvalidInput { .. })
+        ));
     }
 
     #[test]

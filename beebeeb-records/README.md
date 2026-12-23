@@ -275,9 +275,12 @@ too. `Run` can move to another thread. `Row` wipes itself, so its fields cannot 
 own file; `RecordsError::code()` gives the codes above. `seal`, `open`, `Edit` and `OpenError` are there for a tool that works on one envelope; a
 product that uses `Run` needs none of them.
 
-**The key in a product crate.** Three ways, the same key:
+**The key in a product crate.** Four ways, the same key:
 
 ```rust
+impl MasterKeyHandle {                                                              // beebeeb-uniffi, for Rust only; knows nothing of a lock
+    fn records_key(&self, product: &Product) -> Result<RecordsKey, CryptoError>;
+}
 impl NativeClientHandle {                                                           // beebeeb-uniffi, for Rust only
     fn records_key(&self, product: &Product) -> Result<RecordsKey, ServiceError>;   // SessionRequired, ScreenLocked or VaultClosed: no key
 }

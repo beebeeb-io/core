@@ -906,6 +906,7 @@ own keys, and the records key (`beebeeb/records/v1/<slug>`), which seals its rec
 | Rust only (`beebeeb-uniffi/src/products.rs`, no symbol in Swift or Kotlin) | Meaning |
 |---|---|
 | `MasterKeyHandle::product_key(&self, slug: &str) -> Result<ProductKey, CryptoError>` | From a handle. `InvalidInput` for what is no slug and for a handle that was cleared. |
+| `MasterKeyHandle::records_key(&self, product: &beebeeb_records::Product) -> Result<RecordsKey, CryptoError>` | The key that seals its records, for `RunConfig.key`. `InvalidInput` for a handle that was cleared. |
 | `NativeClientHandle::client(&self) -> Arc<Client>`, `runtime(&self) -> ClientRuntime` | The client with its session and lock, and the runtime its calls run on. |
 | `NativeClientHandle::product_key(&self, slug: &str) -> Result<ProductKey, ServiceError>` | For the account that is signed in. `SessionRequired`, `ScreenLocked` or `VaultClosed` and no key when nobody is or the app is locked. |
 | `NativeClientHandle::records_key(&self, product: &beebeeb_records::Product) -> Result<RecordsKey, ServiceError>` | The same, for `RunConfig.key`. |
