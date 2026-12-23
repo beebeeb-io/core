@@ -672,6 +672,10 @@ reaches the sync folder on a locked screen by design (contract section 3).
 - `password_wrap::wrap_master_key` / `open_master_key` seal the master key under the account password: Argon2id at core's canonical cost with its own associated data, HKDF to the key, AES-256-GCM with the version byte and salt in the AAD, bound to the account id. Version 1 is 93 bytes and the cost is not a field: another version or length is refused. A wrong password, another account and an edited blob are all `CoreError::Decryption`. Same pattern as `screen_lock`; vectors from `test-vectors/tools/make_password_wrap_vectors.py`.
 - `AccountFlow::change_password_wrapped` seals under the NEW password only when the finish leg is built, after the current password passed its step-up: a wrong current password runs no Argon2id and sends no copy. The wire builders and parsers (`password_wrap_get_request`, `parse_password_wrap_response`, `password_wrap_put_request`, `parse_password_wrap_put`) live in the same child file.
 
+## Keys on one device (`device_seal`, `app_pin`)
+- `device_seal::seal_master_key` / `open_master_key` seal the master key under 32 random bytes the app keeps in the system's own key store: HKDF to the key, AES-256-GCM with the version byte and the account id in the AAD, 61 bytes. A secret of another length or of only zeros is refused; every refusal to open is `CoreError::Decryption`. New apps store this blob, never `export_for_keychain`.
+- `app_pin::hash` / `matches` keep the PIN of an app's own lock (4 to 12 ASCII digits) as a 65-byte Argon2id record; version 1 fixes the cost (64 MiB, 3 passes, 1 lane). No key comes from a PIN. The waits are `screen_lock::wait_after_ms`. Vectors of both: `test-vectors/tools/make_device_keys_vectors.py`.
+
 ## Account sign-in flow (`auth_flow/account_signin`)
 
 The one sign-in and approval flow every client calls, without network code. New device: `SignIn::start(ClientInfo)` →

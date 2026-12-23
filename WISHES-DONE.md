@@ -26,6 +26,33 @@ Nothing here is compiled yet. The generated Swift and Kotlin files are made agai
 - `app_pin_hash(pin: String) -> Result<Vec<u8>, CryptoError>`, `app_pin_matches(pin: String, hash: Vec<u8>) -> Result<bool, CryptoError>`,
   `app_pin_wait_ms(failures: u32) -> u64`
 
+How the app uses them:
+
+- `seal_for_device`: the app makes 32 random bytes once with the system's secure random source and keeps them in the Keychain or under an
+  Android Keystore key; then it seals and stores the 61 bytes. Fast. The key itself never reaches the app. `account_id` is the lowercase user
+  id from `GET /auth/me`. A secret of another length or of only zeros, and an empty account id, are `InvalidInput`.
+- `open_device_seal`: at each start, with the same secret and the same account id. Fast. `Decryption` stands for every refusal: ask for the
+  master key again, do not retry. Wipe the app's copy of the secret after the call.
+- Signing out removes the secret and the sealed bytes. A new sign-in makes a new secret.
+- `x25519_public_key`: 32 bytes, not secret, for `change_password` and `change_email`. Fast; ask it again instead of keeping it.
+- `is_same_key`: two handles, also the same one twice. Fast.
+- `from_recovery_phrase`: the text as typed, no trimming or lowercasing by the app. Slow (Argon2id, 256 MiB): off the main thread. Do not
+  keep the text.
+- `is_master_key_word`: per word while typing. Fast. Only a whole word is true, so ask when the word is finished.
+- `app_pin_hash`: when the PIN is set, 4 to 12 digits, else `InvalidInput`. Slow (Argon2id, 64 MiB): off the main thread. Keep the 65 bytes
+  in the system's own key store only, never in a plain file or a backup, and never keep the PIN. `Kdf` means no record was made.
+- `app_pin_matches`: store the raised number of wrong tries before the call and put it back to 0 after `true`, so closing the app buys no
+  try. Slow, as above. An error is no wrong try: `InvalidInput` is a record that cannot be read (set the PIN again after another proof),
+  `Kdf` is too little free memory. In both cases put the number back to what it was.
+- `app_pin_wait_ms`: the wait counted from the last wrong try: none up to 4 in a row, 30 seconds after 5, then 1, 5, 15 and 60 minutes. The
+  app keeps the number and the time of the last try next to the record; a clock that was set back starts the full wait again. The PIN opens
+  only the app's own lock: no key comes from it.
+
+Not made: `from_keychain_bytes` and `export_for_keychain` (A 1, P 1) stay behind `legacy-bindings`, because the standard build hands out no
+key bytes; the sealed form takes their place. So the standard build cannot read the plain key an older app kept: that person gives the 12
+words, the password or another device once. A key kept with `passkey_wrap_vault_key` is opened once with `passkey_unwrap_vault_key` and then
+sealed with `seal_for_device`.
+
 ## The password copy and the key proof (A 2, 3, 4; P 3, 4, 5)
 
 `src/account_key_flows.rs`
@@ -155,6 +182,8 @@ core's other flows have no network code either.
 ## Fields core reads that a server may not send yet
 
 A missing one is no error.
+
+Keys on this device: none, nothing in it talks to the server.
 
 Answers and plans:
 

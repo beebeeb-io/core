@@ -1,0 +1,33 @@
+{
+  "generator": "test-vectors/tools/make_device_keys_vectors.py",
+  "device_seals": [
+    {
+      "name": "a user id",
+      "master_key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "device_secret": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+      "account_id": "0b3c7a52-5d0e-4f1a-9d2e-1c6f3a8b9e01",
+      "nonce": "404142434445464748494a4b",
+      "sealed": "01404142434445464748494a4b6bcf2bf1e0d56a6c3d7d2afaf01fb78e2a6145a1ac4f26215106f0dbe60d0588c3928b69f98808948c920ae965afadc2"
+    },
+    {
+      "name": "another account, secret and nonce",
+      "master_key": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+      "device_secret": "a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
+      "account_id": "7f9e2d14-3a6b-4c8d-8e1f-2b4a6c8d0e12",
+      "nonce": "5a5a5a5a5a5a5a5a5a5a5a5a",
+      "sealed": "015a5a5a5a5a5a5a5a5a5a5a5a080e64d1248f897c8a7fba5c0e4467c73ae0002da7fad006dd9f0c91f60c393f215b187b1b8acefdb089371e83d3328b"
+    }
+  ],
+  "app_pins": [
+    {
+      "pin": "0420",
+      "salt": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "record": "01000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1fdd43ddcdef9c21c8bdea5d4d012276e01ff7cad477bbe2ae09bb2c5a8c529af0"
+    },
+    {
+      "pin": "123456789012",
+      "salt": "a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
+      "record": "01a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a52b82f77b5c1dec92e55544648e4f6adc8fd2e5629c64632f6c16fc5c67c9b9dd"
+    }
+  ]
+}
