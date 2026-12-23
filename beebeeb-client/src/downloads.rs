@@ -138,6 +138,12 @@ impl DownloadService {
         Self::new(client, store, cache_root, cache_limit_bytes, budget)
     }
 
+    /// Whether this service works for `client` itself.
+    #[cfg(all(feature = "uploads", feature = "files"))]
+    pub(crate) fn is_of(&self, client: &Arc<Client>) -> bool {
+        Arc::ptr_eq(&self.client, client)
+    }
+
     /// The lock's gates for the free functions and services that work through this service.
     pub(crate) fn person_call(&self, action: crate::LockedAction) -> Result<(), ClientError> {
         self.client.person_call(action)

@@ -27,6 +27,7 @@ use std::fmt;
 use base64::Engine;
 use zeroize::Zeroizing;
 
+pub mod account_signin;
 pub mod device;
 pub mod sign_in;
 pub mod step_up;

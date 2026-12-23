@@ -31,6 +31,7 @@ use crate::{
 };
 
 mod account;
+mod account_signin;
 mod app_lock;
 mod device_link;
 mod lock;
@@ -40,6 +41,7 @@ mod lock_race;
 mod recovery;
 mod session;
 mod sign_in;
+mod work_files;
 
 fn session(owner: &str, token: &str, generation: u64) -> Session {
     Session::from_parts_for_test("https://api.example", token, owner, [generation as u8; 32], generation).unwrap()

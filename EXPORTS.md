@@ -916,6 +916,8 @@ own keys, and the records key (`beebeeb/records/v1/<slug>`), which seals its rec
 | `NativeClientHandle::client(&self) -> Arc<Client>`, `runtime(&self) -> ClientRuntime` | The client with its session and lock, and the runtime its calls run on. |
 | `NativeClientHandle::product_key(&self, slug: &str) -> Result<ProductKey, ServiceError>` | For the account that is signed in. `SessionRequired`, `ScreenLocked` or `VaultClosed` and no key when nobody is or the app is locked. |
 | `NativeClientHandle::records_key(&self, product: &beebeeb_records::Product) -> Result<RecordsKey, ServiceError>` | The same, for `RunConfig.key`. |
+| `NativeClientHandle::person_session(&self) -> Result<Arc<Session>, ServiceError>` | For the calls a person drives. It holds the account key, so it is refused as `Client::session_key` is: `ScreenLocked`, `VaultClosed`, `SessionRequired`; `Unavailable` during a change of account. Asked for at every call, never kept. |
+| `NativeClientHandle::work_files(&self, folder_id: &str) -> Result<WorkFiles, ServiceError>` | The files of one folder for the work of a product, on a locked screen too. `VaultClosed`, `SessionRequired`, `InvalidInput`. |
 
 | WASM | Rust | Meaning |
 |---|---|---|
@@ -925,6 +927,7 @@ own keys, and the records key (`beebeeb/records/v1/<slug>`), which seals its rec
 - **Raw bytes on the web.** Two wasm modules share no memory, so these two exports return key bytes. A product's module gets no
   more than its own key. This module wipes its copies when the call returns; the page wipes the array (`fill(0)`) once it was
   handed over, and the product's module wipes what it was given.
+- **The files of a product's work** (`beebeeb_client::work_files`, Rust only and never to be exported): see the next section.
 - **While the screen is locked** `NativeClientHandle` gives no key. A product that works behind the lock keeps the key it got before.
 - **Another account.** Read `generation()` before the key and compare it again before something made with the key is sent or
   stored. When it changed, drop the key and ask again.
@@ -953,3 +956,70 @@ WASM export.
   keys, links, codes and passwords cross as text, because a person types or reads them. They are `SecretBytes` and `SecretString`,
   wiped in Rust and never in `Debug` or an error. The account master key does not cross: `sync_run` and `removed_from_account` take a
   `MasterKeyHandle`.
+
+## The files of a product's work, and sending an upload
+
+Rust only: no symbol in Swift, Kotlin or WASM, and it stays that way, because `WorkFiles` works while the screen is locked.
+Additive, but for one new error (`UploadServiceError::OutsideFolder`).
+
+| `beebeeb-client` | Meaning |
+|---|---|
+| `Client::send_transfer(&self, &TransferRequest) -> Result<ProductAnswer, ClientError>` | Sends one request of `UploadService::next_transfers` with its own headers and nothing of the session. Every status is an answer, a redirect too; an error means that none came (status 0 for `transfer_finished`). |
+| `Client::send_transfer_for(&self, account_id: &str, &TransferRequest) -> Result<ProductAnswer, ClientError>` | The same for work of one account: `StaleAccount` when another is signed in. |
+| `Transport::send_transfer(&self, TransferCall, max_response_bytes: usize) -> TransportFuture` | For a transport of one's own. Unless it is written, `TransportError::Configuration`. |
+| `work_files::WorkFiles::new(client: Arc<Client>, folder_id: impl Into<String>) -> Result<WorkFiles, ClientError>` | One folder of the account that is signed in now; also `account_id()` and `folder_id()`. |
+| `WorkFiles::record(&self, file_id: &str) -> Result<FileRecord, WorkFilesError>` | The record of a file in the folder. |
+| `WorkFiles::list_page(&self, cursor: Option<&str>, limit: u16) -> Result<FileRecordPage, WorkFilesError>` | The folder, a page at a time. |
+| `WorkFiles::open(&self, &DownloadService, file_id: &str) -> Result<WorkReader, WorkFilesError>` | The current version, for `read`; `WorkReader::file()` has its size and that of its pieces. |
+| `WorkFiles::read(&self, &DownloadService, &mut WorkReader, Range<u64>) -> Result<Vec<u8>, WorkFilesError>` | Bytes of it. |
+| `WorkFiles::put(&self, &UploadService, name: &str, mime_type: Option<String>, WorkSource, now_ms: i64) -> Result<WorkUpload, WorkFilesError>` | Queues a new file. `WorkUpload` has the `upload_id` and the `file_id`. |
+| `WorkFiles::replace(&self, &UploadService, file_id: &str, WorkSource, now_ms: i64) -> Result<WorkUpload, WorkFilesError>` | Queues a new version; the file keeps its name and type. |
+| `WorkFiles::trash(&self, file_id: &str) -> Result<(), WorkFilesError>` | To the Trash. |
+
+- **Outside the folder** is `WorkFilesError::OutsideFolder`, before a name or a byte is opened. A file that was moved away while
+  its new version waited or went up ends that upload with `UploadServiceError::OutsideFolder` (from `next_transfers` or
+  `transfer_finished`) and keeps the version it had.
+- **One run.** After a sign-out or another sign-in every call answers `StaleAccount`: make a new `WorkFiles`.
+- **The files on the disk.** The pieces and the file that goes up are read while the device is locked too, so an iOS app keeps
+  them under a protection class that allows it.
+
+## Account sign-in exports
+
+Additive: removed 0, changed 0 signatures. Signing in on the account page in the browser, or with a device that is signed in.
+The flow and its rules are `beebeeb_core::auth_flow::account_signin`; the app sends each request and hands the answer back. The
+`/oauth/...` requests are forms without a session (`form_body` / `form`, with `content_type` / `contentType`), the approver's
+are JSON with it. Never log a code, a QR text, a token, a key or a callback address.
+
+| UniFFI | WASM | Meaning |
+|---|---|---|
+| `AccountSignInFlow::new(client_id, device_name, device_kind, version, redirect_uri, account_origin = None)`, `start`, `on_started(AuthHttpResponse)` | `new WasmSignIn(clientId, deviceName, deviceKind, version, redirectUri?, accountOrigin?)`, `start()`, `onStarted(status, body, retryAfterSecs?)` | The request, and what to show: the QR text, the 12-character code and, with a return address, the address to open. |
+| `poll`, `on_token(AuthHttpResponse)` | `poll()`, `onToken(status, body, retryAfterSecs?)`, `takeAccountKey()` | Ask how it stands: `waiting`, `done` or `ended` (`denied`, `wrong_code`, `product_off`, `expired`, `failed`). |
+| `finish_redirect(callback_url)` | `finishRedirect(callbackUrl)` | The browser came back: the request to send, then `on_token`. |
+| `suspend(seal_key)`, `AccountSignInFlow::resume(blob, seal_key)` | `suspend(sealKey)`, `WasmSignIn.resume(blob, sealKey)` | Keep a sign-in while the browser is open, sealed under a 32-byte key of the app. |
+| `AccountApprovalFlow::from_scan`, `from_typed`, `from_authorize_url`, `start`, `on_response`, `poll` | `WasmApproval.fromScan`, `fromTyped`, `fromAuthorizeUrl`, `start()`, `onResponse(status, body, retryAfterSecs?)`, `poll()`, `facts()` | Look a request up on a signed-in device: `send`, `wait_for_device`, `review`, `approved`, `ended`. |
+| `approve(master_key: MasterKeyHandle, account_id)`, `approve_without_key(confirm_token, name)`, `deny(reason)`, `denied_redirect_to` | `approve(key: WasmAccountKey, accountId)`, `approveWithoutKey(confirmToken, name?)`, `deny(reason)`; `redirectTo` on `ended` | The answer of the person. After a refusal on the device that asks, or `product_off`, the address that takes the browser back to the app. An error after `approve` brings the review back; an error after `deny`: call it again. |
+| `cancel` | `cancel()` | Wipe the copy of the account key that `approve` keeps until its answer is in, and go back to the review. For a request without an answer, and on leave, hide or lock. |
+| `account_signin_is_device_revoked(status, body_json)` | | Whether the answer to a signed-in request says that this device was signed out. |
+
+- **The account page.** `account_origin` / `accountOrigin` is a setting of the app: `https://host` or `https://host:port`, and `http`
+  only for `localhost`, `127.0.0.1` and `[::1]`; without it `https://account.beebeeb.io`. Anything else is `invalid_input` at the
+  start. An address to open on another page than `/authorize` there, or a `verification_uri` (where the code is typed) that is
+  not exactly `/device` there, is `protocol` from `on_started`, and nothing is shown. This holds without a return address too:
+  an app on a test server has to name its page.
+- **Typed codes.** Any two groups of a code of 12 are `invalid_input`: they never pass for a Station code of 8. After an error or
+  no answer while a typed code is checked, call `poll` again; the same code typed again is a second guess and ends the request.
+  An error on the look-up ends the object: begin again with the same QR or code, nothing was guessed yet. `protocol` ends it too;
+  once the look-up was answered, a typed code is used up then and the new device has to show another.
+  Ask whether the new device is a Station before giving a code of 8.
+- **`device_kind` / `deviceKind`** is one of `web`, `extension`, `desktop` (a Mac or Windows app too), `ios`, `android`, `cli`, `app`;
+  the server refuses the start with any other.
+- **Coming back from the browser.** Another app can open the same return address. `invalid_input` means that the callback is
+  not this sign-in's, or came twice: nothing changed, keep the sign-in. A refusal is not an error of `finish_redirect`: it gives
+  the ordinary poll and the server's answer ends the sign-in with `denied`. `wrong_state` means that the sign-in is over.
+- **`device_revoked`** is an error of the approver's calls only (`AccountSigninFfiError.DeviceRevoked`), whose requests carry the
+  session of this device.
+- **WASM, device link v3:** `WasmNewDeviceLink.qrPayloadV3()` and `openScanned(approverKey, nonce, ciphertext)`,
+  `new WasmScannedLink(scanned)` with `handoffId`, `deviceName` and `seal(key, relayedPublic, relayedDeviceName)`,
+  `WasmTypedApproval.sealWithAccountKey(key)`, `WasmAccountKeyMaterial.answerApprovalKeyProof(...)`.
+- **WASM, `WasmAccountKey`:** the master key as an object without a way to read its bytes: `fromPasswordCopy`, `fromPhrase`,
+  `fromPasskey`, `toPasswordCopy`, `answerApprovalKeyProof`, `answerSessionKeyProof`, `msLeft`, `free`. It works for ten minutes.

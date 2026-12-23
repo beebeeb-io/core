@@ -186,11 +186,13 @@ A signed-in device (the approver) gives a new device the account key. Two paths,
   ADa is in the transcript, not the SPAKE2 identities, because the approver must start before it knows `r`. A wrong code, a relay that rewrote the device name, another session or a replayed message all fail at the approver's `confirm` (`CoreError::Decryption`, client `DeviceError::ConfirmationFailed`, WASM `confirmation_failed`, UniFFI `Authentication`); the client then denies the link (best effort), so the new device sees it end, and nothing is sealed. Malformed or small-order peer elements are refused before the exchange (`InvalidInput` / `malformed_answer`).
 - **Device name:** `canonical_device_name` strips control characters, the actor-name strip table, ZWNJ and ZWJ, trims, and keeps at most 64 scalars and 160 bytes; an empty result is refused; it is idempotent. The new device sends its canonical name and the approver refuses a relayed name that is not canonical, so both sides hash the same bytes.
 - **Residuals:** spake2 0.4 copies the code into its own `Password` and keeps its scalars without zeroizing them; sha2, hmac and dalek temporaries are not wiped either. Core's own copies (the code, `r`, the HKDF output, the seeds) are `Zeroizing`. The window is one single-use link of five minutes, and both ends hold the account key anyway. The randomness is drawn with `try_fill_bytes` (`PreDrawnSeed` feeds spake2's `Scalar::random` 64 pre-drawn bytes), so an RNG failure is an error, not a panic.
+- **Scan path, v3** (`device_link/scan.rs`; WASM `WasmNewDeviceLink.qrPayloadV3` / `openScanned`, `WasmScannedLink`): the QR is `beebeeb-link:v3:` + base64url(handoff id (16) ‖ fingerprint (32) ‖ scan secret (32) ‖ canonical name). `ScannedLink::parse` takes only scanned text (or the text after `#` of a same-device redirect); `seal_scanned` refuses a relayed name or key that differs from the scan; key = HKDF-SHA256(X25519 ‖ scan secret, info `beebeeb/device-link/scan-seal/v3/key`), AES-256-GCM over the master key, AAD `beebeeb/device-link/scan-seal/v3` ‖ handoff id ‖ device key ‖ approver key; wire `approver_key` 32, `nonce` 12, `ciphertext` 48. No code is typed after a scan: the 32-byte secret replaces it, so a key swap is useless even offline. **The scan secret is never in anything sent to the relay** (`publicFields`, the lookup, the approval); never log the v3 text. The name is checked against the scan before anything is sealed. Vectors: `test-vectors/device_link_v3.json` from `make_device_link_v3_vectors.py` (independent Python), with seals the device must refuse. The typed path and the v2 QR are unchanged.
 - **Changing it:** every label above is in `label_table_tests.rs`; a change is a new `v3` label set and a coordinated release with the server relay, never an edit in place.
+- **`WasmAccountKey`** (`beebeeb-wasm/src/account_key.rs`): the master key as an opaque handle for the account page (`fromPasswordCopy`, `fromPhrase`, `fromPasskey`, `toPasswordCopy`, `answerApprovalKeyProof`, `answerSessionKeyProof`, `free`); it seals through `WasmScannedLink.seal` and `WasmTypedApproval.sealWithAccountKey`. No byte getter. Ten minutes after it was opened its first use wipes it and throws `account_key_expired`.
 
 ## Key proof (`key_proof.rs`)
 
-`answer_challenge` is a hashed-DH oracle on the account X25519 key, by design: the server picks `server_public` and learns `HMAC(HKDF(X25519(account_private, server_public), KEY_INFO), transcript)` for a point of its choice. That is safe only while the shared secret never leaves through any other derivation: never use the account X25519 key with `KEY_INFO` elsewhere, and never return a raw DH output from it. Non-contributory (small-order) points are refused. The challenge side's private key is `Zeroizing` from the RNG to `challenge_from_parts` and in `import_state`.
+`answer_challenge` is a hashed-DH oracle on the account X25519 key, by design: the server picks `server_public` and learns `HMAC(HKDF(X25519(account_private, server_public), KEY_INFO), transcript)` for a point of its choice. That is safe only while the shared secret never leaves through any other derivation: never use the account X25519 key with `KEY_INFO` elsewhere, and never return a raw DH output from it. Non-contributory (small-order) points are refused. Bindings: `Session`, `Recovery`, and `Approval { request_id, account_id }` (the approver of one sign-in request holds the key; purpose bytes `approval`, length-prefixed fields; vectors in `device_link_v3.json`). The challenge side's private key is `Zeroizing` from the RNG to `challenge_from_parts` and in `import_state`.
 
 ## Secrets in `Debug`, headers, the local store
 
@@ -634,12 +636,12 @@ never starts the lock through core: nothing is refused there.
 |---|---|---|---|
 | The lock's own | `lock_screen`, `lock_after_away`, `app_lock`, `unlock_screen_platform_verified`, `unlock_screen_with_password`, `lock_vault`, `session_ended`, `refresh_lock_from_server`, `lock_state`, `check_call` | run | run (each by its own rule) |
 | Sign-out | `sign_out_this_app`, `sign_out_whole_device`, `ServiceCoordinator::sign_out_app` / `sign_out_device` / `prepare_account_replacement`, `UploadService::sign_out` | run; a device sign-out removes **this device only** (the listed entry that carries this device's stored hardware id), any other id is refused, and so is every id when this device has no stored id (an empty one is none) or its entry carries none: such a device leaves with `sign_out_this_app` | run, with the same this-device rule |
-| Sign-in and strong proofs, not gated | `sign_in*`, `submit_two_factor`, the email-code steps, `unlock_known_device`, `install_new_device*`, the recovery steps made with the recovery's own secret, signup, `open_with_passkey`, `start_device_link_for_sign_in`, `prove_session_key` | run: a proof stronger than the screen lock; setting its credentials closes the vault | run |
+| Sign-in and strong proofs, not gated | `sign_in*`, `submit_two_factor`, the email-code steps, `unlock_known_device`, `install_new_device*`, the recovery steps made with the recovery's own secret, signup, `open_with_passkey`, `start_device_link_for_sign_in`, `prove_session_key`, `account_signin_start` / `_poll` / `_finish_redirect` / `_install` | run: a proof stronger than the screen lock; setting its credentials closes the vault | run |
 | A device link as the new device, and a recovery cancelled by id | `start_device_link`, `poll_device_link`, `poll_typed_device_link`, `acknowledge_device_link`, `send_device_link_pake`, `get_device_link_pake`, `cancel_recovery` | refused: on a locked screen a key is held, and the poll would hand opened account key material to its caller | run |
 | A person, files | `session_key`; `list_files`, `list_file_records_page`, `get_file`, `get_file_record`, `file_versions`, `storage_usage`, `create_folder`, `rename_entry`, `move_entry`, `trash_*`, `restore_*`, `delete_*_forever`, `restore_version`, `files::duplicate_file`; `DownloadService::open` / `save_to` / `video_range` / `read_range` / `range_reader` / `read_with`; `ThumbnailService::get`; `ArchiveService::open` / `preview` / `extract` / `open_entry`; `UploadService::list` / `upload_progress` (no answer instead of an error) / `enqueue` / `pause` / `resume` / `cancel` | refused | refused |
 | A person, sharing | every call of `shares.rs` and the client calls of `contacts.rs` | refused | refused |
-| A person, account | `setup_authenticator`, `enable_authenticator`, `remove_authenticator`, `request_account_deletion`, `change_password`, `change_email`, `create_passkey_copy`, the settings calls of `settings.rs`, `pending_device_links`, `approve_device_link`, `begin_typed_device_approval`, `approve_typed_device_link`, `deny_device_link`, `list_devices`, `remove_device`, `list_account_sessions`, `revoke_account_session`, `BackupService::configure` / `back_up_again`; `set_ask_password_at_start` and `set_app_lock` need `Open` | refused | refused |
-| Work | the five sync calls of `sync.rs`; `UploadService::enqueue_work` (a host's sync of a local change) / `cancel_work` (the work's cancel of an upload it queued) / `next_transfers`; `ThumbnailService::run_next`; `BackupService::next_batch` / `configure_saved` (a start putting the saved choice back); `FileProviderService::fetch_contents` / `create_folder` / `create_file` / `modify` / `delete` / `delete_local`; the products: `product_request` / `product_request_for` / `product_live` / `product_live_for` (work that belongs to one account, as everything in the background does, takes the `_for` call and names it) | run | refused |
+| A person, account | `setup_authenticator`, `enable_authenticator`, `remove_authenticator`, `request_account_deletion`, `change_password`, `change_email`, `create_passkey_copy`, the settings calls of `settings.rs`, `pending_device_links`, `approve_device_link`, `begin_typed_device_approval`, `approve_typed_device_link`, `deny_device_link`, every `account_approval_*` call, `list_devices`, `remove_device`, `list_account_sessions`, `revoke_account_session`, `BackupService::configure` / `back_up_again`; `set_ask_password_at_start` and `set_app_lock` need `Open` | refused | refused |
+| Work | the five sync calls of `sync.rs`; `UploadService::enqueue_work` (a host's sync of a local change) / `cancel_work` (the work's cancel of an upload it queued) / `next_transfers`; `ThumbnailService::run_next`; `BackupService::next_batch` / `configure_saved` (a start putting the saved choice back); `FileProviderService::fetch_contents` / `create_folder` / `create_file` / `modify` / `delete` / `delete_local`; the products: `product_request` / `product_request_for` / `product_live` / `product_live_for` (work that belongs to one account, as everything in the background does, takes the `_for` call and names it); `send_transfer` / `send_transfer_for` (one request of `next_transfers`, on the token of that upload); every call of `WorkFiles` (`new`, `record`, `list_page`, `open`, `read`, `put`, `replace`, `trash`: one folder, one session) | run | refused |
 | Not gated | constructors, event subscriptions, cache clears, a download's cancel, the queue's and the backup's bookkeeping of what the work finished, `UploadService::cancel_sources_matching` (the archive service's clean-up of its own staged files), `DownloadService::share_view_download` (account-free), `device_revoked`, `leave_revoked_device` (clears this device and sends nothing) | run | run |
 
 Who drives a work call is the host's word. Core cannot tell a synced change from a person's: a host
@@ -651,6 +653,15 @@ calls are for sync, backup and the operating system's file provider, never for t
 `enqueue_work` is not bound to a sync root: core holds no list of roots, and one supplied by the host
 would be the same word.
 
+`WorkFiles` (`work_files.rs`) is, next to the file provider's calls, the only way of the work to read a
+record, a listing or a range, and to trash a file. It is for the Rust crate of a product and is **never exported** over UniFFI or WASM: a
+window could then read on a locked screen. It is bound to the client, the account generation and one
+folder, asks the server for a file's parent before it opens anything of it, looks again every minute of
+a read, right before a trash, and when a queued replacement begins and before its first `complete`
+(`UploadRecord::only_in_folder`; never after it, the server may have published it), and gives out no key and
+no `Session`. A `Session` holds the account key: outside this workspace it comes only from
+`NativeClientHandle::person_session`, gated as `session_key` is (`LockedAction::UseKey`).
+
 Core cannot see either, and the host still refuses while the screen is locked (it may ask
 `Client::check_call`): anything it reads from the local store or renders from memory
 (`SearchService::query`, the file provider's `item` / `children` / `changes_since`,
@@ -660,3 +671,53 @@ reaches the sync folder on a locked screen by design (contract section 3).
 ## The password copy (`password_wrap`, `account_flows_wrap.rs`)
 - `password_wrap::wrap_master_key` / `open_master_key` seal the master key under the account password: Argon2id at core's canonical cost with its own associated data, HKDF to the key, AES-256-GCM with the version byte and salt in the AAD, bound to the account id. Version 1 is 93 bytes and the cost is not a field: another version or length is refused. A wrong password, another account and an edited blob are all `CoreError::Decryption`. Same pattern as `screen_lock`; vectors from `test-vectors/tools/make_password_wrap_vectors.py`.
 - `AccountFlow::change_password_wrapped` seals under the NEW password only when the finish leg is built, after the current password passed its step-up: a wrong current password runs no Argon2id and sends no copy. The wire builders and parsers (`password_wrap_get_request`, `parse_password_wrap_response`, `password_wrap_put_request`, `parse_password_wrap_put`) live in the same child file.
+
+## Account sign-in flow (`auth_flow/account_signin`)
+
+The one sign-in and approval flow every client calls, without network code. New device: `SignIn::start(ClientInfo)` →
+`on_started` (`Shown`: v3 QR text, 12-character code, authorize address) → `poll`/`on_token` or `finish_redirect(callback)`.
+Approver: `Approval::from_scan` / `from_typed` / `from_authorize_url` → `on_response` → `Review` → `approve(&MasterKey, account_id)`
+(key proof, then seal) or `approve_without_key(confirm_token, name)` (Station) or `deny`. WASM: `WasmSignIn`, `WasmApproval`
+(`beebeeb-wasm/src/account_signin.rs`); the master key crosses only as a `WasmAccountKey`.
+
+Wire conventions the server must match:
+- Binary fields (`handoff_id`, `handoff_key`, `pake_message`, `message`, `approver_key`, `nonce`, `ciphertext`, `proof`,
+  `server_public_key`) are sent as unpadded base64url; any base64 alphabet, padded or not, is read back.
+- `/oauth/device_authorization` and `/oauth/token` bodies are forms (`is_form_request`, `form_body`); the approver routes are JSON.
+- Typed code shown = `user_code` (4, from the server) + `-` + the device link's 8-character code. Only the 4 reach a request.
+  A Station code is 8 characters of `BCDFGHJKLMNPQRSTVWXZ23456789`, all sent as `XXXX-XXXX`; 8 with any other character are
+  refused before a request. Both groups of the 8-character code hold at least one of `A`, `E`, `U`, `Y` (`generate_signin_code`),
+  so any two groups of the 12 are refused too. The code of the plain device link (v2) is unchanged.
+- SPAKE2 relay: approver `POST …/{id}/pake {message}`; the device gets it as `pake_message` on a pending token answer and sends its
+  answer as `pake_message` on EVERY later poll (keep the first, accept repeats); approver `GET …/{id}/pake` → `{message}` (the
+  device's answer, or null). A failed confirmation sends `POST …/{id}/deny {reason: "wrong_code"}` at once. The server takes the
+  same approver message again and ends the request on another one, so `Approval::poll` repeats it until it is stored.
+- Key proof: `KeyProofBinding::Approval { request_id, account_id }` over the UTF-8 bytes of the request id string the lookup returned
+  and of the account id string.
+- `POST …/{id}/approve` body: `{via, proof, approver_key?, nonce, ciphertext}` (key) or `{via: "none", name?}` + `X-Confirm-Token`.
+- Redirect: the approve answer's `redirect_to` is `<redirect_uri>?code=<code>&state=<handoff_id>`, the deny answer's
+  `<redirect_uri>?error=access_denied&state=<handoff_id>`, as does the 403 `product_off` to an approve.
+  The approver passes one on (`ApprovalStep::Approved`, `Approval::denied_redirect_to`, WASM `redirectTo`) only when it runs
+  on the new device itself (`from_authorize_url`) and the address is one an app registers, with this request's `state`; the page opens nothing else.
+- The page: `SignIn::on_started` puts the QR text after `#` of the answer's `authorization_uri` only when that is `/authorize` on
+  `ClientInfo::account_origin` (none: `ACCOUNT_PAGE_ORIGIN`), an app setting that never comes from the server. The answer's
+  `verification_uri`, where the person types the code, has to be exactly `/device` there, with or without a redirect. The addresses are
+  compared as text (`account_signin/page.rs`), so the server sends the origin exactly as the app has it: lower case, no default
+  port. A development server on another page needs its origin in the app.
+- The callback: any app can open a return address. A callback whose address or `state` is not this sign-in's, a repeated
+  field, or a second one during the exchange is `InvalidInput` and changes nothing. `error=access_denied` gives the ordinary
+  poll: only the server's `access_denied` ends the sign-in.
+- Token answer `handoff.mode` is `scan`, `redirect` or `typed`; a `redirect` seal handed to a poll is refused by the client too.
+- Ends on the device: `access_denied` + `reason` `refused` (or none) → Denied, `wrong_code` → WrongCode,
+  `product_off` (the account does not have the app's product) → ProductOff, other reasons → Failed;
+  `expired_token` → Expired; `slow_down` adds 5 s (a longer `Retry-After` wins); 429 and 5xx keep waiting; any other error → Failed.
+- Approver statuses: lookup 404 → `RequestNotFound`; 404/410 later → Ended(Expired); 409 → `AlreadyHandled`; approve 403
+  `product_off` → Ended(ProductOff), any other 403 → Ended(Failed). A deny ends on 2xx, 404, 409 and 410; any other answer is
+  an error and `deny` can be called again. Any answer but 2xx, 404, 409 and 410 to the approver's `pake` requests is an error after
+  which `poll` goes on, and to `proof/start` one that drops the key and brings the review back.
+- `Approval` holds a copy of the master key between `approve` and the answer to `proof/start`. `cancel` drops it and goes back to
+  the review; the host calls it when no answer came, and on leave, hide or lock. `WasmApproval` also drops it once the
+  `WasmAccountKey` it came from is past its ten minutes (`account_key_expired`).
+- `beebeeb-client` (`auth/account_signin.rs`): a refused session is `Client::device_revoked` as on every other call, and
+  `AccountSigninError::DeviceRevoked` says the same thing. The app then calls `leave_revoked_device`. The new device's
+  requests carry no session, so no answer to them says that a device was signed out.

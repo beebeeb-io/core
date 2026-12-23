@@ -3,6 +3,8 @@ use std::{future::Future, pin::Pin, time::Duration};
 use beebeeb_api::{Answer, Header, Method, Request};
 use zeroize::Zeroize;
 
+#[cfg(feature = "uploads")]
+use crate::TransferCall;
 #[cfg(feature = "native-transport")]
 use crate::live::{LIVE_OPEN_WAIT, LiveOpening, LiveOpeningFuture, WebSocketLive, websocket_key, websocket_was_opened};
 
@@ -149,6 +151,13 @@ pub trait Transport: Send + Sync {
     /// One request to a product. Whatever the server answers is the answer, a redirect too; it is sent once. A
     /// transport that does not carry products refuses.
     fn send_product<'a>(&'a self, _call: ProductCall, _max_response_bytes: usize) -> TransportFuture<'a> {
+        Box::pin(async { Err(TransportError::Configuration) })
+    }
+
+    /// Sends one piece of an upload, a `PUT` whose body is read from its file while it goes out. Whatever is answered is
+    /// the answer, a redirect too; it is sent once. A transport that does not carry uploads refuses.
+    #[cfg(feature = "uploads")]
+    fn send_transfer<'a>(&'a self, _call: TransferCall, _max_response_bytes: usize) -> TransportFuture<'a> {
         Box::pin(async { Err(TransportError::Configuration) })
     }
 
@@ -299,6 +308,29 @@ impl ReqwestTransport {
         Ok(outgoing)
     }
 
+    #[cfg(feature = "uploads")]
+    fn outgoing_transfer(&self, call: &TransferCall) -> Result<reqwest::RequestBuilder, TransportError> {
+        let url = match call.url().strip_prefix('/') {
+            Some(path) => {
+                let url = self.base.join(path).map_err(|_| TransportError::Configuration)?;
+                // As in `outgoing_call`: the last look before the token of the upload leaves the device.
+                if url.origin() != self.base.origin() || &url[url::Position::BeforePath..] != call.url() {
+                    return Err(TransportError::Configuration);
+                }
+                url
+            }
+            None => validate_api_base(call.url())?,
+        };
+        let mut outgoing = self.progress_client.put(url);
+        for header in call.headers() {
+            let mut value =
+                reqwest::header::HeaderValue::from_str(&header.value).map_err(|_| TransportError::Configuration)?;
+            value.set_sensitive(!header.value_is_printable());
+            outgoing = outgoing.header(header.name.as_str(), value);
+        }
+        Ok(outgoing)
+    }
+
     /// A socket is an upgrade of HTTP/1.1, so this client speaks nothing else, and it has no limit on the whole.
     fn live_client(&self) -> Result<&reqwest::Client, TransportError> {
         if let Some(client) = self.live_client.get() {
@@ -327,7 +359,7 @@ fn http_method(method: Method) -> reqwest::Method {
 
 /// The headers that are text. One that is not is left out: it is none that anybody reads here.
 #[cfg(feature = "native-transport")]
-fn text_headers(headers: &reqwest::header::HeaderMap) -> Vec<Header> {
+pub(crate) fn text_headers(headers: &reqwest::header::HeaderMap) -> Vec<Header> {
     headers
         .iter()
         .filter_map(|(name, value)| Some(Header::new(name.as_str(), value.to_str().ok()?)))
@@ -335,7 +367,10 @@ fn text_headers(headers: &reqwest::header::HeaderMap) -> Vec<Header> {
 }
 
 #[cfg(feature = "native-transport")]
-async fn bounded_body(response: &mut reqwest::Response, max_bytes: usize) -> Result<Vec<u8>, TransportError> {
+pub(crate) async fn bounded_body(
+    response: &mut reqwest::Response,
+    max_bytes: usize,
+) -> Result<Vec<u8>, TransportError> {
     let mut body = Vec::new();
     loop {
         let chunk = tokio::time::timeout(ANSWER_IDLE, response.chunk())
@@ -357,7 +392,7 @@ async fn bounded_body(response: &mut reqwest::Response, max_bytes: usize) -> Res
 /// How long a product may take until it begins to answer: half a minute, and time for the body to leave on a slow
 /// connection. A caller that wants less stops waiting itself.
 #[cfg(feature = "native-transport")]
-fn answer_wait(body_len: usize) -> Duration {
+pub(crate) fn answer_wait(body_len: usize) -> Duration {
     let leaving = u64::try_from(body_len).unwrap_or(u64::MAX) / SLOWEST_UPLOAD;
     Duration::from_secs(leaving.saturating_add(30))
 }
@@ -515,6 +550,13 @@ impl Transport for ReqwestTransport {
             let headers = text_headers(response.headers());
             let body = bounded_body(&mut response, max_response_bytes).await?;
             Ok(Answer::new(status, headers, body))
+        })
+    }
+
+    #[cfg(feature = "uploads")]
+    fn send_transfer<'a>(&'a self, call: TransferCall, max_response_bytes: usize) -> TransportFuture<'a> {
+        Box::pin(async move {
+            crate::transfers::send_file(self.outgoing_transfer(&call)?, call.body_path(), max_response_bytes).await
         })
     }
 

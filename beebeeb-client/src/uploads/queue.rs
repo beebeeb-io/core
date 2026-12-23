@@ -95,7 +95,16 @@ impl UploadService {
         self.client.work_call()
     }
 
-    pub(crate) fn enqueue_inner(&self, mut request: UploadRequest, now_ms: i64) -> Result<i64, UploadServiceError> {
+    pub(crate) fn enqueue_inner(&self, request: UploadRequest, now_ms: i64) -> Result<i64, UploadServiceError> {
+        self.enqueue_item(request, now_ms).map(|(id, _)| id)
+    }
+
+    /// Queues an upload: its id, and that of the file it writes.
+    pub(crate) fn enqueue_item(
+        &self,
+        mut request: UploadRequest,
+        now_ms: i64,
+    ) -> Result<(i64, String), UploadServiceError> {
         if request.name.is_empty() || request.disk_limit == 0 {
             return Err(UploadServiceError::Source);
         }
@@ -151,7 +160,7 @@ impl UploadService {
             parent_id: request.parent_id,
             wifi_only: request.wifi_only,
             disk_limit: request.disk_limit,
-            file_id,
+            file_id: file_id.clone(),
             item_tag,
             session_id: None,
             chunk_size: None,
@@ -159,6 +168,7 @@ impl UploadService {
             planner: None,
             backup_local_identifier: request.backup_local_identifier,
             replacement: request.replacement,
+            only_in_folder: request.only_in_folder,
             restart_intent: None,
             remote_completed: false,
             complete_name_encrypted: None,
@@ -175,7 +185,7 @@ impl UploadService {
             id,
             state: TransferState::Queued,
         });
-        Ok(id)
+        Ok((id, file_id))
     }
 
     /// Claim and prepare the oldest upload. Initialization, scoped-token
@@ -320,6 +330,7 @@ impl UploadService {
                         UploadServiceError::QuotaFull
                             | UploadServiceError::HostileChunkPlan
                             | UploadServiceError::Protected(_)
+                            | UploadServiceError::OutsideFolder
                     ) {
                         self.store
                             .lock()

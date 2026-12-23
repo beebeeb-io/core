@@ -61,6 +61,9 @@ pub struct UploadRequest {
     pub wifi_only: bool,
     pub disk_limit: u64,
     pub(crate) backup_local_identifier: Option<String>,
+    /// The file to replace must still be in this folder when the upload begins and when it is completed
+    /// ([`crate::work_files`]).
+    pub(crate) only_in_folder: Option<String>,
     replacement: Option<ReplacementUpload>,
 }
 
@@ -89,6 +92,7 @@ impl UploadRequest {
             wifi_only: true,
             disk_limit: DEFAULT_DISK_LIMIT,
             backup_local_identifier: None,
+            only_in_folder: None,
             replacement: None,
         }
     }
@@ -109,6 +113,7 @@ impl UploadRequest {
             wifi_only: true,
             disk_limit: DEFAULT_DISK_LIMIT,
             backup_local_identifier: None,
+            only_in_folder: None,
             replacement: Some(ReplacementUpload {
                 file_id: file_id.into(),
                 base_version_number,
@@ -177,6 +182,10 @@ pub enum UploadServiceError {
     /// spec Amendment 8). Nothing was sent.
     #[error("{0}")]
     Protected(beebeeb_core::backup::Protected),
+    /// The file to replace left the folder this work may write in ([`crate::work_files::WorkFiles::replace`]). It keeps
+    /// the version it had, and the upload is over.
+    #[error("the file is outside the folder of this work")]
+    OutsideFolder,
     #[error(transparent)]
     Client(#[from] ClientError),
 }
@@ -212,6 +221,8 @@ struct UploadRecord {
     backup_local_identifier: Option<String>,
     #[serde(default)]
     replacement: Option<ReplacementUpload>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    only_in_folder: Option<String>,
     #[serde(default)]
     restart_intent: Option<RestartIntent>,
     #[serde(default)]
@@ -287,6 +298,12 @@ impl PlannerProgress {
 }
 
 impl UploadService {
+    /// Whether this queue works for `client` itself.
+    #[cfg(all(feature = "downloads", feature = "files"))]
+    pub(crate) fn is_of(&self, client: &Arc<Client>) -> bool {
+        Arc::ptr_eq(&self.client, client)
+    }
+
     /// How far an upload is: the bytes of the file that the server has, and those of the whole file. It moves by whole
     /// chunks. `None` for an upload that is not there, failed or was cancelled, and while the screen is locked, as for
     /// [`Self::list`].

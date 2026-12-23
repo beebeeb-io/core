@@ -333,7 +333,7 @@ fn is_plain_query(query: &str) -> bool {
     true
 }
 
-fn shown_headers(answer: &Answer) -> Vec<(String, String)> {
+pub(crate) fn shown_headers(answer: &Answer) -> Vec<(String, String)> {
     answer
         .headers
         .iter()

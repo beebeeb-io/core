@@ -70,5 +70,8 @@ python3 "$vector_tmp/test-vectors/tools/make_local_seal_vectors.py" --self-test 
 # The records: a standard-library implementation of "Sealing" in beebeeb-records/README.md. Same pair of checks.
 python3 "$vector_tmp/test-vectors/tools/make_records_vectors.py" --check test-vectors/records_v1.json
 python3 "$vector_tmp/test-vectors/tools/make_records_vectors.py" --self-test test-vectors/records_v1.json
+# The v3 device-link QR and scan seal, and the Approval key proof: same pair of checks.
+python3 "$vector_tmp/test-vectors/tools/make_device_link_v3_vectors.py" --check test-vectors/device_link_v3.json
+python3 "$vector_tmp/test-vectors/tools/make_device_link_v3_vectors.py" --self-test test-vectors/device_link_v3.json
 
 echo "all test-vector Python tools passed; generated files are unchanged"

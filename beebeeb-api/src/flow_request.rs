@@ -16,6 +16,9 @@ pub struct FlowRequest {
     endpoint: Endpoint<Value, ()>,
     body: Value,
     confirm_token: Option<Zeroizing<String>>,
+    /// Set for the `/oauth/...` requests of the account sign-in: their body goes out as a form,
+    /// not JSON.
+    form: Option<Zeroizing<String>>,
 }
 
 impl FlowRequest {
@@ -28,6 +31,7 @@ impl FlowRequest {
             auth_flow::Method::Patch => Method::Patch,
             auth_flow::Method::Delete => Method::Delete,
         };
+        let form = auth_flow::account_signin::form_body(&request);
         let body = request.body.take();
         let mut endpoint = Endpoint::new(method, std::mem::take(&mut request.path), body.is_some());
         if request.auth == RequestAuth::None {
@@ -39,6 +43,7 @@ impl FlowRequest {
             confirm_token: request
                 .confirm_token_header()
                 .map(|token| Zeroizing::new(token.to_owned())),
+            form,
         }
     }
 
@@ -49,7 +54,10 @@ impl FlowRequest {
             Some(token) => builder.with_confirmation(token.as_str()),
             None => builder,
         };
-        self.endpoint.build(&builder, &self.body)
+        match &self.form {
+            Some(form) => self.endpoint.build_form(&builder, form.as_bytes().to_vec()),
+            None => self.endpoint.build(&builder, &self.body),
+        }
     }
 
     pub fn max_response_bytes(&self) -> usize {

@@ -26,8 +26,20 @@ type HmacSha256 = Hmac<Sha256>;
 /// The purpose and injectively encoded account binding of a proof.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyProofBinding<'a> {
-    Session { session_id: &'a [u8], account_id: &'a [u8] },
-    Recovery { canonical_email: &'a [u8] },
+    Session {
+        session_id: &'a [u8],
+        account_id: &'a [u8],
+    },
+    Recovery {
+        canonical_email: &'a [u8],
+    },
+    /// The approver of one sign-in request holds the account key: bound to that
+    /// request's id and the account, so it proves nothing for another request,
+    /// another account or a session.
+    Approval {
+        request_id: &'a [u8],
+        account_id: &'a [u8],
+    },
 }
 
 /// Public half of a one-time server challenge.
@@ -244,6 +256,11 @@ fn compute_tag(
             mac.update(b"recovery");
             update_field(&mut mac, canonical_email)?;
         }
+        KeyProofBinding::Approval { request_id, account_id } => {
+            mac.update(b"approval");
+            update_field(&mut mac, request_id)?;
+            update_field(&mut mac, account_id)?;
+        }
     }
     mac.update(nonce);
     mac.update(account_public);
@@ -310,6 +327,10 @@ mod tests {
             KeyProofBinding::Recovery {
                 canonical_email: b"person@example.test",
             },
+            KeyProofBinding::Approval {
+                request_id: b"session-1",
+                account_id: b"account-1",
+            },
         ];
         for wrong_binding in cases {
             let (master, challenge, verifier) = fixture();
@@ -323,6 +344,44 @@ mod tests {
             )
             .unwrap();
             let account_public = derive_x25519_public(&derive_x25519_private(&master));
+            assert!(matches!(
+                verifier.verify(&account_public, wrong_binding, &response),
+                Err(CoreError::Decryption)
+            ));
+        }
+    }
+
+    #[test]
+    fn approval_proof_is_bound_to_its_request_and_account() {
+        let approval = KeyProofBinding::Approval {
+            request_id: b"request-1",
+            account_id: b"account-1",
+        };
+        let (master, challenge, verifier) = fixture();
+        let response = answer_challenge(&master, approval, &challenge).unwrap();
+        let account_public = derive_x25519_public(&derive_x25519_private(&master));
+        verifier.verify(&account_public, approval, &response).unwrap();
+        for wrong_binding in [
+            KeyProofBinding::Approval {
+                request_id: b"request-2",
+                account_id: b"account-1",
+            },
+            KeyProofBinding::Approval {
+                request_id: b"request-1",
+                account_id: b"account-2",
+            },
+            // The same bytes as a session proof: the purpose is authenticated.
+            KeyProofBinding::Session {
+                session_id: b"request-1",
+                account_id: b"account-1",
+            },
+            // Field boundaries are length-prefixed.
+            KeyProofBinding::Approval {
+                request_id: b"request-1a",
+                account_id: b"ccount-1",
+            },
+        ] {
+            let (_, _, verifier) = fixture();
             assert!(matches!(
                 verifier.verify(&account_public, wrong_binding, &response),
                 Err(CoreError::Decryption)

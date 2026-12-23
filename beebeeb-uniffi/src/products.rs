@@ -1,4 +1,5 @@
-//! What the crate of a product takes from this one: the client, its runtime, and the keys of that product.
+//! What the crate of a product takes from this one: the client, its runtime, the keys of that product, and the way to
+//! the files of the person.
 //!
 //! For Rust only. Nothing here is exported, so no key and no client reaches Swift or Kotlin, and the master key does not
 //! reach the product either. Every key wipes itself when it is dropped.
@@ -10,7 +11,8 @@
 
 use std::sync::Arc;
 
-use beebeeb_client::{Client, ClientError, ClientRuntime};
+use beebeeb_client::work_files::WorkFiles;
+use beebeeb_client::{Call, Client, ClientError, ClientRuntime, LockedAction, Session};
 use beebeeb_core::CoreError;
 use beebeeb_core::kdf::MasterKey;
 use beebeeb_core::product_keys::{ProductKey, derive_product_key_for};
@@ -72,15 +74,39 @@ impl NativeClientHandle {
         })
     }
 
+    /// The session for the calls a person drives, such as `Client::get_file_record`. A session holds the account key, so it
+    /// is given out as `Client::session_key` is: `ScreenLocked` or `VaultClosed` while the app is locked,
+    /// `SessionRequired` when nobody is signed in, `Unavailable` when another account is on its way in. Ask for it at
+    /// every call and keep none: one that is kept outlives the lock. The work of a product has [`Self::work_files`].
+    pub fn person_session(&self) -> Result<Arc<Session>, ServiceError> {
+        self.client
+            .check_call(Call::Person(LockedAction::UseKey))
+            .map_err(map_client_error)?;
+        let session = self.session()?;
+        let account = self.client.account_id().map_err(session_error)?;
+        if account != session.owner() {
+            return Err(map_client_error(ClientError::StaleAccount));
+        }
+        Ok(session)
+    }
+
+    /// The files of one folder for the work of a product: a backup at night, while the screen is locked. It gives out no
+    /// key and no session, and never reaches Swift or Kotlin; see `beebeeb_client::work_files` for what it may. For one
+    /// run: after a sign-out or another sign-in it answers `StaleAccount`. `SessionRequired` when nobody is signed in,
+    /// `VaultClosed` on a closed vault, `InvalidInput` without a folder.
+    pub fn work_files(&self, folder_id: &str) -> Result<WorkFiles, ServiceError> {
+        if folder_id.is_empty() {
+            return Err(ServiceError::new(ServiceErrorKind::InvalidInput));
+        }
+        WorkFiles::new(self.client.clone(), folder_id).map_err(session_error)
+    }
+
     /// `session_key` asks the lock and copies the key of one account in one step; the copy is wiped at the end.
     fn key_of_account<K>(
         &self,
         derive: impl FnOnce(&MasterKey) -> Result<K, ServiceErrorKind>,
     ) -> Result<K, ServiceError> {
-        let session = self.client.session_key().map_err(|error| match error {
-            ClientError::InvalidAuthentication => ServiceError::new(ServiceErrorKind::SessionRequired),
-            error => map_client_error(error),
-        })?;
+        let session = self.client.session_key().map_err(session_error)?;
         let key = derive(session.master_key()).map_err(ServiceError::new)?;
         if !session.is_current(&self.client) {
             return Err(map_client_error(ClientError::StaleAccount));
@@ -89,9 +115,17 @@ impl NativeClientHandle {
     }
 }
 
+/// Nobody signed in is no refused sign-in here.
+fn session_error(error: ClientError) -> ServiceError {
+    match error {
+        ClientError::InvalidAuthentication => ServiceError::new(ServiceErrorKind::SessionRequired),
+        error => map_client_error(error),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use beebeeb_client::{MemorySecretStore, SecretStore, Session};
+    use beebeeb_client::{MemorySecretStore, SecretStore};
 
     use super::*;
     use crate::{NativeClientConfiguration, RuntimeProfile};
@@ -114,8 +148,8 @@ mod tests {
         .unwrap()
     }
 
-    /// A session as a sign-in leaves it in the store of the device.
-    fn session(owner: &str, master: u8) -> Session {
+    /// The store of a device after a sign-in.
+    fn signed_in(owner: &str, master: u8) -> MemorySecretStore {
         let store = MemorySecretStore::default();
         let entries: [(&str, &[u8]); 5] = [
             ("session.owner", owner.as_bytes()),
@@ -127,7 +161,13 @@ mod tests {
         for (name, value) in entries {
             store.set(name, value).unwrap();
         }
-        Session::load_for_user(&store, owner, APP).unwrap().unwrap()
+        store
+    }
+
+    fn session(owner: &str, master: u8) -> Session {
+        Session::load_for_user(&signed_in(owner, master), owner, APP)
+            .unwrap()
+            .unwrap()
     }
 
     fn handle(master: u8) -> Arc<MasterKeyHandle> {
@@ -186,5 +226,30 @@ mod tests {
         assert_ne!(native.generation(), generation);
         let two = native.product_key("twofa").unwrap();
         assert_eq!(two.as_bytes(), handle(8).product_key("twofa").unwrap().as_bytes());
+    }
+
+    #[test]
+    fn a_locked_screen_gives_no_session_to_a_person_and_lets_the_work_go_on() {
+        let native = native();
+        let store = signed_in("one", 7);
+        assert!(matches!(native.person_session(), Err(ServiceError::SessionRequired)));
+        assert!(matches!(
+            native.work_files("folder"),
+            Err(ServiceError::SessionRequired)
+        ));
+
+        let state = native.client().start_from_store(&store).unwrap();
+        assert_eq!(state, beebeeb_api::flows::LockState::ScreenLocked);
+        *native.session.lock().unwrap() = Some(Arc::new(session("one", 7)));
+        assert!(matches!(native.person_session(), Err(ServiceError::ScreenLocked)));
+        assert_eq!(native.work_files("folder").unwrap().account_id(), "one");
+        assert!(matches!(native.work_files(""), Err(ServiceError::InvalidInput)));
+
+        native.client().unlock_screen_platform_verified(&store).unwrap();
+        assert_eq!(native.person_session().unwrap().owner(), "one");
+
+        // The client has another account already, the session that is kept here is still the old one.
+        native.client().set_session(&session("two", 8)).unwrap();
+        assert!(matches!(native.person_session(), Err(ServiceError::Unavailable)));
     }
 }
