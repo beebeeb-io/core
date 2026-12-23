@@ -404,16 +404,23 @@ impl UploadService {
         if !self.open_way(&root, pending, &mut keys).await? {
             return Err(unread());
         }
-        root.seal(&item, &mut keys)?;
-        let mut all_shown = true;
+        // An item under another key than the account's own waits until the folder holds one for it, so
+        // it stays in the count.
+        let mut complete = root.seal(&item, &mut keys)?
+            || self
+                .client
+                .child_wrap(generation, &root.id, &item.id)
+                .await
+                .map_err(client_error)?
+                .is_some();
         if !pending.shown.is_empty()
             && !self
-                .send_tree(&root, item.id, &pending.shown, &mut keys, &mut all_shown)
+                .send_tree(&root, item.id, &pending.shown, &mut keys, &mut complete)
                 .await?
         {
             return Ok(());
         }
-        if !self.send_keys(&root, keys).await? || all_shown {
+        if !self.send_keys(&root, keys).await? || complete {
             return Ok(());
         }
         Err(unread())
@@ -465,7 +472,7 @@ impl UploadService {
 
     /// The keys of everything below `folder_id` that is one of `shown`, sent as they fill a call;
     /// what is left over stays in `keys`. One of them that this device does not show there now is
-    /// left out, and `all_shown` says so: it waits for the next sync. `false` once the shared folder
+    /// left out, and `complete` says so: it waits for the next sync. `false` once the shared folder
     /// takes none.
     async fn send_tree(
         &self,
@@ -473,7 +480,7 @@ impl UploadService {
         folder_id: String,
         shown: &HashSet<String>,
         keys: &mut Vec<shared_folders::ItemKey>,
-        all_shown: &mut bool,
+        complete: &mut bool,
     ) -> Result<bool, ClientError> {
         let mut seen = HashSet::from([folder_id.clone()]);
         let mut folders = vec![folder_id];
@@ -487,7 +494,7 @@ impl UploadService {
                     .await?;
                 for row in page.files.iter().filter(|row| shown.contains(&row.id)) {
                     if !self.is_shown(row, &folder)? {
-                        *all_shown = false;
+                        *complete = false;
                         continue;
                     }
                     root.seal(row, keys)?;
@@ -587,7 +594,9 @@ impl UploadService {
         };
         match place {
             Place::In => {}
-            Place::KeyMissing(row) if is_shown_there(&row, 0) => root.seal(&row, keys)?,
+            Place::KeyMissing(row) if is_shown_there(&row, 0) => {
+                root.seal(&row, keys)?;
+            }
             Place::KeyMissing(_) | Place::Unproven => return Ok(false),
         }
         // A folder higher up that is not the account's own does not hold back what is below it.
@@ -674,11 +683,11 @@ impl UploadService {
 }
 
 impl SharedRoot<'_> {
-    /// Adds the key of a row to `keys`, sealed for the members. A row with another key than the
-    /// account's keeps what the folder has for it.
-    fn seal(&self, row: &FileEntry, keys: &mut Vec<shared_folders::ItemKey>) -> Result<(), ClientError> {
+    /// Adds the key of a row to `keys`, sealed for the members. `false` for a row with another key
+    /// than the account's: that one keeps what the folder has for it.
+    fn seal(&self, row: &FileEntry, keys: &mut Vec<shared_folders::ItemKey>) -> Result<bool, ClientError> {
         let Some(own) = own_key(self.master, row) else {
-            return Ok(());
+            return Ok(false);
         };
         let encrypted_file_key = seal_folder_child(
             FolderWrapFormat::L7,
@@ -693,6 +702,6 @@ impl SharedRoot<'_> {
             file_id: row.id.clone(),
             encrypted_file_key,
         });
-        Ok(())
+        Ok(true)
     }
 }
