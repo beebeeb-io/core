@@ -15,9 +15,10 @@ use beebeeb_records::{
     Answer, Outcome, RecordsError, RecordsKey, Report, Request, Run, RunConfig, Step, after_wipe, answer_emptied,
     wipe_request,
 };
+use serde::Deserialize;
 use uuid::Uuid;
 
-use self::rows::{Counts, arrived_there, forget, now_met, rows, waiting, write};
+use self::rows::{Counts, arrived_there, forget, meet_anew, now_met, rows, waiting, write};
 use crate::item::{Bytes, OtpSyncOutcome, OtpSyncReport, OtpSyncState, VaultData};
 use crate::merge::merge_records;
 use crate::time::now_ms;
@@ -89,11 +90,36 @@ struct Busy {
     run: Run,
     /// The state this run stored last, or found when it began. Another one in the vault: somebody else was here.
     state: Option<Bytes>,
-    /// A request waits for its answer.
-    is_open: bool,
+    /// The request that waits for its answer.
+    open: Option<Asked>,
+    /// The store the last page came from.
+    store: Option<String>,
+    /// The page to store next is the first one of a read from 0.
+    is_first_page: bool,
     /// What `arrived_there` said when the run began.
     arrived_there: Option<BTreeSet<String>>,
     counts: Counts,
+}
+
+/// What a request is about.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    /// The first page of a read from 0.
+    FirstPage,
+    Page,
+    Batch,
+}
+
+impl Asked {
+    fn of(request: &Request) -> Self {
+        if request.method != "GET" {
+            Self::Batch
+        } else if request.path.contains("?since=0&") {
+            Self::FirstPage
+        } else {
+            Self::Page
+        }
+    }
 }
 
 /// Why a step was not stored.
@@ -127,16 +153,20 @@ impl From<RecordsError> for Stop {
 
 impl Busy {
     fn next(&mut self, answer: Option<Answer>) -> OtpSyncStep {
-        if let Some(answer) = answer.filter(|_| self.is_open) {
+        if let (Some(asked), Some(answer)) = (self.open, answer) {
             if let Err(error) = self.run.answer(&answer) {
                 return self.stop(error.into());
             }
-            self.is_open = false;
+            self.open = None;
+            if answer.status == 200 && asked != Asked::Batch {
+                self.store = store_of(&answer);
+                self.is_first_page = asked == Asked::FirstPage;
+            }
         }
         loop {
             match self.run.next() {
                 Step::Send(request) => {
-                    self.is_open = true;
+                    self.open = Some(Asked::of(&request));
                     self.turn.keep(Duration::ZERO);
                     return OtpSyncStep::Send { request };
                 }
@@ -167,8 +197,11 @@ impl Busy {
             run,
             arrived_there: known,
             counts,
+            store,
+            is_first_page,
             ..
         } = self;
+        let is_first_page = std::mem::take(is_first_page);
         let mut new_counts = *counts;
         let mut new_known = None;
         let stored = turn.vault.with_data(|data| {
@@ -182,6 +215,12 @@ impl Busy {
                 Ok(commit) => commit,
                 Err(error) => return Ok(Err(error)),
             };
+            // The account was emptied and filled again: what is here may be there under other ids, as on a first sync.
+            // Once per read, or codes that came with an earlier page would count as added here.
+            if is_first_page && data.sync.store.is_some() && store.is_some() && data.sync.store != *store {
+                meet_anew(data);
+                new_known = Some(BTreeSet::new());
+            }
             write(data, commit, now_ms(), &mut new_counts)?;
             Ok(Ok(data.sync.state.clone()))
         })?;
@@ -199,19 +238,35 @@ impl Busy {
         let outcome = outcome_of(&done.outcome);
         let stopped_using = done.outcome == Outcome::Emptied;
         let is_synced = matches!(outcome, OtpSyncOutcome::UpToDate | OtpSyncOutcome::LimitReached);
+        // The account was read to the end, so what became of a request to remove the codes is known.
+        let is_read = is_synced
+            || matches!(
+                done.outcome,
+                Outcome::ReadOnly { .. } | Outcome::KeyChanged | Outcome::EmptiedElsewhere { .. }
+            );
         let waiting = self.turn.vault.with_data(|data| {
             still_ours(data, &self.user_id)?;
             if data.sync.state != self.state {
                 return Err(OtpError::SyncOff);
             }
             if stopped_using {
-                // This phone took its codes off the account, as the person asked; only the answer got lost.
-                forget(data)?;
+                // This phone took its codes off the account, as the person asked; only the answer got lost. What it knows
+                // of the account stays: with it the request can be made again, for what another phone put there since.
+                meet_anew(data);
                 data.sync.on = false;
+                data.sync.outcome = None;
+                data.sync.last_synced_ms = None;
+                data.sync.leaving = true;
                 return waiting(data);
+            }
+            if is_read {
+                data.sync.leaving = false;
             }
             if is_synced {
                 data.sync.last_synced_ms = Some(now_ms());
+                if self.store.is_some() {
+                    data.sync.store.clone_from(&self.store);
+                }
                 if let Some(ids) = &self.arrived_there {
                     now_met(data, ids);
                 }
@@ -252,6 +307,29 @@ fn still_ours(data: &VaultData, user_id: &str) -> Result<(), OtpError> {
     } else {
         Err(OtpError::SyncOff)
     }
+}
+
+/// This phone goes on with the account after it asked to take its codes off, while nobody knows what became of that or
+/// after nothing was removed. The request made here is never sent. Only its state counts: it says "send again", which is
+/// what the next run follows, so that run does not stop and asks nothing when it finds the account emptied. A state that
+/// cannot be read is left to that run.
+fn stay(data: &mut VaultData) {
+    data.sync.leaving = false;
+    let state = data.sync.state.as_deref();
+    if let Ok(wish) = wipe_request(&records_product(), state, true, String::new()) {
+        data.sync.state = Some(Bytes::new(wish.state));
+    }
+}
+
+/// The store a page came from, and nothing else of it. `None` when it names none.
+fn store_of(answer: &Answer) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Page {
+        store: Option<String>,
+    }
+
+    let page: Page = serde_json::from_str(&answer.body_json).ok()?;
+    Uuid::try_parse(&page.store?).ok().map(|store| store.to_string())
 }
 
 fn outcome_of(outcome: &Outcome) -> OtpSyncOutcome {
@@ -360,7 +438,8 @@ impl OtpVault {
     }
 
     /// Turns sync on for this account. For the same account as last time it goes on where it was; for another one every
-    /// code here counts as new and goes to that account too, so ask the person first.
+    /// code here counts as new and goes to that account too, so ask the person first. When this phone asked to take its
+    /// codes off this account and never heard back, that no longer counts: the next run sends them again if need be.
     pub fn sync_on(&self, user_id: &str) -> Result<(), OtpError> {
         if user_id.is_empty() {
             return Err(OtpError::internal("no user id"));
@@ -371,6 +450,9 @@ impl OtpVault {
                 data.sync.user_id = Some(user_id.to_owned());
             }
             if !data.sync.on {
+                if data.sync.leaving {
+                    stay(data);
+                }
                 data.sync.on = true;
                 data.sync.outcome = None;
             }
@@ -420,7 +502,9 @@ impl OtpVault {
                 user_id: user_id.to_owned(),
                 run,
                 state,
-                is_open: false,
+                open: None,
+                store: None,
+                is_first_page: false,
                 arrived_there: None,
                 counts: Counts::default(),
             }))),
@@ -467,20 +551,22 @@ impl OtpVault {
                 error => OtpError::internal(error.code()),
             })?;
             data.sync.state = Some(Bytes::new(wipe.state));
+            data.sync.leaving = !send_again;
             Ok(wipe.request)
         })
     }
 
     /// Call with the answer to it and the same `send_again`. False: sync goes off, the codes stay here. True: everything
     /// on this phone goes to the account again with the next run. `SyncFirst`: another phone was first and nothing was
-    /// removed. `Internal` with the code of `beebeeb-records` for every other refusal; nothing changed here then.
+    /// removed; the run that has to follow joins both sides and leaves sync on. `Internal` with the code of
+    /// `beebeeb-records` for every other refusal; nothing changed here then.
     pub fn removed_from_account(&self, key: &RecordsKey, answer: &Answer, send_again: bool) -> Result<(), OtpError> {
-        self.with_data(|data| {
+        let is_removed = self.with_data(|data| {
             // Everything was erased here since: there is no account left to do this for.
             let user_id = data.sync.user_id.clone().ok_or(OtpError::SyncOff)?;
-            // When the answer is good the account has none of these any more; when it is not, nothing is written.
-            data.sync.deletions.clear();
-            let commit = after_wipe(
+            // When the answer is good the account has none of these any more.
+            let deletions = std::mem::take(&mut data.sync.deletions);
+            let commit = match after_wipe(
                 &user_id,
                 &records_product(),
                 key,
@@ -488,19 +574,30 @@ impl OtpVault {
                 rows(data, None)?,
                 answer,
                 send_again,
-            )
-            .map_err(|error| match error {
-                RecordsError::ResyncRequired => OtpError::SyncFirst,
-                error => OtpError::internal(error.code()),
-            })?;
+            ) {
+                Ok(commit) => commit,
+                Err(RecordsError::ResyncRequired) => {
+                    data.sync.deletions = deletions;
+                    // Nothing was removed for certain, so the run that follows must not take the account for emptied.
+                    if !send_again {
+                        stay(data);
+                    }
+                    return Ok(false);
+                }
+                Err(error) => return Err(OtpError::internal(error.code())),
+            };
             if send_again {
                 write(data, commit, now_ms(), &mut Counts::default())?;
+                // Another phone can fill the account before this one does.
+                meet_anew(data);
                 data.sync.outcome = None;
+                data.sync.leaving = false;
             } else {
                 forget(data)?;
                 data.sync.on = false;
             }
-            Ok(())
-        })
+            Ok(true)
+        })?;
+        if is_removed { Ok(()) } else { Err(OtpError::SyncFirst) }
     }
 }
