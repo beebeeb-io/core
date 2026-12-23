@@ -156,7 +156,7 @@ Existing browser byte-key entry points remain compatibility surface because brow
 handle-based. New device-security exports are `WasmNewDeviceLink`, `sealDeviceLink`,
 `WasmTypedApproval`, `WasmTypedReceiver`, `answerSessionKeyProof` and the purpose-specific
 `apiDescriptor`; the approved account key stays in an opaque `WasmAccountKeyMaterial`. No native service uses the browser byte-key entry points, and new WASM
-exports must not return a raw key.
+exports must not return a raw key. The one exception is a key that has to reach another wasm module: see "Product keys".
 
 Two name sealers for the version commitment, both in `beebeeb-wasm/src/version_seal_exports.rs`:
 
@@ -893,3 +893,31 @@ hyphenated UUID and any other spelling is `bad_input`: an app looks its row up b
 - **Web rows** need all three fields: `body: null` is a delete, a missing `body` is refused.
 - **Types that were there already:** `AuthHttpRequest` and `AuthHttpResponse` carry the confirm token and `Retry-After`; in WASM the
   request `body` is JSON text, unlike the `Auth*` classes, whose `body` is an object.
+- **Rust:** `RunConfig.key` is an `Arc<RecordsKey>`, and `RecordsKey::from_bytes` takes the bytes of `deriveRecordsKey`. The two
+  bindings keep their signatures.
+
+## Product keys
+
+Additive: removed 0, changed 0 signatures. The code of a product lives in its own crate and never gets the account master key: it
+gets a key of its own, by its slug (`twofa` in the examples; `beebeeb_core::product_keys::is_product_slug`). There are two, and
+neither opens anything of the other: the product key (HKDF `info` `beebeeb/product/<slug>/v1`), from which the product derives its
+own keys, and the records key (`beebeeb/records/v1/<slug>`), which seals its records.
+
+| Rust only (`beebeeb-uniffi/src/products.rs`, no symbol in Swift or Kotlin) | Meaning |
+|---|---|
+| `MasterKeyHandle::product_key(&self, slug: &str) -> Result<ProductKey, CryptoError>` | From a handle. `InvalidInput` for what is no slug and for a handle that was cleared. |
+| `NativeClientHandle::client(&self) -> Arc<Client>`, `runtime(&self) -> ClientRuntime` | The client with its session and lock, and the runtime its calls run on. |
+| `NativeClientHandle::product_key(&self, slug: &str) -> Result<ProductKey, ServiceError>` | For the account that is signed in. `SessionRequired`, `ScreenLocked` or `VaultClosed` and no key when nobody is or the app is locked. |
+| `NativeClientHandle::records_key(&self, product: &beebeeb_records::Product) -> Result<RecordsKey, ServiceError>` | The same, for `RunConfig.key`. |
+
+| WASM | Rust | Meaning |
+|---|---|---|
+| `deriveProductKey(masterKey, slug): Uint8Array` | `derive_product_key_for` | The 32-byte product key. Throws `bad_input`. |
+| `deriveRecordsKey(masterKey, slug): Uint8Array` | `derive_records_key` | The 32-byte records key, for `RecordsKey::from_bytes` in the product's own module. Throws `bad_input`. |
+
+- **Raw bytes on the web.** Two wasm modules share no memory, so these two exports return key bytes. A product's module gets no
+  more than its own key. This module wipes its copies when the call returns; the page wipes the array (`fill(0)`) once it was
+  handed over, and the product's module wipes what it was given.
+- **While the screen is locked** `NativeClientHandle` gives no key. A product that works behind the lock keeps the key it got before.
+- **Another account.** Read `generation()` before the key and compare it again before something made with the key is sent or
+  stored. When it changed, drop the key and ask again.

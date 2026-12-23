@@ -67,4 +67,8 @@ python3 "$vector_tmp/test-vectors/tools/make_password_wrap_vectors.py" --self-te
 python3 "$vector_tmp/test-vectors/tools/make_local_seal_vectors.py" --check test-vectors/local_seal.json
 python3 "$vector_tmp/test-vectors/tools/make_local_seal_vectors.py" --self-test test-vectors/local_seal.json
 
+# The records: a standard-library implementation of "Sealing" in beebeeb-records/README.md. Same pair of checks.
+python3 "$vector_tmp/test-vectors/tools/make_records_vectors.py" --check test-vectors/records_v1.json
+python3 "$vector_tmp/test-vectors/tools/make_records_vectors.py" --self-test test-vectors/records_v1.json
+
 echo "all test-vector Python tools passed; generated files are unchanged"
