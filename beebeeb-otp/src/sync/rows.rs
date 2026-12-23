@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use crate::OtpError;
 use crate::item::{Bytes, Deletion, Record, RecordBody, Stored, StoredOther, SyncData, VaultData};
-use crate::merge::{follow_groups, join_codes, join_groups, join_twins, put_away};
+use crate::merge::{Pair, drop_copies, follow_groups, join_codes, join_groups, join_twins, put_away};
 
 /// Codes, as the person sees them change. Groups are not counted.
 #[derive(Clone, Copy, Default)]
@@ -30,12 +30,12 @@ pub(super) fn rows(data: &VaultData, ids: Option<&[Uuid]>) -> Result<Vec<Row>, O
     let mut rows = Vec::new();
     for item in data.items.iter().filter(|item| !item.only_here) {
         if let Some(id) = wanted(&item.id)? {
-            rows.push(row(id, Some(item.record()?), &item.sync));
+            rows.push(row(id, Some(item.on_account()?), &item.sync));
         }
     }
     for group in &data.groups {
         if let Some(id) = wanted(&group.id)? {
-            rows.push(row(id, Some(group.record()?), &group.sync));
+            rows.push(row(id, Some(group.on_account()?), &group.sync));
         }
     }
     for other in data.sync.others.iter().filter(|other| other.gone_at_ms.is_none()) {
@@ -66,7 +66,7 @@ pub(super) fn waiting(data: &VaultData) -> Result<u32, OtpError> {
 }
 
 fn waits<T: RecordBody>(stored: &Stored<T>) -> Result<bool, OtpError> {
-    Ok(row_waiting(&row(Uuid::nil(), Some(stored.record()?), &stored.sync)))
+    Ok(row_waiting(&row(Uuid::nil(), Some(stored.on_account()?), &stored.sync)))
 }
 
 /// Records that were made here and are on the account by now. Once the account is read to the end after this, every
@@ -96,11 +96,25 @@ pub(super) fn now_met(data: &mut VaultData, ids: &BTreeSet<String>) {
     }
 }
 
+/// The account is another one than this phone knew, or was filled again: everything here can have been added there by
+/// another phone, so twins are looked for as on a first sync.
+pub(super) fn meet_anew(data: &mut VaultData) {
+    for item in &mut data.items {
+        item.unmet = !item.only_here;
+    }
+    for group in &mut data.groups {
+        group.unmet = true;
+    }
+}
+
 /// What is remembered of a record whose bytes are replaced.
-#[derive(Clone, Copy)]
 struct Before {
     edits: u64,
     unmet: bool,
+    /// The last form that this version could read.
+    shown: Bytes,
+    /// The account had it in a newer form than `shown` already.
+    is_newer: bool,
 }
 
 /// Writes down what a step decided, state and rows together.
@@ -130,10 +144,15 @@ pub(super) fn write(data: &mut VaultData, commit: Commit, now_ms: i64, counts: &
             || (!out.contains(&other.id) && stays_as_it_is(&other.id, Some(&*other.record), &mut other.sync, &mut put))
     });
     let mut deleted_here = BTreeSet::new();
-    let mut back = Vec::new();
-    data.sync.deletions.retain_mut(|deletion| {
+    // What came back, and the record it went into before.
+    let mut back = BTreeMap::new();
+    let SyncData { deletions, went, .. } = &mut data.sync;
+    deletions.retain_mut(|deletion| {
         if out.contains(&deletion.id) {
             deleted_here.insert(deletion.id.clone());
+            if let Some(into) = deletion.into.take() {
+                went.insert(deletion.id.clone(), into);
+            }
             return false;
         }
         if stays_as_it_is(&deletion.id, deletion.record.as_deref(), &mut deletion.sync, &mut put) {
@@ -141,27 +160,32 @@ pub(super) fn write(data: &mut VaultData, commit: Commit, now_ms: i64, counts: &
         }
         // Changed on another phone, so it is back. What went into another record goes there once more, with the change.
         if let Some(into) = deletion.into.take() {
-            back.push((into, deletion.id.clone()));
+            back.insert(deletion.id.clone(), into);
         }
         false
     });
 
     let mut fresh = BTreeSet::new();
     for (id, row) in put {
-        if place(data, &id, row, before.get(&id).copied(), counts) {
+        if place(data, &id, row, before.get(&id), counts) {
+            // A phone that had not sent its change yet brought it back after the delete.
+            if let Some(into) = data.sync.went.get(&id) {
+                back.entry(id.clone()).or_insert_with(|| into.clone());
+            }
             fresh.insert(id);
         }
     }
     let mut joined = 0u32;
-    for (into, id) in &back {
-        if join_codes(data, into, id)? {
+    for (id, into) in &back {
+        if join_codes(data, into, id, Pair::Again)? {
             joined = joined.saturating_add(1);
         } else {
-            join_groups(data, into, id)?;
+            join_groups(data, into, id, Pair::Again)?;
         }
     }
     joined = joined.saturating_add(join_twins(data, &fresh)?);
     counts.added = counts.added.saturating_sub(joined);
+    drop_copies(data, &fresh);
 
     for mut row in gone {
         let id = row.id.to_string();
@@ -170,13 +194,38 @@ pub(super) fn write(data: &mut VaultData, commit: Commit, now_ms: i64, counts: &
             continue;
         }
         let Some(body) = row.body.take() else { continue };
-        let edits = before.get(&id).map_or(0, |before| before.edits);
-        if put_away(data, &id, Bytes::new(body), edits, now_ms) {
+        let mut record = Bytes::new(body);
+        let mut edits = 0;
+        if let Some(before) = before.get(&id) {
+            edits = before.edits;
+            if before.is_newer {
+                // What the person saw goes to the Trash, not the bytes that nobody can read here.
+                record = before.shown.clone();
+            }
+        }
+        if put_away(data, &id, record, edits, now_ms) {
             counts.removed = counts.removed.saturating_add(1);
         }
     }
     follow_groups(data);
+    forget_went(data);
     let_go(data)
+}
+
+/// Where a record went is of no use any more once the one it went into is gone as well.
+fn forget_went(data: &mut VaultData) {
+    let VaultData {
+        items, groups, sync, ..
+    } = data;
+    if sync.went.is_empty() {
+        return;
+    }
+    let here: HashSet<&str> = items
+        .iter()
+        .map(|item| item.id.as_str())
+        .chain(groups.iter().map(|group| group.id.as_str()))
+        .collect();
+    sync.went.retain(|_, into| here.contains(into.as_str()));
 }
 
 /// Leaves out the rows that are gone and those that come back with other bytes.
@@ -193,12 +242,22 @@ fn take_out<T: RecordBody>(
             // The bytes are only needed for a row that the step has something to say about.
             let stays = !is_out
                 && (!put.contains_key(&stored.id) || {
-                    let record = stored.record()?;
+                    let record = stored.on_account()?;
                     stays_as_it_is(&stored.id, Some(&*record), &mut stored.sync, put)
                 });
             if !stays {
+                let shown = stored.record()?;
+                let is_newer = stored.is_newer();
                 let Stored { id, edits, unmet, .. } = stored;
-                before.insert(id, Before { edits, unmet });
+                before.insert(
+                    id,
+                    Before {
+                        edits,
+                        unmet,
+                        shown,
+                        is_newer,
+                    },
+                );
                 continue;
             }
         }
@@ -221,7 +280,7 @@ fn stays_as_it_is(id: &str, record: Option<&[u8]>, sync: &mut Bytes, put: &mut B
 }
 
 /// Puts a row in its list. True when it was not here before.
-fn place(data: &mut VaultData, id: &str, mut row: Row, before: Option<Before>, counts: &mut Counts) -> bool {
+fn place(data: &mut VaultData, id: &str, mut row: Row, before: Option<&Before>, counts: &mut Counts) -> bool {
     let id = id.to_owned();
     let sync = Bytes::new(std::mem::take(&mut row.sync));
     let Some(record) = row.body.take().map(Bytes::new) else {
@@ -240,25 +299,43 @@ fn place(data: &mut VaultData, id: &str, mut row: Row, before: Option<Before>, c
                 None if body.trashed_at_ms.is_none() => counts.added = counts.added.saturating_add(1),
                 None => {}
             }
-            data.items
-                .push(continued(Stored::from_account(id, body, record, sync), before));
+            let mut item = continued(Stored::from_account(id, body, record, sync), before);
+            // Codes were made here with the last form we could read: a counter that was used stays used.
+            if let Some(before) = before.filter(|before| before.is_newer)
+                && let Record::Item(shown) = Record::read(&before.shown)
+                && item.body.raise_counter(&shown)
+            {
+                item.count_edit();
+            }
+            data.items.push(item);
         }
         Record::Group(body) => {
             data.groups
                 .push(continued(Stored::from_account(id, body, record, sync), before));
         }
-        Record::Other => data.sync.others.push(StoredOther {
-            id,
-            record,
-            sync,
-            gone_at_ms: None,
-        }),
+        // What was on the list stays there as we last could read it: it still makes good codes.
+        Record::Other => match before.map(|before| (Record::read(&before.shown), before.shown.clone())) {
+            Some((Record::Item(body), shown)) if body.trashed_at_ms.is_none() => {
+                let item = Stored::from_account(id, body, shown, sync).with_newer(record);
+                data.items.push(continued(item, before));
+            }
+            Some((Record::Group(body), shown)) => {
+                let group = Stored::from_account(id, body, shown, sync).with_newer(record);
+                data.groups.push(continued(group, before));
+            }
+            _ => data.sync.others.push(StoredOther {
+                id,
+                record,
+                sync,
+                gone_at_ms: None,
+            }),
+        },
     }
     before.is_none()
 }
 
 /// The same record with other content.
-fn continued<T>(mut stored: Stored<T>, before: Option<Before>) -> Stored<T> {
+fn continued<T>(mut stored: Stored<T>, before: Option<&Before>) -> Stored<T> {
     if let Some(before) = before {
         stored.edits = before.edits.saturating_add(1);
         stored.unmet = before.unmet;
@@ -295,12 +372,7 @@ pub(super) fn forget(data: &mut VaultData) -> Result<(), OtpError> {
     data.sync.deletions.clear();
     let commit = start_over(rows(data, None)?);
     write(data, commit, 0, &mut Counts::default())?;
-    for item in &mut data.items {
-        item.unmet = !item.only_here;
-    }
-    for group in &mut data.groups {
-        group.unmet = true;
-    }
+    meet_anew(data);
     data.sync = SyncData {
         on: data.sync.on,
         user_id: data.sync.user_id.take(),

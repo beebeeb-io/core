@@ -39,14 +39,15 @@ pub enum OtpAlgorithm {
 }
 
 impl OtpAlgorithm {
-    /// "SHA1", "sha-256", "HmacSHA512" and the like; `None` for one we do not know.
+    /// "SHA1", "sha-256", "HmacSHA512", "Algorithm.sha1" and the like; `None` for one we do not know.
     pub fn from_name(name: &str) -> Option<Self> {
         let name: String = name
             .chars()
             .filter(char::is_ascii_alphanumeric)
             .collect::<String>()
             .to_ascii_lowercase();
-        match name.strip_prefix("hmac").unwrap_or(&name) {
+        let name = name.strip_prefix("algorithm").unwrap_or(&name);
+        match name.strip_prefix("hmac").unwrap_or(name) {
             "sha1" => Some(Self::Sha1),
             "sha256" => Some(Self::Sha256),
             "sha512" => Some(Self::Sha512),
@@ -497,6 +498,9 @@ pub struct Stored<T> {
     pub body: T,
     /// The bytes `body` was read from; none since a change here.
     record: Option<Bytes>,
+    /// What the account has, when a newer version of the app wrote it in a form we cannot read. `body` is then the last
+    /// form that we could: it stays on the list, and nothing that changes in it is sent.
+    newer: Option<Bytes>,
     /// One up with every change of the content, by a person here or by a sync. Only this phone counts: a backup file
     /// tells by it what changed since.
     pub edits: u64,
@@ -518,6 +522,7 @@ impl<T: RecordBody> Stored<T> {
             id,
             body,
             record: None,
+            newer: None,
             edits: 1,
             unmet: true,
             only_here: false,
@@ -535,7 +540,26 @@ impl<T: RecordBody> Stored<T> {
         }
     }
 
-    /// The exact bytes of this record, in the vault file and on the account.
+    /// The same record, now that the account has it in a form this version cannot read.
+    pub(crate) fn with_newer(mut self, newer: Bytes) -> Self {
+        self.newer = Some(newer);
+        self
+    }
+
+    /// Whether the account has this in a form that only a newer version of the app can read.
+    pub(crate) fn is_newer(&self) -> bool {
+        self.newer.is_some()
+    }
+
+    /// The bytes that sync compares and sends: those of a newer version go before what is shown here.
+    pub(crate) fn on_account(&self) -> Result<Bytes, OtpError> {
+        match &self.newer {
+            Some(newer) => Ok(newer.clone()),
+            None => self.record(),
+        }
+    }
+
+    /// The exact bytes of `body`, in the vault file and, unless `is_newer`, on the account.
     pub fn record(&self) -> Result<Bytes, OtpError> {
         match &self.record {
             Some(record) => Ok(record.clone()),
@@ -543,7 +567,8 @@ impl<T: RecordBody> Stored<T> {
         }
     }
 
-    /// Counts a change of the content. For an edit of a person `edited` does this.
+    /// Counts a change of the content. For an edit of a person `edited` does this. What a newer version wrote stays as it
+    /// is.
     pub(crate) fn count_edit(&mut self) {
         self.edits = self.edits.saturating_add(1);
         self.record = None;
@@ -554,6 +579,8 @@ impl<T: RecordBody> Stored<T> {
 struct ToFile<'a> {
     id: &'a str,
     record: Bytes,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    newer: Option<&'a Bytes>,
     edits: u64,
     unmet: bool,
     only_here: bool,
@@ -564,6 +591,8 @@ struct ToFile<'a> {
 struct FromFile {
     id: String,
     record: Bytes,
+    #[serde(default)]
+    newer: Option<Bytes>,
     #[serde(default)]
     edits: u64,
     #[serde(default)]
@@ -579,6 +608,7 @@ impl<T: RecordBody> Serialize for Stored<T> {
         ToFile {
             id: &self.id,
             record: self.record().map_err(<S::Error as ser::Error>::custom)?,
+            newer: self.newer.as_ref(),
             edits: self.edits,
             unmet: self.unmet,
             only_here: self.only_here,
@@ -591,13 +621,27 @@ impl<T: RecordBody> Serialize for Stored<T> {
 impl<'de, T: RecordBody> Deserialize<'de> for Stored<T> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let stored = FromFile::deserialize(deserializer)?;
-        let body = T::of(Record::read(&stored.record))
-            .ok_or_else(|| <D::Error as de::Error>::custom("a record this version cannot read"))?;
+        let read = |record: &Bytes| T::of(Record::read(record));
+        let known = read(&stored.record);
+        let (body, record, newer, edits) = match stored.newer {
+            None => (known, Some(stored.record), None, stored.edits),
+            Some(newer) => match read(&newer) {
+                // The app was updated since. A counter that was used here meanwhile is used.
+                Some(mut body) => {
+                    let is_raised = known.is_some_and(|known| body.raise_counter(&known));
+                    let record = (!is_raised).then_some(newer);
+                    (Some(body), record, None, stored.edits.saturating_add(1))
+                }
+                None => (known, Some(stored.record), Some(newer), stored.edits),
+            },
+        };
+        let body = body.ok_or_else(|| <D::Error as de::Error>::custom("a record this version cannot read"))?;
         Ok(Self {
             id: stored.id,
             body,
-            record: Some(stored.record),
-            edits: stored.edits,
+            record,
+            newer,
+            edits,
             unmet: stored.unmet,
             only_here: stored.only_here,
             sync: stored.sync,
@@ -640,7 +684,8 @@ impl Stored<ItemBody> {
             OtpTextField::Note => (&mut self.body.note, &mut times.note),
         };
         *place = text;
-        *time = now_ms;
+        // Always later than before, also with a clock that was set back, and never 0: that says it was never changed.
+        *time = now_ms.max(time.saturating_add(1));
         true
     }
 
@@ -679,7 +724,8 @@ impl Stored<GroupBody> {
     }
 }
 
-/// A record that this version cannot read, from a newer one: never shown, never changed, never deleted here.
+/// A record that this version cannot read, from a newer one: never shown, never changed, never deleted here. One that
+/// was on the list in a form we could read stays there, see `Stored::is_newer`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StoredOther {
     pub id: String,
@@ -722,6 +768,16 @@ pub struct SyncData {
     pub deletions: Vec<Deletion>,
     #[serde(default)]
     pub others: Vec<StoredOther>,
+    /// Where records went that became one with another, once the account deleted them: the id that went and the one that
+    /// stays. A phone that had an unsent change can bring such a record back.
+    #[serde(default)]
+    pub went: BTreeMap<String, String>,
+    /// This phone asked to take its codes off the account, and nobody knows yet whether that happened.
+    #[serde(default)]
+    pub leaving: bool,
+    /// The store of the account that this phone last read to the end.
+    #[serde(default)]
+    pub store: Option<String>,
 }
 
 /// What the backup files made on this phone hold: `edits` of each code at that moment, by id.
@@ -935,6 +991,11 @@ pub trait RecordBody: Clone + PartialEq + Serialize {
         })
         .map(Bytes)
     }
+
+    /// Takes over the counter of an earlier form of this record when that one is further; true when it did.
+    fn raise_counter(&mut self, _earlier: &Self) -> bool {
+        false
+    }
 }
 
 impl RecordBody for ItemBody {
@@ -945,6 +1006,18 @@ impl RecordBody for ItemBody {
             Record::Item(body) => Some(body),
             Record::Group(_) | Record::Other => None,
         }
+    }
+
+    fn raise_counter(&mut self, earlier: &Self) -> bool {
+        if let (OtpKind::Hotp { counter }, OtpKind::Hotp { counter: used }) =
+            (&mut self.options.kind, earlier.options.kind)
+            && *counter < used
+            && self.secret == earlier.secret
+        {
+            *counter = used;
+            return true;
+        }
+        false
     }
 }
 
@@ -1051,9 +1124,11 @@ pub fn tone(service: &str, account: &str) -> u8 {
     u8::try_from(hash % 8).unwrap_or(0) + 1
 }
 
-/// Whether a service or an issuer is Beebeeb itself.
+/// Whether a service or an issuer is Beebeeb itself: also "beebeeb.io" and "Beebeeb Drive", not "Beebeebs".
 pub fn is_beebeeb(name: &str) -> bool {
-    name.trim().eq_ignore_ascii_case("beebeeb")
+    let name = name.trim().to_ascii_lowercase();
+    name.strip_prefix("beebeeb")
+        .is_some_and(|rest| !rest.starts_with(char::is_alphanumeric))
 }
 
 /// Whole days left in the Trash, rounded up; 0 when the time is over.
