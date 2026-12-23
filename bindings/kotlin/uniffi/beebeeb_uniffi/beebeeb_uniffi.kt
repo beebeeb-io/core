@@ -1484,6 +1484,8 @@ external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_change_pass
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_account(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_account_knowing_store_renewal(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_cancel(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_confirm(
@@ -1747,6 +1749,8 @@ external fun uniffi_beebeeb_uniffi_checksum_method_authservicehandle_install_rec
 external fun uniffi_beebeeb_uniffi_checksum_method_authservicehandle_remove_authenticator(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_authservicehandle_request_account_deletion(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_authservicehandle_request_account_deletion_knowing_store_renewal(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_authservicehandle_setup_authenticator(
 ): Short
@@ -2723,6 +2727,8 @@ external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_change_password(`
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_delete_account(`ptr`: Long,`password`: RustBuffer.ByValue,`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_delete_account_knowing_store_renewal(`ptr`: Long,`password`: RustBuffer.ByValue,`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_delete_cancel(`ptr`: Long,`linkToken`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_delete_confirm(`ptr`: Long,`linkToken`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -3122,6 +3128,8 @@ external fun uniffi_beebeeb_uniffi_fn_method_authservicehandle_install_recovered
 external fun uniffi_beebeeb_uniffi_fn_method_authservicehandle_remove_authenticator(`ptr`: Long,`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 external fun uniffi_beebeeb_uniffi_fn_method_authservicehandle_request_account_deletion(`ptr`: Long,`password`: RustBuffer.ByValue,`authenticatorCode`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_beebeeb_uniffi_fn_method_authservicehandle_request_account_deletion_knowing_store_renewal(`ptr`: Long,`password`: RustBuffer.ByValue,`authenticatorCode`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 external fun uniffi_beebeeb_uniffi_fn_method_authservicehandle_setup_authenticator(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
@@ -4851,6 +4859,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_account() != 7761.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_account_knowing_store_renewal() != 26801.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_cancel() != 12469.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -5245,6 +5256,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_authservicehandle_request_account_deletion() != 54196.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_authservicehandle_request_account_deletion_knowing_store_renewal() != 34770.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_authservicehandle_setup_authenticator() != 21669.toShort()) {
@@ -6607,6 +6621,14 @@ public interface AccountFlowHandleInterface {
     fun `deleteAccount`(`password`: kotlin.String, `code`: kotlin.String?): AccountFlowStep
     
     /**
+     * `delete_account` for a person who was told that their plan renews through a store and goes
+     * on, after the error code `store_renewal_unconfirmed`.
+     * This gets past that refusal; others can follow. When the code is asked for after it, call
+     * this again with the code: it does a new step-up.
+     */
+    fun `deleteAccountKnowingStoreRenewal`(`password`: kotlin.String, `code`: kotlin.String?): AccountFlowStep
+    
+    /**
      * Undo a scheduled deletion with the same link.
      */
     fun `deleteCancel`(`linkToken`: kotlin.String): AccountFlowStep
@@ -6808,6 +6830,26 @@ open class AccountFlowHandle: Disposable, AutoCloseable, AccountFlowHandleInterf
     callWithHandle {
     uniffiRustCallWithError(AccountFlowFfiException) { _status ->
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_accountflowhandle_delete_account(
+        it,
+        FfiConverterString.lower(`password`),FfiConverterOptionalString.lower(`code`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * `delete_account` for a person who was told that their plan renews through a store and goes
+     * on, after the error code `store_renewal_unconfirmed`.
+     * This gets past that refusal; others can follow. When the code is asked for after it, call
+     * this again with the code: it does a new step-up.
+     */
+    @Throws(AccountFlowFfiException::class)override fun `deleteAccountKnowingStoreRenewal`(`password`: kotlin.String, `code`: kotlin.String?): AccountFlowStep {
+            return FfiConverterTypeAccountFlowStep.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AccountFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_accountflowhandle_delete_account_knowing_store_renewal(
         it,
         FfiConverterString.lower(`password`),FfiConverterOptionalString.lower(`code`),_status)
 }
@@ -8675,6 +8717,14 @@ public interface AuthServiceHandleInterface {
     
     fun `requestAccountDeletion`(`password`: kotlin.String, `authenticatorCode`: kotlin.String?)
     
+    /**
+     * `request_account_deletion` for a person who was told that their plan renews through a store
+     * and goes on, after `ServiceError::StoreRenewalUnconfirmed`.
+     * This gets past that refusal; others can follow. When the code is asked for after it, call
+     * this again with the code: it does a new step-up.
+     */
+    fun `requestAccountDeletionKnowingStoreRenewal`(`password`: kotlin.String, `authenticatorCode`: kotlin.String?)
+    
     fun `setupAuthenticator`(): AuthenticatorEnrollmentHandle
     
     fun `signup`(`email`: kotlin.String, `configuration`: SignupConfiguration): SignupServiceHandle
@@ -8924,6 +8974,25 @@ open class AuthServiceHandle: Disposable, AutoCloseable, AuthServiceHandleInterf
     callWithHandle {
     uniffiRustCallWithError(ServiceException) { _status ->
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_authservicehandle_request_account_deletion(
+        it,
+        FfiConverterString.lower(`password`),FfiConverterOptionalString.lower(`authenticatorCode`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * `request_account_deletion` for a person who was told that their plan renews through a store
+     * and goes on, after `ServiceError::StoreRenewalUnconfirmed`.
+     * This gets past that refusal; others can follow. When the code is asked for after it, call
+     * this again with the code: it does a new step-up.
+     */
+    @Throws(ServiceException::class)override fun `requestAccountDeletionKnowingStoreRenewal`(`password`: kotlin.String, `authenticatorCode`: kotlin.String?)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(ServiceException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_authservicehandle_request_account_deletion_knowing_store_renewal(
         it,
         FfiConverterString.lower(`password`),FfiConverterOptionalString.lower(`authenticatorCode`),_status)
 }
@@ -48276,6 +48345,18 @@ sealed class ServiceException: kotlin.Exception() {
             get() = ""
     }
     
+    /**
+     * The delete request was refused because the plan renews through a store, and deleting the
+     * account does not stop that. Nothing was sent. Tell the person; when they go on, call the
+     * `..._knowing_store_renewal` version. That gets past this refusal; others can follow, such
+     * as `SecondFactorRequired`. Only when the server lets them go on.
+     */
+    class StoreRenewalUnconfirmed(
+        ) : ServiceException() {
+        override val message
+            get() = ""
+    }
+    
 
     
 
@@ -48333,6 +48414,7 @@ public object FfiConverterTypeServiceError : FfiConverterRustBuffer<ServiceExcep
             25 -> ServiceException.VaultClosed()
             26 -> ServiceException.KeyUnavailable()
             27 -> ServiceException.StaleBaseVersion()
+            28 -> ServiceException.StoreRenewalUnconfirmed()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -48450,6 +48532,10 @@ public object FfiConverterTypeServiceError : FfiConverterRustBuffer<ServiceExcep
                 4UL
             )
             is ServiceException.StaleBaseVersion -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is ServiceException.StoreRenewalUnconfirmed -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
@@ -48572,6 +48658,10 @@ public object FfiConverterTypeServiceError : FfiConverterRustBuffer<ServiceExcep
                 buf.putInt(27)
                 Unit
             }
+            is ServiceException.StoreRenewalUnconfirmed -> {
+                buf.putInt(28)
+                Unit
+            }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
     }
 
@@ -48608,7 +48698,8 @@ enum class ServiceErrorKind {
     SCREEN_LOCKED,
     VAULT_CLOSED,
     KEY_UNAVAILABLE,
-    STALE_BASE_VERSION;
+    STALE_BASE_VERSION,
+    STORE_RENEWAL_UNCONFIRMED;
 
     
 

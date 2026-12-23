@@ -658,6 +658,14 @@ public protocol AccountFlowHandleProtocol: AnyObject, Sendable {
     func deleteAccount(password: String, code: String?) throws  -> AccountFlowStep
     
     /**
+     * `delete_account` for a person who was told that their plan renews through a store and goes
+     * on, after the error code `store_renewal_unconfirmed`.
+     * This gets past that refusal; others can follow. When the code is asked for after it, call
+     * this again with the code: it does a new step-up.
+     */
+    func deleteAccountKnowingStoreRenewal(password: String, code: String?) throws  -> AccountFlowStep
+    
+    /**
      * Undo a scheduled deletion with the same link.
      */
     func deleteCancel(linkToken: String) throws  -> AccountFlowStep
@@ -804,6 +812,22 @@ open func changePassword(current: String, newPassword: String, recoveryCheckB64:
 open func deleteAccount(password: String, code: String?)throws  -> AccountFlowStep  {
     return try  FfiConverterTypeAccountFlowStep_lift(try rustCallWithError(FfiConverterTypeAccountFlowFfiError_lift) {
     uniffi_beebeeb_uniffi_fn_method_accountflowhandle_delete_account(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(password),
+        FfiConverterOptionString.lower(code),$0
+    )
+})
+}
+    
+    /**
+     * `delete_account` for a person who was told that their plan renews through a store and goes
+     * on, after the error code `store_renewal_unconfirmed`.
+     * This gets past that refusal; others can follow. When the code is asked for after it, call
+     * this again with the code: it does a new step-up.
+     */
+open func deleteAccountKnowingStoreRenewal(password: String, code: String?)throws  -> AccountFlowStep  {
+    return try  FfiConverterTypeAccountFlowStep_lift(try rustCallWithError(FfiConverterTypeAccountFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_accountflowhandle_delete_account_knowing_store_renewal(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(password),
         FfiConverterOptionString.lower(code),$0
@@ -1801,6 +1825,14 @@ public protocol AuthServiceHandleProtocol: AnyObject, Sendable {
     
     func requestAccountDeletion(password: String, authenticatorCode: String?) throws 
     
+    /**
+     * `request_account_deletion` for a person who was told that their plan renews through a store
+     * and goes on, after `ServiceError::StoreRenewalUnconfirmed`.
+     * This gets past that refusal; others can follow. When the code is asked for after it, call
+     * this again with the code: it does a new step-up.
+     */
+    func requestAccountDeletionKnowingStoreRenewal(password: String, authenticatorCode: String?) throws 
+    
     func setupAuthenticator() throws  -> AuthenticatorEnrollmentHandle
     
     func signup(email: String, configuration: SignupConfiguration) throws  -> SignupServiceHandle
@@ -1970,6 +2002,21 @@ open func removeAuthenticator(code: String)throws   {try rustCallWithError(FfiCo
     
 open func requestAccountDeletion(password: String, authenticatorCode: String?)throws   {try rustCallWithError(FfiConverterTypeServiceError_lift) {
     uniffi_beebeeb_uniffi_fn_method_authservicehandle_request_account_deletion(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(password),
+        FfiConverterOptionString.lower(authenticatorCode),$0
+    )
+}
+}
+    
+    /**
+     * `request_account_deletion` for a person who was told that their plan renews through a store
+     * and goes on, after `ServiceError::StoreRenewalUnconfirmed`.
+     * This gets past that refusal; others can follow. When the code is asked for after it, call
+     * this again with the code: it does a new step-up.
+     */
+open func requestAccountDeletionKnowingStoreRenewal(password: String, authenticatorCode: String?)throws   {try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_authservicehandle_request_account_deletion_knowing_store_renewal(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(password),
         FfiConverterOptionString.lower(authenticatorCode),$0
@@ -33633,6 +33680,13 @@ public enum ServiceError: Swift.Error, Equatable, Hashable, Foundation.Localized
      * failed, with "stale_base_version" as its `last_error`.
      */
     case StaleBaseVersion
+    /**
+     * The delete request was refused because the plan renews through a store, and deleting the
+     * account does not stop that. Nothing was sent. Tell the person; when they go on, call the
+     * `..._knowing_store_renewal` version. That gets past this refusal; others can follow, such
+     * as `SecondFactorRequired`. Only when the server lets them go on.
+     */
+    case StoreRenewalUnconfirmed
 
     
 
@@ -33700,6 +33754,7 @@ public struct FfiConverterTypeServiceError: FfiConverterRustBuffer {
         case 25: return .VaultClosed
         case 26: return .KeyUnavailable
         case 27: return .StaleBaseVersion
+        case 28: return .StoreRenewalUnconfirmed
 
          default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -33825,6 +33880,10 @@ public struct FfiConverterTypeServiceError: FfiConverterRustBuffer {
         case .StaleBaseVersion:
             writeInt(&buf, Int32(27))
         
+        
+        case .StoreRenewalUnconfirmed:
+            writeInt(&buf, Int32(28))
+        
         }
     }
 }
@@ -33876,6 +33935,7 @@ public enum ServiceErrorKind: Equatable, Hashable {
     case vaultClosed
     case keyUnavailable
     case staleBaseVersion
+    case storeRenewalUnconfirmed
 
 
 
@@ -33950,6 +34010,8 @@ public struct FfiConverterTypeServiceErrorKind: FfiConverterRustBuffer {
         case 26: return .keyUnavailable
         
         case 27: return .staleBaseVersion
+        
+        case 28: return .storeRenewalUnconfirmed
         
         default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -34065,6 +34127,10 @@ public struct FfiConverterTypeServiceErrorKind: FfiConverterRustBuffer {
         
         case .staleBaseVersion:
             writeInt(&buf, Int32(27))
+        
+        
+        case .storeRenewalUnconfirmed:
+            writeInt(&buf, Int32(28))
         
         }
     }
@@ -41563,6 +41629,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_account() != 7761) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_account_knowing_store_renewal() != 26801) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_cancel() != 12469) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -41957,6 +42026,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_authservicehandle_request_account_deletion() != 54196) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_authservicehandle_request_account_deletion_knowing_store_renewal() != 34770) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_authservicehandle_setup_authenticator() != 21669) {

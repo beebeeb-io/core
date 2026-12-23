@@ -110,6 +110,7 @@ fn service_kind(error: ServiceError) -> ServiceErrorKind {
         ServiceError::VaultClosed => ServiceErrorKind::VaultClosed,
         ServiceError::KeyUnavailable => ServiceErrorKind::KeyUnavailable,
         ServiceError::StaleBaseVersion => ServiceErrorKind::StaleBaseVersion,
+        ServiceError::StoreRenewalUnconfirmed => ServiceErrorKind::StoreRenewalUnconfirmed,
     }
 }
 
