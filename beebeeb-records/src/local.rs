@@ -42,13 +42,18 @@ impl std::fmt::Debug for Row {
 pub(crate) struct Mark {
     /// The revision to build the next write on; 0: the account does not have it.
     pub revision: i64,
-    /// The highest edit counter the account has shown or confirmed.
+    /// The edit counter of the version on which this device and the account last agreed.
     pub seen: u64,
     /// The highest edit counter this device has sent, also when no answer came.
     pub used: u64,
     /// The body on which this device and the account last agreed.
     pub agreed: Option<Body>,
+    /// The account does not hold `agreed` (any more): it has to be sent, also when nobody changes it here.
+    pub resend: bool,
 }
+
+const AGREED: u8 = 1;
+const RESEND: u8 = 2;
 
 const MARK_VERSION: u8 = 1;
 const MARK_HEAD: usize = 1 + 8 + 8 + 8 + 1;
@@ -67,12 +72,9 @@ impl Mark {
             value
         };
         let revision = i64::from_be_bytes(number(1));
-        let agreed = match (bytes[25], &bytes[MARK_HEAD..]) {
-            (0, []) => None,
-            (1, body) => Some(Zeroizing::new(body.to_vec())),
-            _ => return Err(RecordsError::BadState),
-        };
-        if revision < 0 {
+        let (flags, body) = (bytes[25], &bytes[MARK_HEAD..]);
+        let agreed = (flags & AGREED != 0).then(|| Zeroizing::new(body.to_vec()));
+        if revision < 0 || flags & !(AGREED | RESEND) != 0 || (agreed.is_none() && !body.is_empty()) {
             return Err(RecordsError::BadState);
         }
         Ok(Self {
@@ -80,28 +82,31 @@ impl Mark {
             seen: u64::from_be_bytes(number(9)),
             used: u64::from_be_bytes(number(17)),
             agreed,
+            resend: flags & RESEND != 0,
         })
     }
 
     pub(crate) fn to_bytes(&self) -> Vec<u8> {
+        if *self == Self::default() {
+            return Vec::new();
+        }
         let mut out = Vec::with_capacity(MARK_HEAD + self.agreed.as_ref().map_or(0, |body| body.len()));
         out.push(MARK_VERSION);
         out.extend_from_slice(&self.revision.to_be_bytes());
         out.extend_from_slice(&self.seen.to_be_bytes());
         out.extend_from_slice(&self.used.to_be_bytes());
-        match &self.agreed {
-            None => out.push(0),
-            Some(body) => {
-                out.push(1);
-                out.extend_from_slice(body);
-            }
+        out.push(if self.agreed.is_some() { AGREED } else { 0 } | if self.resend { RESEND } else { 0 });
+        if let Some(body) = &self.agreed {
+            out.extend_from_slice(body);
         }
         out
     }
 
-    /// The counter of the next edit this device sends.
-    pub(crate) fn next_counter(&self) -> u64 {
-        self.seen.max(self.used).saturating_add(1)
+    /// The counter of the next edit this device sends. `account` is the highest revision this device ever saw there: it
+    /// keeps the counter going up when a record was deleted and comes back.
+    pub(crate) fn next_counter(&self, account: i64) -> u64 {
+        let account = u64::try_from(account).unwrap_or(0);
+        self.seen.max(self.used).max(account).saturating_add(1)
     }
 }
 
@@ -128,14 +133,15 @@ impl Local {
         }
     }
 
-    /// The account does not have this row as it is here. A row without a body exists only to have its delete sent.
-    pub(crate) fn waiting(&self) -> bool {
+    /// Somebody changed or deleted it here since this device and the account agreed. A row without a body exists only to
+    /// have its delete sent.
+    pub(crate) fn edited(&self) -> bool {
         self.body.is_none() || self.body != self.mark.agreed
     }
 
-    /// The account had this row and was emptied since; the person has not said yet what should happen with it.
-    pub(crate) fn in_question(&self) -> bool {
-        self.mark.revision == 0 && !self.waiting()
+    /// The account does not have this row as it is here.
+    pub(crate) fn waiting(&self) -> bool {
+        self.edited() || self.mark.resend
     }
 
     /// Made and deleted here before the account ever heard of it.
@@ -143,10 +149,11 @@ impl Local {
         self.body.is_none() && self.mark.revision == 0 && self.mark.used == 0
     }
 
-    /// The account does not have it any more, and it should get it (again) as new. The counters stay.
+    /// The account does not have it any more, and it should get it (again) as new. The counters stay, and so does the
+    /// body both sides agreed on: it is the base when another device brings the record back first.
     pub(crate) fn as_new(&mut self) {
         self.mark.revision = 0;
-        self.mark.agreed = None;
+        self.mark.resend = self.mark.agreed.is_some();
     }
 }
 
@@ -155,19 +162,38 @@ pub fn row_waiting(row: &Row) -> bool {
     Local::from_row(row).map_or(true, |local| local.waiting())
 }
 
+/// A store as a read from 0 found it: which one, and when the account was last emptied.
+#[derive(Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) struct Found {
+    /// `None`: the account never stored anything here.
+    pub store: Option<Uuid>,
+    pub wiped_at: Option<String>,
+}
+
 /// Per account and product. Holds no key and nothing a record says.
-#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Debug)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub(crate) struct State {
     v: u8,
+    /// Random, made with the state: sync off and on again is another state, also when nothing else differs.
+    tag: Uuid,
+    /// Goes up with every write, so that a run sees that another one was here.
+    turn: u64,
     pub account: String,
     pub product: String,
-    /// `next_since` of the last page; `None`: everything has to be read (again).
+    /// The store the revisions in the marks belong to, and when it was emptied as far as this device knows.
+    pub known: Found,
+    /// What the last complete read found, also when that read ended in a question. The base for emptying the account.
+    pub found: Option<Found>,
+    /// `next_since` of the last page; `None`: everything has to be read (again). Only to send back.
     pub since: Option<i64>,
-    /// The highest counter of the account this device has seen.
+    /// The counter of the account at the end of the last complete read.
+    pub read_to: i64,
+    /// The highest counter of the account this device has ever seen, of any store.
     pub counter: i64,
-    pub wiped_at: Option<String>,
-    /// Everything was read once. Before that this device cannot know what "missing" means.
-    pub known: bool,
+    /// The account was emptied elsewhere and the person has not answered yet.
+    pub asks: bool,
+    /// This device asked to empty the account and has no answer yet; whether it wants to send its own again after it.
+    pub emptying: Option<bool>,
     /// `RecordsKey::check` of the key this state was made with.
     pub key: String,
     /// This key has opened or sealed something that is on the account.
@@ -180,18 +206,29 @@ pub(crate) struct State {
     pub newer: BTreeMap<Uuid, i64>,
 }
 
+impl std::fmt::Debug for State {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("State([REDACTED])")
+    }
+}
+
 const STATE_VERSION: u8 = 1;
 
 impl State {
     pub(crate) fn new(account: &str, product: &Product, key: String) -> Self {
         Self {
             v: STATE_VERSION,
+            tag: Uuid::new_v4(),
+            turn: 0,
             account: account.to_owned(),
             product: product.as_str().to_owned(),
+            known: Found::default(),
+            found: None,
             since: None,
+            read_to: 0,
             counter: 0,
-            wiped_at: None,
-            known: false,
+            asks: false,
+            emptying: None,
             key,
             proven: false,
             reads: VERSION,
@@ -208,8 +245,27 @@ impl State {
         Ok(state)
     }
 
-    pub(crate) fn to_bytes(&self) -> Result<Vec<u8>, RecordsError> {
+    fn to_bytes(&self) -> Result<Vec<u8>, RecordsError> {
         serde_json::to_vec(self).map_err(|_| RecordsError::Trouble)
+    }
+
+    /// The bytes to store. Every state that is stored differs from the one before it.
+    pub(crate) fn next_bytes(&mut self) -> Result<Vec<u8>, RecordsError> {
+        self.turn = self.turn.wrapping_add(1);
+        self.to_bytes()
+    }
+
+    pub(crate) fn saw(&mut self, revision: i64) {
+        self.counter = self.counter.max(revision);
+    }
+
+    /// Only everything from 0 tells what is on the account: before the first read, with another key, or when the app has
+    /// learned to read what it could not read then.
+    pub(crate) fn needs_everything(&self, key: &str) -> bool {
+        self.known.store.is_none()
+            || self.since.unwrap_or(0) <= 0
+            || self.key != key
+            || (self.reads < VERSION && !self.newer.is_empty())
     }
 
     pub(crate) fn belongs_to(&self, account: &str, product: &Product) -> bool {
@@ -237,20 +293,25 @@ mod tests {
             seen: 7,
             used: 9,
             agreed: agreed.map(|body| Zeroizing::new(body.to_vec())),
+            resend: false,
         }
     }
 
     #[test]
     fn a_mark_comes_back_and_a_damaged_one_does_not() {
-        for mark in [mark(None), mark(Some(b"")), mark(Some(b"body")), Mark::default()] {
+        let again = Mark {
+            resend: true,
+            ..mark(Some(b"body"))
+        };
+        for mark in [mark(None), mark(Some(b"")), mark(Some(b"body")), again, Mark::default()] {
             assert!(Mark::from_bytes(&mark.to_bytes()).unwrap() == mark);
         }
-        assert!(Mark::from_bytes(&[]).unwrap() == Mark::default());
+        assert!(Mark::default().to_bytes().is_empty());
         let good = mark(None).to_bytes();
         let mut version = good.clone();
         version[0] = 2;
         let mut flag = good.clone();
-        flag[25] = 2;
+        flag[25] = 4;
         let mut negative = good.clone();
         negative[1] = 0xff;
         let mut longer = good.clone();
@@ -261,14 +322,28 @@ mod tests {
     }
 
     #[test]
-    fn the_next_counter_passes_what_was_seen_and_what_was_used() {
-        assert_eq!(mark(None).next_counter(), 10);
-        assert_eq!(Mark::default().next_counter(), 1);
+    fn the_next_counter_passes_what_was_seen_used_and_counted() {
+        assert_eq!(mark(None).next_counter(0), 10);
+        assert_eq!(mark(None).next_counter(40), 41);
+        assert_eq!(Mark::default().next_counter(0), 1);
         let last = Mark {
             seen: u64::MAX,
             ..Mark::default()
         };
-        assert_eq!(last.next_counter(), u64::MAX);
+        assert_eq!(last.next_counter(0), u64::MAX);
+    }
+
+    #[test]
+    fn what_the_account_lost_is_sent_again_also_when_an_edit_is_taken_back() {
+        let body = |text: &[u8]| Some(Zeroizing::new(text.to_vec()));
+        let mut row = Local {
+            body: body(b"b"),
+            mark: mark(Some(b"a")),
+        };
+        row.as_new();
+        row.body = body(b"a");
+        assert!(row.waiting() && !row.edited());
+        assert_eq!((row.mark.revision, row.mark.seen, row.mark.used), (0, 7, 9));
     }
 
     #[test]
@@ -283,6 +358,11 @@ mod tests {
         assert!(row_waiting(&row(Some(b"a"), mark(None))));
         assert!(row_waiting(&row(None, mark(Some(b"a")))));
         assert!(row_waiting(&row(None, mark(None))));
+        let again = Mark {
+            resend: true,
+            ..mark(Some(b"a"))
+        };
+        assert!(row_waiting(&row(Some(b"a"), again)));
         let mut damaged = row(Some(b"a"), mark(Some(b"a")));
         damaged.sync = vec![9];
         assert!(row_waiting(&damaged));
@@ -294,7 +374,10 @@ mod tests {
         let mut state = State::new("account", &product, "k".into());
         state.unreadable.insert(Uuid::from_bytes([1; 16]), 4);
         state.since = Some(12);
-        assert_eq!(State::from_bytes(&state.to_bytes().unwrap()).unwrap(), state);
+        let bytes = state.next_bytes().unwrap();
+        assert!(State::from_bytes(&bytes).unwrap() == state);
+        assert_ne!(state.next_bytes().unwrap(), bytes);
+        assert!(State::new("account", &product, "k".into()) != State::new("account", &product, "k".into()));
         assert!(state.belongs_to("account", &product));
         assert!(!state.belongs_to("other", &product));
         assert!(!state.belongs_to("account", &Product::new("chat").unwrap()));

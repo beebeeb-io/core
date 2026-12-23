@@ -21,7 +21,7 @@ const TAG: usize = 16;
 /// Plaintext is padded to a multiple of this, so that a size says little.
 const PAD: usize = 256;
 /// 64 KiB per envelope is the limit of the contract.
-const MAX_ENVELOPE: usize = 64 * 1024;
+pub(crate) const MAX_ENVELOPE: usize = 64 * 1024;
 const MAX_PLAIN: usize = (MAX_ENVELOPE - 1 - NONCE - TAG) / PAD * PAD;
 /// Everything of the CBOR map around the body, with the longest counter and the longest length.
 const MAX_FRAME: usize = 1 + (2 + 9) + (2 + 1 + 16) + (2 + 3);
@@ -164,7 +164,10 @@ pub fn open(key: &RecordsKey, id: Uuid, envelope: &[u8]) -> Result<Edit, OpenErr
         _ => return Err(OpenError::Unreadable),
     }
     let sealed = &envelope[1..];
-    if envelope.len() > MAX_ENVELOPE || sealed.len() < NONCE + TAG + PAD || !(sealed.len() - NONCE - TAG).is_multiple_of(PAD) {
+    if envelope.len() > MAX_ENVELOPE
+        || sealed.len() < NONCE + TAG + PAD
+        || !(sealed.len() - NONCE - TAG).is_multiple_of(PAD)
+    {
         return Err(OpenError::Unreadable);
     }
     let (nonce, rest) = sealed.split_at(NONCE);
@@ -320,7 +323,19 @@ mod tests {
     fn every_counter_and_size_comes_back_and_the_size_is_padded() {
         let key = key("twofa");
         let id = Uuid::from_bytes([1; 16]);
-        for counter in [0, 1, 23, 24, 255, 256, 65_535, 65_536, u64::from(u32::MAX), 1 << 32, u64::MAX] {
+        for counter in [
+            0,
+            1,
+            23,
+            24,
+            255,
+            256,
+            65_535,
+            65_536,
+            u64::from(u32::MAX),
+            1 << 32,
+            u64::MAX,
+        ] {
             for size in [0, 1, 23, 24, 219, 220, 255, 256, 1000, MAX_BODY_BYTES] {
                 let edit = edit(counter, &vec![0xab; size]);
                 let envelope = seal(&key, id, &edit).unwrap();
@@ -345,10 +360,7 @@ mod tests {
     #[test]
     fn a_body_one_byte_too_large_is_refused() {
         let too_large = edit(1, &vec![0; MAX_BODY_BYTES + 1]);
-        assert_eq!(
-            seal(&key("twofa"), new(), &too_large),
-            Err(RecordsError::BadInput)
-        );
+        assert_eq!(seal(&key("twofa"), new(), &too_large), Err(RecordsError::BadInput));
     }
 
     fn new() -> Uuid {

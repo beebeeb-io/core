@@ -37,13 +37,15 @@ pub(crate) enum Effect {
     Nothing,
     Added,
     Changed,
-    Removed,
+    /// Deleted there and not changed here: out of the rows, and its last body goes to the product.
+    Gone,
     Merged,
-    /// The product could not merge: both sides stay as they are and the row waits.
+    /// The product could not merge: both sides stay as they are and the row waits. It keeps its old revision, so that
+    /// nothing can be stored over theirs.
     CannotMerge,
 }
 
-/// `authoritative`: this is what the account holds now, whatever revision the row remembers (a conflict, or reading
+/// Gives the row as it becomes; with `Effect::Gone` it is the row that goes. `authoritative`: this is what the account holds now, whatever revision the row remembers (a conflict, or reading
 /// everything again). Otherwise a revision this device already knows says nothing new.
 pub(crate) fn reconcile(
     id: Uuid,
@@ -72,6 +74,7 @@ fn adopt(edit: Edit, revision: i64, used: u64) -> Local {
             seen: edit.counter,
             used,
             agreed: Some(edit.body.clone()),
+            resend: false,
         },
         body: Some(edit.body),
     }
@@ -81,12 +84,13 @@ fn deleted_there(mut row: Local, revision: i64) -> (Option<Local>, Effect) {
     if row.body.is_none() {
         return (None, Effect::Nothing);
     }
-    if !row.waiting() {
-        return (None, Effect::Removed);
+    if !row.edited() {
+        return (Some(row), Effect::Gone);
     }
     // Changed here, deleted there: the change wins. The delete's revision is the base that brings it back.
     row.mark.revision = revision;
     row.mark.agreed = None;
+    row.mark.resend = false;
     (Some(row), Effect::Nothing)
 }
 
@@ -103,16 +107,18 @@ fn both_have_it(
     // The same bytes: nothing to choose.
     if same(&row.body) {
         row.mark.revision = revision;
-        row.mark.seen = row.mark.seen.max(edit.counter);
+        row.mark.seen = edit.counter;
         row.mark.agreed = Some(edit.body);
+        row.mark.resend = false;
         return (Some(row), Effect::Nothing);
     }
 
-    // An older edit than this device has already seen: a server that went back or lies. Merging would bring old text
-    // back into the record, so what is here stands, also when it is a delete, and is sent again on this revision.
+    // An older edit than the one both agreed on: a server that went back or lies, or a device that was behind. Merging
+    // would bring old text back into the record, so what is here stands, also when it is a delete, and is sent again on
+    // this revision.
     if edit.counter < row.mark.seen {
         row.mark.revision = revision;
-        row.mark.agreed = None;
+        row.mark.resend = true;
         return (Some(row), Effect::Nothing);
     }
 
@@ -121,11 +127,12 @@ fn both_have_it(
         row.mark.revision = revision;
         row.mark.seen = edit.counter;
         row.mark.agreed = Some(edit.body);
+        row.mark.resend = false;
         return (Some(row), Effect::Nothing);
     }
 
     // Nothing new was written here since both agreed.
-    if !row.waiting() {
+    if !row.edited() {
         return (Some(adopt(edit, revision, row.mark.used)), Effect::Changed);
     }
 
@@ -133,6 +140,7 @@ fn both_have_it(
     if same(&row.mark.agreed) {
         row.mark.revision = revision;
         row.mark.seen = edit.counter;
+        row.mark.resend = false;
         return (Some(row), Effect::Nothing);
     }
 
@@ -148,7 +156,11 @@ fn both_have_it(
             row.body = Some(Body::new(merged));
             (Some(row), Effect::Merged)
         }
-        None => (Some(row), Effect::CannotMerge),
+        None => {
+            // Taking the change back here must not look like "equal" while the account has something else.
+            row.mark.resend = true;
+            (Some(row), Effect::CannotMerge)
+        }
     }
 }
 
@@ -171,6 +183,7 @@ mod tests {
                 seen: 5,
                 used: 7,
                 agreed: agreed.map(body),
+                resend: false,
             },
         }
     }
@@ -222,7 +235,13 @@ mod tests {
             edit: None,
         };
         assert!(run(None, gone(), &never) == (None, Effect::Nothing));
-        assert!(run(Some(row(Some("a"), Some("a"))), gone(), &never) == (None, Effect::Removed));
+        let (last, effect) = run(Some(row(Some("a"), Some("a"))), gone(), &never);
+        assert_eq!(effect, Effect::Gone);
+        assert_eq!(text(&last).as_deref(), Some("a"));
+        // Only waiting to be sent again is no change of a person.
+        let mut again = row(Some("a"), Some("a"));
+        again.mark.resend = true;
+        assert_eq!(run(Some(again), gone(), &never).1, Effect::Gone);
         assert!(run(Some(row(None, Some("a"))), gone(), &never) == (None, Effect::Nothing));
         let (kept, _) = run(Some(row(Some("b"), Some("a"))), gone(), &never);
         let kept = kept.unwrap();
@@ -236,14 +255,7 @@ mod tests {
         let (same, effect) = run(Some(start.clone()), theirs(10, 9, OTHER, "b"), &never);
         assert!(same.unwrap() == start);
         assert_eq!(effect, Effect::Nothing);
-        let (now, effect) = reconcile(
-            Uuid::nil(),
-            Some(start),
-            theirs(4, 9, OTHER, "b"),
-            true,
-            ME,
-            &never,
-        );
+        let (now, effect) = reconcile(Uuid::nil(), Some(start), theirs(4, 9, OTHER, "b"), true, ME, &never);
         assert_eq!(effect, Effect::Changed);
         assert_eq!(now.unwrap().mark.revision, 4);
     }
@@ -275,7 +287,9 @@ mod tests {
         let start = row(Some("b"), Some("a"));
         let (kept, effect) = run(Some(start.clone()), theirs(11, 6, OTHER, "c"), &cannot);
         assert_eq!(effect, Effect::CannotMerge);
-        assert!(kept.unwrap() == start);
+        let mut waits = start;
+        waits.mark.resend = true;
+        assert!(kept.unwrap() == waits);
     }
 
     #[test]
@@ -297,6 +311,7 @@ mod tests {
             assert_eq!(kept.body, mine.map(body));
             assert!(kept.waiting());
             assert_eq!((kept.mark.revision, kept.mark.seen), (11, 5));
+            assert_eq!(kept.mark.agreed, Some(body("a")));
         }
     }
 
@@ -316,6 +331,26 @@ mod tests {
         // Changed back after it: the account has "b", so "a" has to be sent.
         let (again, _) = run(Some(row(Some("a"), Some("a"))), theirs(11, 6, ME, "b"), &never);
         assert!(again.unwrap().waiting());
+    }
+
+    #[test]
+    fn unsent_edits_do_not_make_the_version_of_the_account_old() {
+        // Edit 7 went out and never arrived; meanwhile another device made edit 6 on top of 5.
+        let (merged, effect) = run(Some(row(Some("b"), Some("a"))), theirs(11, 6, OTHER, "c"), &join);
+        assert_eq!(effect, Effect::Merged);
+        assert_eq!(text(&merged).as_deref(), Some("a|b|c"));
+    }
+
+    #[test]
+    fn a_row_that_only_waits_to_be_sent_again_takes_what_is_newer_and_beats_what_is_older() {
+        let mut again = row(Some("a"), Some("a"));
+        again.as_new();
+        let (newer, effect) = run(Some(again.clone()), theirs(11, 6, OTHER, "b"), &never);
+        assert_eq!(effect, Effect::Changed);
+        assert!(!newer.unwrap().waiting());
+        let (older, _) = run(Some(again), theirs(11, 4, OTHER, "old"), &never);
+        assert_eq!(text(&older).as_deref(), Some("a"));
+        assert!(older.unwrap().waiting());
     }
 
     #[test]
