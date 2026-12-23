@@ -287,12 +287,14 @@ impl Client {
         let (Some(contact_id), Some(key)) = (contact["user_id"].as_str(), contact["x25519_public_key"].as_str()) else {
             return Ok(None);
         };
+        // Keys are remembered by this id, beside those remembered by address.
+        let contact_id = Uuid::parse_str(contact_id).map_err(|_| ContactServiceError::InvalidRecord)?;
         let key = base64::engine::general_purpose::STANDARD
             .decode(key)
             .ok()
             .filter(|key| key.len() == 32)
             .ok_or(ContactServiceError::InvalidRecord)?;
-        Ok(Some((contact_id.to_owned(), key)))
+        Ok(Some((contact_id.to_string(), key)))
     }
 
     pub async fn observe_contact_key_from_server(
