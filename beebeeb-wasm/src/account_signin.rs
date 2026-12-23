@@ -85,6 +85,7 @@ fn resp(status: u16, body: &str, retry_after_secs: Option<u32>) -> HttpResponse 
 /// accountOrigin?)`, `start()`, `onStarted(...)` (what to show), then `poll()` / `onToken(...)` until
 /// `{kind: "done"}` or `{kind: "ended", reason}`; with a redirect, `finishRedirect(callbackUrl)`.
 ///
+/// `deviceKind` is `web`, `extension`, `desktop`, `ios`, `android`, `cli` or `app`.
 /// `accountOrigin` is where the account page is (`https://<host>[:port]`, `http` only on this device
 /// itself); without it the public one. It is a setting of the app: `onStarted` throws `protocol` for
 /// an `authorizeUrl` or a `verificationUri` on any other page.
@@ -255,7 +256,7 @@ impl WasmApproval {
 
     /// A typed code: 12 characters (only 4 are sent) or a Station code of 8. Throws `invalid_input`
     /// for 8 that no Station code has, and for any two groups of a code of 12.
-    /// Ask whether the new device is a Station before giving 8: older apps show 8 of their own.
+    /// Ask whether the new device is a Station before giving 8.
     #[wasm_bindgen(js_name = fromTyped)]
     pub fn from_typed(typed: &str) -> Result<WasmApproval, JsError> {
         approval(Approval::from_typed(typed))
@@ -280,9 +281,10 @@ impl WasmApproval {
     /// approve again. Any other error but `request_not_found` and `already_handled` leaves the approval
     /// where the person can go on: while a typed code is checked, `poll()` again; after `approve`,
     /// `approve` or `deny` again (`wrong_state`: the approval was sent already and this object is
-    /// done); after `deny` the refusal may not be stored, `deny` again. An error on the look-up, or
-    /// `protocol`, ends this object: begin a new one with the same QR or code, because until the
-    /// look-up is answered nothing was guessed.
+    /// done); after `deny` the refusal may not be stored, `deny` again. An error on the look-up
+    /// ends this object: begin a new one with the same QR or code, because nothing was guessed yet.
+    /// `protocol` ends it too; once the look-up was answered, a typed code is used up then and the new
+    /// device has to show another.
     #[wasm_bindgen(js_name = onResponse)]
     pub fn on_response(&mut self, status: u16, body: &str, retry_after_secs: Option<u32>) -> Result<JsValue, JsError> {
         if self.drop_old_key() {
@@ -384,7 +386,7 @@ mod tests {
         let (_flow, first) = SignIn::start(ClientInfo {
             client_id: "pass-web".into(),
             device_name: "Laptop".into(),
-            device_kind: "browser".into(),
+            device_kind: "web".into(),
             version: "1".into(),
             redirect_uri: None,
             account_origin: None,
@@ -409,7 +411,7 @@ mod tests {
         let (mut device, first) = SignIn::start(ClientInfo {
             client_id: "pass-web".into(),
             device_name: "Laptop".into(),
-            device_kind: "browser".into(),
+            device_kind: "web".into(),
             version: "1".into(),
             redirect_uri: None,
             account_origin: Some("http://localhost".into()),

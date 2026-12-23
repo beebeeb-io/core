@@ -88,7 +88,8 @@ pub(crate) fn random<const N: usize>() -> Result<Zeroizing<[u8; N]>, AuthFlowErr
 }
 
 /// Who is signing in. `device_name` is what the device calls itself (canonicalised before it is
-/// sent or put in the QR); `redirect_uri` is set by a client on the same device as the account
+/// sent or put in the QR); `device_kind` is one of `web`, `extension`, `desktop` (a Mac or Windows
+/// app too), `ios`, `android`, `cli` and `app`, or the server refuses the start; `redirect_uri` is set by a client on the same device as the account
 /// page (a registered address), and makes the flow offer the redirect. `account_origin` is where
 /// that page is (`None`: [`ACCOUNT_PAGE_ORIGIN`]), as `https://<host>` or `https://<host>:<port>`, and
 /// `http` only for `localhost`, `127.0.0.1` and `[::1]`. It is the app's own setting, never something

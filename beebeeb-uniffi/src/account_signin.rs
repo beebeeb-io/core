@@ -180,7 +180,8 @@ impl AccountSignInFlow {
 
 #[uniffi::export]
 impl AccountSignInFlow {
-    /// `client_id` is one the server knows (`drive-ios`, `drive-desktop`, …). `redirect_uri`, for a
+    /// `client_id` is one the server knows (`drive-ios`, `drive-desktop`, …). `device_kind` is `web`, `extension`,
+    /// `desktop` (a Mac or Windows app too), `ios`, `android`, `cli` or `app`. `redirect_uri`, for a
     /// client on the same device as the account page, makes the flow offer the redirect. `account_origin`
     /// is where that page is (`https://<host>[:port]`, `http` only on this device itself); without it the
     /// public one. It is a setting of the app: `on_started` refuses an `authorize_url` or a
@@ -416,7 +417,7 @@ impl AccountApprovalFlow {
 
     /// From a typed code: only the first 4 of 12 characters (all 8 of a Station code) reach the server.
     /// `invalid_input` for 8 that no Station code has, and for any two groups of a code of 12.
-    /// Ask whether the new device is a Station before giving 8: older apps show 8 of their own.
+    /// Ask whether the new device is a Station before giving 8.
     #[uniffi::constructor]
     pub fn from_typed(typed: String) -> Result<Arc<Self>, AccountSigninFfiError> {
         Ok(Self::new_with(asi::Approval::from_typed(&typed)?))
@@ -442,8 +443,9 @@ impl AccountApprovalFlow {
     /// `already_handled` and `device_revoked`) leaves the approval where the person can go on: while a
     /// typed code is checked, `poll` again; after `approve`, `approve` or `deny` again (`wrong_state`:
     /// the approval was sent already and this object is done); after `deny` the refusal may not be
-    /// stored, `deny` again. An error on the look-up, or `protocol`, ends this object: begin a new one
-    /// with the same QR or code, because until the look-up is answered nothing was guessed.
+    /// stored, `deny` again. An error on the look-up ends this object: begin a new one with the same
+    /// QR or code, because nothing was guessed yet. `protocol` ends it too; once the look-up was
+    /// answered, a typed code is used up then and the new device has to show another.
     pub fn on_response(&self, response: AuthHttpResponse) -> Result<AccountApprovalStepFfi, AccountSigninFfiError> {
         // The flow does not see this answer, so its copy of the key goes here.
         let response = answer(response).inspect_err(|_| self.cancel())?;
