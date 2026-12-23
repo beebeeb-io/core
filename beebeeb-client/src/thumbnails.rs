@@ -382,17 +382,17 @@ impl ThumbnailService {
             return Ok(None);
         }
         let variant = parse_variant(&job.variant)?;
+        // What a person asked for makes room in a full cache; the fill of a first sync stops there.
+        let mode = if job.wifi_only {
+            BoundedInsert::StopAtLimit
+        } else {
+            BoundedInsert::EvictOldest
+        };
         let result = if transfer.kind == THUMBNAIL_KIND {
             self.generate_upload_and_cache(&job, variant, now_ms).await
         } else {
-            self.fetch_and_cache(
-                &job.file_id,
-                &job.name_encrypted,
-                variant,
-                BoundedInsert::StopAtLimit,
-                now_ms,
-            )
-            .await
+            self.fetch_and_cache(&job.file_id, &job.name_encrypted, variant, mode, now_ms)
+                .await
         };
         match result {
             Ok(path) => {
