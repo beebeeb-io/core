@@ -225,7 +225,7 @@ fn after_wipe(account_id: &str, &Product, &RecordsKey, Option<&[u8]>, Vec<Row>, 
 - **The merge says it cannot**: both sides stay as they are, the row waits, and every run tries it once more.
 - **The account is full, or a record is too large**: it waits here; deletes always go first.
 - **Read only**: deletes still go, changes wait.
-- **No internet, a server that fails**: the run asks for a `Wait` and tries the same request again, four times; then `Offline` or `Trouble`.
+- **No internet, a server that fails**: the run asks for a `Wait` and sends the same request again, four times in all; then `Offline` or `Trouble`.
 
 ## The device id
 

@@ -54,7 +54,7 @@ impl std::fmt::Debug for RunConfig {
 }
 
 /// What the app does next.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub enum Step {
     /// Send it, then `answer`, or `failed` when there was no answer.
     Send(Request),
@@ -67,6 +67,17 @@ pub enum Step {
         seconds: u32,
     },
     Done(Report),
+}
+
+impl std::fmt::Debug for Step {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Send(request) => write!(f, "Send({request:?})"),
+            Self::Store { .. } => f.write_str("Store([REDACTED])"),
+            Self::Wait { seconds } => write!(f, "Wait({seconds})"),
+            Self::Done(report) => write!(f, "Done({report:?})"),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -628,6 +639,9 @@ impl Run {
                 let row = table.get(arrival.id).cloned();
                 let (row, effect) = reconcile(arrival.id, row, theirs, full, self.device_id, merge);
                 p.counts.add(effect);
+                if effect == Effect::CannotMerge {
+                    p.skipped.insert(arrival.id);
+                }
                 table.apply(arrival.id, row, effect);
             }
         }
@@ -769,7 +783,7 @@ impl Run {
         let mut sent: Vec<Sent> = Vec::new();
         let mut entries: Vec<Entry> = Vec::new();
         let mut bytes = 0usize;
-        let mut kind = None;
+        let mut kind: Option<bool> = None;
         while let Some(queued) = p.queue.front().cloned() {
             if sent.len() >= p.max_entries || kind.is_some_and(|delete| delete != queued.delete) {
                 break;
