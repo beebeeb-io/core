@@ -166,6 +166,13 @@ impl NativeClientHandle {
         self.client.generation()
     }
 
+    /// Whether somebody signed this device out (`Client::device_revoked`). Read it when the event `session_expired` comes.
+    /// True: what belongs to the account leaves this device. False: the session just ended; keep everything and ask to
+    /// sign in. False again from the next sign-in or sign-out on.
+    pub fn device_revoked(&self) -> bool {
+        self.client.device_revoked()
+    }
+
     pub fn events(&self) -> Arc<EventStreamHandle> {
         Arc::new(EventStreamHandle {
             runtime: self.runtime.clone(),

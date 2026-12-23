@@ -64,6 +64,9 @@ so Rust wipes account rows before the platform removes directories and any still
 the backup manifest, purge account directories, then remove session state in the required order. The
 whole-device form also enforces the last-device confirmation input.
 
+`NativeClientHandle.device_revoked()` says, when the event `session_expired` comes, whether somebody signed this device
+out (what belongs to the account leaves it) or the session just ended (keep everything and ask to sign in).
+
 Account replacement first calls `NativeClientHandle.prepare_account_replacement`, which requires the
 last-device warning confirmation and the same cancellation and purge callbacks. It returns a one-shot
 `AccountReplacementHandle` only after coordinator cleanup succeeds; every `*_replacing_account`
