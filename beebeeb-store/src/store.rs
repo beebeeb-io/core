@@ -628,11 +628,22 @@ impl Store {
     /// Atomically leases the oldest queued or expired transfer. One put off with
     /// [`Self::postpone_transfer`] is passed over until its time.
     pub fn claim_transfer(&mut self, now: i64, lease_until: i64) -> Result<Option<Transfer>> {
-        self.claim_transfer_where(now, lease_until, None)
+        self.claim_transfer_where(now, lease_until, None, false)
     }
 
     pub fn claim_transfer_kind(&mut self, kind: &str, now: i64, lease_until: i64) -> Result<Option<Transfer>> {
-        self.claim_transfer_where(now, lease_until, Some((kind, None)))
+        self.claim_transfer_where(now, lease_until, Some((kind, None)), false)
+    }
+
+    /// [`Self::claim_transfer_kind`] without Wi-Fi: one whose payload keeps it for Wi-Fi
+    /// (`wifi_only`) is passed over.
+    pub fn claim_transfer_kind_without_wifi(
+        &mut self,
+        kind: &str,
+        now: i64,
+        lease_until: i64,
+    ) -> Result<Option<Transfer>> {
+        self.claim_transfer_where(now, lease_until, Some((kind, None)), true)
     }
 
     pub fn claim_transfer_kinds(
@@ -642,7 +653,7 @@ impl Store {
         now: i64,
         lease_until: i64,
     ) -> Result<Option<Transfer>> {
-        self.claim_transfer_where(now, lease_until, Some((first_kind, Some(second_kind))))
+        self.claim_transfer_where(now, lease_until, Some((first_kind, Some(second_kind))), false)
     }
 
     fn claim_transfer_where(
@@ -650,6 +661,7 @@ impl Store {
         now: i64,
         lease_until: i64,
         kinds: Option<(&str, Option<&str>)>,
+        without_wifi: bool,
     ) -> Result<Option<Transfer>> {
         if lease_until <= now {
             return Err(StoreError::InvalidValue("transfer lease must end after it starts"));
@@ -659,7 +671,7 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let id: Option<i64> = match kinds {
             None => tx.query_row("SELECT id FROM transfers WHERE (state='queued' AND (lease_until IS NULL OR lease_until <= ?1)) OR (state='running' AND lease_until <= ?1) ORDER BY id LIMIT 1", [now], |row| row.get(0)).optional()?,
-            Some((first, None)) => tx.query_row("SELECT id FROM transfers WHERE kind=?2 AND ((state='queued' AND (lease_until IS NULL OR lease_until <= ?1)) OR (state='running' AND lease_until <= ?1)) ORDER BY id LIMIT 1", params![now, first], |row| row.get(0)).optional()?,
+            Some((first, None)) => tx.query_row("SELECT id FROM transfers WHERE kind=?2 AND ((state='queued' AND (lease_until IS NULL OR lease_until <= ?1)) OR (state='running' AND lease_until <= ?1)) AND (NOT ?3 OR CASE WHEN json_valid(CAST(payload AS TEXT)) THEN json_extract(CAST(payload AS TEXT),'$.wifi_only') IS NOT 1 ELSE 1 END) ORDER BY id LIMIT 1", params![now, first, without_wifi], |row| row.get(0)).optional()?,
             Some((first, Some(second))) => tx.query_row("SELECT id FROM transfers WHERE kind IN (?2,?3) AND ((state='queued' AND (lease_until IS NULL OR lease_until <= ?1)) OR (state='running' AND lease_until <= ?1)) ORDER BY id LIMIT 1", params![now, first, second], |row| row.get(0)).optional()?,
         };
         let Some(id) = id else {

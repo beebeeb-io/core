@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
 use crate::row_keys::RowKeyError;
-use crate::uploads::{NetworkKind, TransferRule};
+use crate::uploads::{NetworkKind, TransferRule, claim_on};
 use crate::{Client, ClientError};
 
 #[allow(deprecated)]
@@ -287,12 +287,10 @@ impl ThumbnailService {
         now_ms: i64,
     ) -> Result<Option<PathBuf>, ThumbnailServiceError> {
         let lease = now_ms.checked_add(LEASE_MS).ok_or(ThumbnailServiceError::State)?;
-        let transfer = self
-            .store
-            .lock()
-            .map_err(|_| ThumbnailServiceError::State)?
-            .claim_transfer_kind(kind, now_ms, lease)
-            .map_err(|_| ThumbnailServiceError::State)?;
+        let transfer = {
+            let mut store = self.store.lock().map_err(|_| ThumbnailServiceError::State)?;
+            claim_on(&mut store, kind, network, now_ms, lease).map_err(|_| ThumbnailServiceError::State)?
+        };
         let Some(transfer) = transfer else {
             return Ok(None);
         };

@@ -67,6 +67,22 @@ impl TransferRule {
     }
 }
 
+/// Claims the oldest transfer of `kind` that may go over `network`: one kept for Wi-Fi does not
+/// hold up the ones behind it.
+pub(crate) fn claim_on(
+    store: &mut Store,
+    kind: &str,
+    network: NetworkKind,
+    now_ms: i64,
+    lease_until: i64,
+) -> beebeeb_store::Result<Option<beebeeb_store::Transfer>> {
+    if (TransferRule { wifi_only: true }).allows(network) {
+        store.claim_transfer_kind(kind, now_ms, lease_until)
+    } else {
+        store.claim_transfer_kind_without_wifi(kind, now_ms, lease_until)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct UploadRequest {
     pub source_path: PathBuf,

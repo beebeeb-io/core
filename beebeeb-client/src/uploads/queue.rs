@@ -187,7 +187,7 @@ impl UploadService {
         Ok(id)
     }
 
-    /// Claim and prepare the oldest upload. Initialization, scoped-token
+    /// Claim and prepare the oldest upload that may go over `network`. Initialization, scoped-token
     /// minting, v2 encryption and staging all happen here, not in the platform.
     pub async fn next_transfers(
         &self,
@@ -201,12 +201,10 @@ impl UploadService {
         }
         let lease = if self.in_run() { run::RUN_LEASE_MS } else { LEASE_MS };
         let lease_until = now_ms.checked_add(lease).ok_or(UploadServiceError::State)?;
-        let transfer = self
-            .store
-            .lock()
-            .map_err(|_| UploadServiceError::State)?
-            .claim_transfer_kind(UPLOAD_KIND, now_ms, lease_until)
-            .map_err(|_| UploadServiceError::State)?;
+        let transfer = {
+            let mut store = self.store.lock().map_err(|_| UploadServiceError::State)?;
+            claim_on(&mut store, UPLOAD_KIND, network, now_ms, lease_until).map_err(|_| UploadServiceError::State)?
+        };
         let Some(transfer) = transfer else {
             return Ok(None);
         };
