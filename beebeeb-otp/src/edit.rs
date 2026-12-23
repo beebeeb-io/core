@@ -5,18 +5,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::OtpError;
 use crate::import::ParsedCode;
 use crate::item::{
-    Bytes, Deletion, GroupBody, ItemBody, MAX_EARLIER, MAX_RECORDS, MAX_SITES, OtpDetails, OtpEarlier, OtpKind,
-    OtpOptions, OtpTextField, Secret, StoredGroup, StoredItem, VaultData, clean_line, clean_note, key_between, keys,
+    Bytes, Deletion, GroupBody, ItemBody, MAX_EARLIER, MAX_RECORDS, MAX_SITES, OtpDetails, OtpEarlier, OtpOptions,
+    OtpTextField, Secret, StoredGroup, StoredItem, TextTimes, VaultData, clean_line, clean_note, key_between, keys,
     new_id,
 };
 use crate::new_code::OtpNewCode;
 use crate::time::now_ms;
-use crate::trash::bring_back;
 use crate::vault::{OtpVault, live, live_mut};
 
 impl OtpVault {
-    /// Saves a new code and gives its id. `AlreadyHere` when it is on the list (`is_same_code`), unless `even_if_known`.
-    /// When it is in the Trash it comes back from there, with these details.
+    /// Saves a new code and gives its id. `AlreadyHere` when we have it (`is_same_code`), on the list or in the
+    /// Trash, unless `even_if_known`. `restore` takes it out of the Trash.
     pub fn add(&self, code: &OtpNewCode, details: &OtpDetails, even_if_known: bool) -> Result<String, OtpError> {
         let mut details = details.cleaned();
         if details.service.is_empty() {
@@ -40,17 +39,7 @@ impl OtpVault {
                 })
                 .min_by_key(|item| item.in_trash());
             if let Some(known) = known {
-                let id = known.id.clone();
-                if !known.in_trash() {
-                    return Err(OtpError::AlreadyHere { id });
-                }
-                if details.note.is_empty() {
-                    details.note.clone_from(&known.body.note);
-                }
-                let before = data.record_count();
-                put_details(data, &id, &details, Some(options), now)?;
-                still_fits(data, before)?;
-                return Ok(id);
+                return Err(OtpError::AlreadyHere { id: known.id.clone() });
             }
             details.group_id = details.group_id.take().filter(|id| data.group(id).is_ok());
             let body = ItemBody::new(
@@ -71,15 +60,15 @@ impl OtpVault {
             return Err(OtpError::NameMissing);
         }
         self.with_data(|data| {
-            live(data, id)?;
-            put_details(data, id, &details, None, now_ms())
+            changeable(data, id)?;
+            put_details(data, id, &details, now_ms())
         })
     }
 
     /// The code goes to the end of its new part of the list.
     pub fn set_favorite(&self, id: &str, on: bool) -> Result<(), OtpError> {
         self.with_data(|data| {
-            if live(data, id)?.body.favorite == on {
+            if changeable(data, id)?.body.favorite == on {
                 return Ok(());
             }
             let now = now_ms();
@@ -96,7 +85,7 @@ impl OtpVault {
     /// `after` means the edge of its own part that is nearest to it.
     pub fn move_item(&self, id: &str, after: Option<&str>) -> Result<(), OtpError> {
         self.with_data(|data| {
-            let favorite = live(data, id)?.body.favorite;
+            let favorite = changeable(data, id)?.body.favorite;
             if after == Some(id) {
                 return Ok(());
             }
@@ -125,13 +114,16 @@ impl OtpVault {
     }
 
     /// Remembers where AutoFill used a code: a host name, or the address it is in. What holds no host name is ignored,
-    /// so that filling in a code never fails on this.
+    /// and so is one for a code that a newer version changed: filling in a code never fails on this.
     pub fn remember_site(&self, id: &str, site: &str) -> Result<(), OtpError> {
         let Some(host) = host_name(site) else {
             return Ok(());
         };
         self.with_data(|data| {
             let item = live_mut(data, id)?;
+            if item.is_newer() {
+                return Ok(());
+            }
             let sites = &mut item.body.sites;
             if sites.contains(&host) {
                 return Ok(());
@@ -148,7 +140,7 @@ impl OtpVault {
     /// Puts an earlier text back in its field, and takes only this one off the list of earlier texts.
     pub fn use_earlier(&self, id: &str, earlier: &OtpEarlier) -> Result<(), OtpError> {
         self.with_data(|data| {
-            let item = live_mut(data, id)?;
+            let item = changeable(data, id)?;
             let index = item
                 .body
                 .earlier
@@ -165,7 +157,7 @@ impl OtpVault {
 
     pub fn clear_earlier(&self, id: &str) -> Result<(), OtpError> {
         self.with_data(|data| {
-            let item = live_mut(data, id)?;
+            let item = changeable(data, id)?;
             if !item.body.earlier.is_empty() {
                 item.body.earlier.clear();
                 item.edited(now_ms());
@@ -185,7 +177,7 @@ impl OtpVault {
             return Err(OtpError::NameMissing);
         }
         self.with_data(|data| {
-            if data.group(id)?.body.name == name {
+            if changeable_group(data, id)?.body.name == name {
                 return Ok(());
             }
             let lower = name.to_lowercase();
@@ -199,7 +191,8 @@ impl OtpVault {
             let now = now_ms();
             let group = data.group_mut(id)?;
             group.body.name = name;
-            group.body.name_time = now;
+            // Always later than before, also with a clock that was set back, and never 0.
+            group.body.name_time = now.max(group.body.name_time.saturating_add(1));
             group.edited(now);
             Ok(())
         })
@@ -208,7 +201,7 @@ impl OtpVault {
     /// Puts a group behind another one; `None` is the top.
     pub fn move_group(&self, id: &str, after: Option<&str>) -> Result<(), OtpError> {
         self.with_data(|data| {
-            data.group(id)?;
+            changeable_group(data, id)?;
             if after == Some(id) {
                 return Ok(());
             }
@@ -233,7 +226,8 @@ impl OtpVault {
         })
     }
 
-    /// The codes in it stay, without a group; those in the Trash too.
+    /// The codes in it stay, without a group; those in the Trash too. A code that a newer version changed keeps the id
+    /// of the group that is gone, and is shown without one.
     pub fn delete_group(&self, id: &str) -> Result<(), OtpError> {
         self.with_data(|data| {
             let index = data
@@ -245,7 +239,7 @@ impl OtpVault {
             leave_deletion(data, group.id, group.sync);
             let now = now_ms();
             for item in &mut data.items {
-                if item.body.group_id.as_deref() == Some(id) {
+                if item.body.group_id.as_deref() == Some(id) && !item.is_newer() {
                     item.body.group_id = None;
                     item.edited(now);
                 }
@@ -254,11 +248,16 @@ impl OtpVault {
         })
     }
 
-    /// Puts codes in a group, or in none. Codes that are gone meanwhile are left out.
+    /// Puts codes in a group, or in none. Codes that are gone meanwhile are left out. `NewerVersion`, and
+    /// nothing changes, when a newer version changed one of them.
     pub fn set_group(&self, ids: &[String], group_id: Option<&str>) -> Result<(), OtpError> {
         self.with_data(|data| {
             if let Some(group_id) = group_id {
                 data.group(group_id)?;
+            }
+            let is_newer = |item: &StoredItem| item.is_newer() && !item.in_trash() && ids.contains(&item.id);
+            if data.items.iter().any(is_newer) {
+                return Err(OtpError::NewerVersion);
             }
             let now = now_ms();
             change_items(
@@ -276,6 +275,25 @@ impl OtpVault {
     }
 }
 
+/// A code outside the Trash that this version may change: `NewerVersion` when a newer one saved it in a form we cannot
+/// read, because then a change here would never reach the account.
+fn changeable<'a>(data: &'a mut VaultData, id: &str) -> Result<&'a mut StoredItem, OtpError> {
+    let item = live_mut(data, id)?;
+    if item.is_newer() {
+        return Err(OtpError::NewerVersion);
+    }
+    Ok(item)
+}
+
+/// As `changeable`, for a group.
+fn changeable_group<'a>(data: &'a VaultData, id: &str) -> Result<&'a StoredGroup, OtpError> {
+    let group = data.group(id)?;
+    if group.is_newer() {
+        return Err(OtpError::NewerVersion);
+    }
+    Ok(group)
+}
+
 /// Whether a code is the one with this key, these options and these names. The counter does not count.
 /// The same key under another name is another code to a person.
 pub(crate) fn is_same_code(body: &ItemBody, service: &str, account: &str, secret: &[u8], options: &OtpOptions) -> bool {
@@ -283,8 +301,9 @@ pub(crate) fn is_same_code(body: &ItemBody, service: &str, account: &str, secret
 }
 
 /// Adds one code of an export at the end of its part of the list, whether it is known or not, and gives its id.
-/// For use inside `with_data`. The id of our own backup file is kept when it is free here. A code from the Trash of the
-/// other app comes into ours, with all its days left.
+/// For use inside `with_data`. The id of our own backup file is kept when it is free here, and so are the times of its
+/// changes: what is newer on the account then stays newer. A code from the Trash of the other app comes into ours, with
+/// all its days left.
 pub(crate) fn add_parsed(
     data: &mut VaultData,
     code: &ParsedCode,
@@ -292,7 +311,11 @@ pub(crate) fn add_parsed(
     now_ms: i64,
 ) -> Result<String, OtpError> {
     let ours = code.ours.as_ref();
-    let issuer = ours.map_or(code.service.as_str(), |ours| ours.issuer.as_str());
+    let issuer = match ours {
+        Some(ours) => &ours.issuer,
+        None if code.issuer.is_empty() => &code.service,
+        None => &code.issuer,
+    };
     let mut body = ItemBody::new(
         &code.details(group_id),
         issuer,
@@ -312,6 +335,15 @@ pub(crate) fn add_parsed(
         if (1..=now_ms).contains(&ours.created_at_ms) {
             body.created_at_ms = ours.created_at_ms;
         }
+        if (1..=now_ms).contains(&ours.changed_at_ms) {
+            body.changed_at_ms = ours.changed_at_ms;
+        }
+        body.text_times = TextTimes {
+            service: ours.text_times.service.clamp(0, now_ms),
+            account: ours.text_times.account.clamp(0, now_ms),
+            note: ours.text_times.note.clamp(0, now_ms),
+        };
+        body.extra.clone_from(&ours.extra);
         body.earlier = ours
             .earlier
             .iter()
@@ -355,6 +387,30 @@ pub(crate) fn insert_group(data: &mut VaultData, name: &str, now_ms: i64) -> Res
     data.groups
         .push(StoredGroup::new(id.clone(), GroupBody::new(&name, position, now_ms)));
     Ok(id)
+}
+
+/// Makes a group of our own backup file as `insert_group` does. It keeps its id when that is free here, and its times.
+pub(crate) fn insert_our_group(
+    data: &mut VaultData,
+    id: &str,
+    ours: &GroupBody,
+    now_ms: i64,
+) -> Result<String, OtpError> {
+    let is_free = is_free_id(data, id);
+    let made = insert_group(data, &ours.name, now_ms)?;
+    let group = data.group_mut(&made)?;
+    if (1..=now_ms).contains(&ours.created_at_ms) {
+        group.body.created_at_ms = ours.created_at_ms;
+    }
+    if (1..=now_ms).contains(&ours.changed_at_ms) {
+        group.body.changed_at_ms = ours.changed_at_ms;
+    }
+    group.body.name_time = ours.name_time.clamp(0, now_ms);
+    group.body.extra.clone_from(&ours.extra);
+    if is_free {
+        id.clone_into(&mut group.id);
+    }
+    Ok(group.id.clone())
 }
 
 /// Changes the codes with these ids that `fits` accepts. A sync can have taken some away since the person chose them:
@@ -414,7 +470,8 @@ fn host_name(site: &str) -> Option<String> {
     is_host.then_some(host)
 }
 
-fn is_free_id(data: &VaultData, id: &str) -> bool {
+/// Whether a record from a backup file can have this id: it is one of ours, and nothing here has or had it.
+pub(crate) fn is_free_id(data: &VaultData, id: &str) -> bool {
     uuid::Uuid::parse_str(id).is_ok_and(|uuid| uuid.to_string() == id)
         && data.item(id).is_err()
         && data.group(id).is_err()
@@ -431,15 +488,8 @@ fn insert(data: &mut VaultData, id: String, mut body: ItemBody, now_ms: i64) -> 
     Ok(id)
 }
 
-/// Gives a code these details, already cleaned. With `back_with` it also comes out of the Trash; a counter then never
-/// goes back.
-fn put_details(
-    data: &mut VaultData,
-    id: &str,
-    details: &OtpDetails,
-    back_with: Option<OtpOptions>,
-    now_ms: i64,
-) -> Result<(), OtpError> {
+/// Gives a code these details, already cleaned.
+fn put_details(data: &mut VaultData, id: &str, details: &OtpDetails, now_ms: i64) -> Result<(), OtpError> {
     let body = &data.item(id)?.body;
     let group_id = match &details.group_id {
         Some(group_id) => data.group(group_id).ok().map(|group| group.id.clone()),
@@ -462,14 +512,7 @@ fn put_details(
     if let Some(position) = position {
         item.body.position = position;
     }
-    if let Some(options) = back_with {
-        if let (OtpKind::Hotp { counter }, OtpKind::Hotp { counter: other }) =
-            (&mut item.body.options.kind, options.kind)
-        {
-            *counter = other.max(*counter);
-        }
-        bring_back(item, now_ms);
-    } else if item.body != before {
+    if item.body != before {
         item.edited(now_ms);
     }
     Ok(())
@@ -518,11 +561,11 @@ fn end_place(data: &mut VaultData, favorite: bool, id: &str, now_ms: i64) -> Str
 }
 
 /// The position for `id` at an index of `order`, which does not hold it. When there is no room between its neighbours
-/// the others get new positions as well.
+/// the others get new positions as well, except those that a newer version changed.
 fn place_item(data: &mut VaultData, order: &[(String, String)], id: &str, index: usize, now_ms: i64) -> String {
     let (position, others) = positions(order, id, index);
     if !others.is_empty() {
-        for item in &mut data.items {
+        for item in data.items.iter_mut().filter(|item| !item.is_newer()) {
             if let Some(position) = others.get(&item.id).filter(|new| **new != item.body.position) {
                 item.body.position.clone_from(position);
                 item.edited(now_ms);
@@ -535,7 +578,7 @@ fn place_item(data: &mut VaultData, order: &[(String, String)], id: &str, index:
 /// As `place_item`, for groups.
 fn place_group(data: &mut VaultData, order: &[(String, String)], id: &str, index: usize, now_ms: i64) -> String {
     let (position, others) = positions(order, id, index);
-    for group in &mut data.groups {
+    for group in data.groups.iter_mut().filter(|group| !group.is_newer()) {
         if let Some(position) = others.get(&group.id).filter(|new| **new != group.body.position) {
             group.body.position.clone_from(position);
             group.edited(now_ms);

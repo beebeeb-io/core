@@ -13,11 +13,14 @@ use std::fmt;
 
 use zeroize::Zeroizing;
 
-use crate::item::{OtpDetails, OtpEarlier, OtpOptions, clean_line, clean_note};
+use crate::item::{Bytes, Extra, GroupBody, OtpDetails, OtpEarlier, OtpOptions, TextTimes, clean_line, clean_note};
 use crate::{OtpError, backup};
 
 /// The largest file that is looked at.
 pub const MAX_FILE_BYTES: usize = 32 * 1024 * 1024;
+
+/// The name of a code that has none.
+pub(super) const UNNAMED: &str = "Code without a name";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
@@ -75,6 +78,8 @@ impl Skipped {
 #[derive(Clone, Default)]
 pub struct ParsedCode {
     pub service: String,
+    /// The issuer of the link, for a service that the person renamed. Empty when the source says no more than `service`.
+    pub issuer: String,
     pub account: String,
     pub note: String,
     /// The name of its group.
@@ -95,7 +100,11 @@ pub struct OurParts {
     pub issuer: String,
     pub sites: Vec<String>,
     pub created_at_ms: i64,
+    pub changed_at_ms: i64,
+    pub text_times: TextTimes,
     pub earlier: Vec<OtpEarlier>,
+    /// Fields of a newer version of the app.
+    pub extra: Extra,
 }
 
 impl fmt::Debug for ParsedCode {
@@ -113,6 +122,12 @@ pub struct Parsed {
     pub(crate) skipped: Vec<Skipped>,
     /// The names of the groups in the order of the other app; groups that are not in it come after.
     pub(crate) group_order: Vec<String>,
+    /// Only from our own backup file: when it was made, when it says so.
+    pub(crate) made_at_ms: Option<i64>,
+    /// Only from our own backup file: its groups, with their ids.
+    pub(crate) our_groups: Vec<(String, GroupBody)>,
+    /// Only from our own backup file: records of a newer version that we cannot read, with their ids.
+    pub(crate) others: Vec<(String, Bytes)>,
 }
 
 /// An export that was read and can be added to the vault. `rows` is in `apply.rs`.
@@ -127,6 +142,9 @@ impl OtpImport {
     pub(crate) fn new(source: Source, parsed: Parsed) -> Result<Self, OtpError> {
         let mut clean = Parsed {
             skipped: parsed.skipped,
+            made_at_ms: parsed.made_at_ms,
+            our_groups: parsed.our_groups,
+            others: parsed.others,
             ..Parsed::default()
         };
         for mut code in parsed.codes {
@@ -142,7 +160,7 @@ impl OtpImport {
                 clean.group_order.push(name);
             }
         }
-        if clean.codes.is_empty() && clean.skipped.is_empty() {
+        if clean.codes.is_empty() && clean.skipped.is_empty() && clean.others.is_empty() {
             return Err(OtpError::NothingFound);
         }
         Ok(Self { source, parsed: clean })
@@ -177,14 +195,19 @@ impl ParsedCode {
         }
     }
 
-    /// Without a service the account becomes the name, so that a row always says something.
+    /// Without a service the account becomes the name, and without both there is a fixed one, so that a row always says
+    /// something.
     fn clean(&mut self) {
         self.service = clean_line(&self.service);
+        self.issuer = clean_line(&self.issuer);
         self.account = clean_line(&self.account);
         self.note = clean_note(&self.note);
         self.group = self.group.as_deref().map(clean_line).filter(|name| !name.is_empty());
         if self.service.is_empty() {
             self.service = std::mem::take(&mut self.account);
+        }
+        if self.service.is_empty() {
+            UNNAMED.clone_into(&mut self.service);
         }
     }
 
@@ -250,6 +273,8 @@ pub fn read_file(_file_name: &str, bytes: &[u8], password: Option<&str>) -> Resu
     if bytes.len() > MAX_FILE_BYTES {
         return Err(OtpError::TooLarge);
     }
+    let text = from_utf16(bytes);
+    let bytes = text.as_ref().map_or(bytes, |text| text.as_bytes());
     let password = password.filter(|password| !password.is_empty());
     for (source, sniff, read) in READERS {
         if sniff(bytes) {
@@ -257,4 +282,23 @@ pub fn read_file(_file_name: &str, bytes: &[u8], password: Option<&str>) -> Resu
         }
     }
     Err(OtpError::NotRecognized)
+}
+
+/// Some programs on Windows save a text as UTF-16, which starts with a mark of two bytes. `None` for any other file.
+fn from_utf16(bytes: &[u8]) -> Option<Zeroizing<String>> {
+    let (rest, unit): (&[u8], fn([u8; 2]) -> u16) = if let Some(rest) = bytes.strip_prefix(b"\xFF\xFE") {
+        (rest, u16::from_le_bytes)
+    } else {
+        (bytes.strip_prefix(b"\xFE\xFF")?, u16::from_be_bytes)
+    };
+    let units = rest
+        .chunks_exact(2)
+        .filter_map(|pair| <[u8; 2]>::try_from(pair).ok())
+        .map(unit);
+    // Two bytes become three at most. A buffer that grows would leave copies of the keys behind.
+    let mut text = Zeroizing::new(String::with_capacity(bytes.len().saturating_mul(3) / 2));
+    for c in char::decode_utf16(units) {
+        text.push(c.unwrap_or(char::REPLACEMENT_CHARACTER));
+    }
+    Some(text)
 }

@@ -22,6 +22,8 @@ use argon2::{Algorithm, Argon2, Block, Params, Version};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use beebeeb_core::onboarding::{MIN_LENGTH_FLOOR, PasswordPolicy, evaluate_password};
+use chacha20::XChaCha20;
+use chacha20::cipher::{KeyIvInit, StreamCipher, StreamCipherSeek};
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use rand::RngCore;
@@ -32,7 +34,7 @@ use zeroize::Zeroizing;
 
 use crate::OtpError;
 use crate::import::{MAX_FILE_BYTES, OurParts, Parsed, ParsedCode};
-use crate::item::{GroupBody, ItemBody, VaultData, to_json};
+use crate::item::{Bytes, GroupBody, ItemBody, Record, VaultData, to_json};
 use crate::time::now_ms;
 use crate::vault::OtpVault;
 
@@ -44,6 +46,9 @@ const CIPHER_NAME: &str = "xchacha20-poly1305";
 const SALT_BYTES: usize = 16;
 const NONCE_BYTES: usize = 24;
 const TAG_BYTES: usize = 16;
+
+/// How the content of every backup file starts; see `Content`.
+const CONTENT_START: [u8; 10] = *b"{\"codes\":[";
 
 const MEMORY_KIB: u32 = 64 * 1024;
 const PASSES: u32 = 3;
@@ -69,6 +74,7 @@ pub struct OtpPasswordCheck {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct OtpBackupState {
+    /// Also the time of a backup file that was restored here.
     pub last_saved_ms: Option<i64>,
     /// Codes that were changed or added since the last backup file; all of them when there is none.
     pub changed_since: u32,
@@ -91,7 +97,8 @@ pub fn check_backup_password(password: &str) -> OtpPasswordCheck {
 }
 
 impl OtpVault {
-    /// The bytes of a new backup file. `NothingFound` when there are no codes to put in it.
+    /// The bytes of a new backup file. `NothingFound` when there are no codes to put in it, not even ones that
+    /// only a newer version can read.
     pub fn make_backup(&self, password: &str) -> Result<Vec<u8>, OtpError> {
         if !check_backup_password(password).ok {
             return Err(OtpError::WeakPassword);
@@ -153,14 +160,27 @@ fn held_now(data: &VaultData) -> BTreeMap<String, u64> {
 /// What is sealed: codes and groups in the order of the list, without what only concerns this phone.
 #[derive(Serialize, Deserialize)]
 struct Content<I, G> {
+    /// Always the first field, also when there are none: `Header::key_fits` knows a right password by it.
     codes: Vec<Entry<I>>,
     groups: Vec<Entry<G>>,
+    /// Records of a newer version of the app that this one cannot read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    others: Vec<Other>,
+    #[serde(default)]
+    made_at_ms: i64,
 }
 
 #[derive(Serialize, Deserialize)]
 struct Entry<T> {
     id: String,
     body: T,
+}
+
+/// A record as the account has it.
+#[derive(Serialize, Deserialize)]
+struct Other {
+    id: String,
+    record: Bytes,
 }
 
 fn content_of(data: &VaultData) -> Result<Zeroizing<Vec<u8>>, OtpError> {
@@ -172,7 +192,17 @@ fn content_of(data: &VaultData) -> Result<Zeroizing<Vec<u8>>, OtpError> {
             body: &item.body,
         })
         .collect();
-    if codes.is_empty() {
+    let others: Vec<Other> = data
+        .sync
+        .others
+        .iter()
+        .filter(|other| other.gone_at_ms.is_none())
+        .map(|other| Other {
+            id: other.id.clone(),
+            record: other.record.clone(),
+        })
+        .collect();
+    if codes.is_empty() && others.is_empty() {
         return Err(OtpError::NothingFound);
     }
     let groups: Vec<Entry<&GroupBody>> = data
@@ -183,11 +213,39 @@ fn content_of(data: &VaultData) -> Result<Zeroizing<Vec<u8>>, OtpError> {
             body: &group.body,
         })
         .collect();
-    to_json(&Content { codes, groups })
+    to_json(&Content {
+        codes,
+        groups,
+        others,
+        made_at_ms: now_ms(),
+    })
 }
 
 fn parsed(content: Content<ItemBody, GroupBody>) -> Parsed {
-    let Content { codes, groups } = content;
+    let Content {
+        mut codes,
+        mut groups,
+        others,
+        made_at_ms,
+    } = content;
+    // The app can have been updated since the file was made.
+    let mut unread = Vec::new();
+    for Other { id, record } in others {
+        match Record::read(&record) {
+            // The Trash is not in the file.
+            Record::Item(body) if body.trashed_at_ms.is_some() => {}
+            Record::Item(body) => codes.push(Entry { id, body }),
+            Record::Group(body) => groups.push(Entry { id, body }),
+            Record::Other => unread.push((id, record)),
+        }
+    }
+    // The kind of the record is written next to these fields, so it can never be one of them.
+    for code in &mut codes {
+        code.body.extra.0.remove("t");
+    }
+    for group in &mut groups {
+        group.body.extra.0.remove("t");
+    }
     let names: HashMap<&str, &str> = groups
         .iter()
         .map(|group| (group.id.as_str(), group.body.name.as_str()))
@@ -203,6 +261,7 @@ fn parsed(content: Content<ItemBody, GroupBody>) -> Parsed {
                 secret: Zeroizing::new(body.secret.bytes().to_vec()),
                 trashed_at_ms: body.trashed_at_ms,
                 service: body.service,
+                issuer: String::new(),
                 account: body.account,
                 note: body.note,
                 ours: Some(OurParts {
@@ -210,7 +269,10 @@ fn parsed(content: Content<ItemBody, GroupBody>) -> Parsed {
                     issuer: body.issuer,
                     sites: body.sites,
                     created_at_ms: body.created_at_ms,
+                    changed_at_ms: body.changed_at_ms,
+                    text_times: body.text_times,
                     earlier: body.earlier,
+                    extra: body.extra,
                 }),
             }
         })
@@ -219,6 +281,9 @@ fn parsed(content: Content<ItemBody, GroupBody>) -> Parsed {
         codes,
         skipped: Vec::new(),
         group_order: groups.iter().map(|group| group.body.name.clone()).collect(),
+        made_at_ms: Some(made_at_ms).filter(|at| *at > 0),
+        our_groups: groups.into_iter().map(|Entry { id, body }| (id, body)).collect(),
+        others: unread,
     }
 }
 
@@ -362,7 +427,7 @@ impl Header {
         serde_json::to_vec_pretty(&file).map_err(|_| OtpError::internal("json"))
     }
 
-    /// A wrong password and changed bytes look the same here; a wrong password is by far the more likely.
+    /// A wrong password and changed bytes both fail the check; `key_fits` tells them apart.
     fn open(&self, key: &Zeroizing<[u8; 32]>, sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, OtpError> {
         let associated_data = self.associated_data();
         let payload = Payload {
@@ -372,7 +437,29 @@ impl Header {
         cipher(key)?
             .decrypt(XNonce::from_slice(&self.nonce), payload)
             .map(Zeroizing::new)
-            .map_err(|_| OtpError::WrongPassword)
+            .map_err(|_| {
+                if self.key_fits(key, sealed) {
+                    OtpError::Damaged
+                } else {
+                    OtpError::WrongPassword
+                }
+            })
+    }
+
+    /// Only to name the fault of a file that failed its check: with the right key damaged content still starts as ours.
+    /// Nothing that is read here is used.
+    fn key_fits(&self, key: &Zeroizing<[u8; 32]>, sealed: &[u8]) -> bool {
+        let Some(start) = sealed.first_chunk::<{ CONTENT_START.len() }>() else {
+            return false;
+        };
+        let Ok(mut stream) = XChaCha20::new_from_slices(key.as_slice(), &self.nonce) else {
+            return false;
+        };
+        let mut start = *start;
+        // The first block of 64 bytes is the key of the check, the content starts at the second.
+        stream.seek(64u32);
+        stream.apply_keystream(&mut start);
+        start == CONTENT_START
     }
 }
 
@@ -432,6 +519,7 @@ pub(crate) fn read(bytes: &[u8], password: Option<&str>) -> Result<Parsed, OtpEr
     let password = password.ok_or(OtpError::NeedsPassword)?;
     let key = header.derive_key(password)?;
     let content = header.open(&key, &sealed)?;
-    let content: Content<ItemBody, GroupBody> = serde_json::from_slice(&content).map_err(|_| OtpError::Damaged)?;
+    // These bytes are whole and made with this password: what we cannot read in them was written by a newer version.
+    let content: Content<ItemBody, GroupBody> = serde_json::from_slice(&content).map_err(|_| OtpError::NewerVersion)?;
     Ok(parsed(content))
 }
