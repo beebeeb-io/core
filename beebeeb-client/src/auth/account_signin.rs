@@ -1,5 +1,5 @@
-//! Sign in at the account page or with another device, driven over the client's transport
-//! (epic account-signin, I3 and I6). The protocol, the keys and the error mapping are core's
+//! Sign in at the account page or with another device, driven over the client's transport.
+//! The protocol, the keys and the error mapping are core's
 //! ([`beebeeb_core::auth_flow::account_signin`]); this file only sends the requests the flow
 //! hands out, gives the answers back, and installs the finished session and key the way
 //! `install_new_device` does for a password sign-in.
@@ -12,11 +12,12 @@
 //! `_from_authorize_url` -> [`AccountApprovalProgress::Review`] -> [`Client::account_approval_approve`]
 //! or [`Client::account_approval_deny`].
 //!
-//! **A removed device (I7):** a request answered 401 `device_revoked` is [`AccountSigninError::DeviceRevoked`]
-//! ([`is_device_revoked`] for any other call's `ClientError`); only that removes the local account,
-//! with [`Client::remove_revoked_device`]. Any other 401, a 5xx or no network keeps the vault (I6.5).
+//! **A device that was signed out:** [`AccountSigninError::DeviceRevoked`] says what [`Client::device_revoked`]
+//! says of every other call, for the same session and by the same rule. The app then does what it always
+//! does: it deletes its own data of the account and calls [`Client::leave_revoked_device`], never
+//! `sign_out_this_app`. Any other 401, a 5xx or no network keeps everything on the device.
 //!
-//! Never log a code, QR text, token, key or callback address (I6.6): nothing here does.
+//! Never log a code, QR text, token, key or callback address: nothing here does.
 use beebeeb_api::ApiError;
 pub use beebeeb_core::auth_flow::account_signin::{
     Approval, ApprovalStep, ClientInfo, DenyReason, EndReason, Measured, RequestFacts, Shown, SignIn, SignInStep,
@@ -26,50 +27,24 @@ use beebeeb_core::auth_flow::{AuthFlowError, HttpRequest, HttpResponse};
 
 use super::*;
 
-/// Why a sign-in or approval call failed. `DeviceRevoked` is its own case (I7): the server
-/// answered 401 `{"error":"device_revoked"}` to this device's session.
+/// Why a sign-in or approval call failed.
 #[derive(Debug, thiserror::Error)]
 pub enum AccountSigninError {
-    /// This device was removed from the account: remove the local account and keys
-    /// ([`Client::remove_revoked_device`]).
-    #[error("this device was removed from the account")]
+    /// Somebody signed this device out: [`Client::device_revoked`] is true
+    /// ([`Client::leave_revoked_device`]).
+    #[error("this device was signed out of the account")]
     DeviceRevoked,
     /// The flow refused or could not read an answer.
     #[error(transparent)]
     Flow(#[from] AuthFlowError),
     #[error(transparent)]
-    Client(ClientError),
+    Client(#[from] ClientError),
     /// Installing the finished session failed.
     #[error(transparent)]
     Install(AuthError),
     /// The account page's session is a cookie: a key client has no use for it.
     #[error("the finished sign-in has no session token")]
     NoSessionToken,
-}
-
-/// Whether a failed call was the server saying this device was removed (401 `device_revoked`).
-pub fn is_device_revoked(error: &ClientError) -> bool {
-    matches!(error, ClientError::Api(ApiError::Server(server))
-        if server.status == 401 && server.is_code("device_revoked"))
-}
-
-impl From<ClientError> for AccountSigninError {
-    fn from(error: ClientError) -> Self {
-        if is_device_revoked(&error) {
-            Self::DeviceRevoked
-        } else {
-            Self::Client(error)
-        }
-    }
-}
-
-impl From<AuthError> for AccountSigninError {
-    fn from(error: AuthError) -> Self {
-        match error {
-            AuthError::Client(client) => client.into(),
-            other => Self::Install(other),
-        }
-    }
 }
 
 /// One sign-in of this device, between [`Client::account_signin_start`] and its end.
@@ -101,6 +76,12 @@ impl AccountApprovalRun {
     pub fn facts(&self) -> Option<&RequestFacts> {
         self.approval.facts()
     }
+
+    /// After a denial ended the approval: where to send the browser, when it is the one on the new
+    /// device and the app there has a return address.
+    pub fn denied_redirect_to(&self) -> Option<&str> {
+        self.approval.denied_redirect_to()
+    }
 }
 
 /// Where an approval stands. Requests in between are sent by the client.
@@ -112,7 +93,7 @@ pub enum AccountApprovalProgress {
         secs: u64,
     },
     /// Show the facts (measured apart from what the device says; warn when `same_network` is
-    /// false), then the device's own user check, then approve or deny (I6.4).
+    /// false), then the device's own user check, then approve or deny.
     Review(Box<RequestFacts>),
     /// Approved. With a redirect (the new device is on the account page's browser), send the
     /// browser to `redirect_to`.
@@ -132,7 +113,9 @@ impl Client {
         request: HttpRequest,
         generation: u64,
     ) -> Result<HttpResponse, AccountSigninError> {
-        Ok(self.execute_share_flow(request, generation).await?)
+        self.execute_share_flow(request, generation)
+            .await
+            .map_err(|error| self.account_signin_refused(error))
     }
 
     /// Starts a sign-in on this device: asks the server for a request and returns what to show
@@ -200,6 +183,7 @@ impl Client {
         approval: Approval,
         request: HttpRequest,
     ) -> Result<(AccountApprovalRun, AccountApprovalProgress), AccountSigninError> {
+        self.person_call(crate::LockedAction::ApproveDevice)?;
         let mut run = AccountApprovalRun {
             approval,
             generation: self.generation(),
@@ -215,6 +199,7 @@ impl Client {
         &self,
         run: &mut AccountApprovalRun,
     ) -> Result<AccountApprovalProgress, AccountSigninError> {
+        self.person_call(crate::LockedAction::ApproveDevice)?;
         let request = run.approval.poll()?;
         let response = self.account_signin_send(request, run.generation).await?;
         let step = run.approval.on_response(response)?;
@@ -228,6 +213,7 @@ impl Client {
         &self,
         run: &mut AccountApprovalRun,
     ) -> Result<AccountApprovalProgress, AccountSigninError> {
+        self.person_call(crate::LockedAction::ApproveDevice)?;
         let key = self.session_key()?;
         let account_id = self.authenticated_owner()?;
         let request = run.approval.approve(key.master_key(), &account_id)?;
@@ -244,18 +230,20 @@ impl Client {
         confirm_token: &str,
         name: Option<&str>,
     ) -> Result<AccountApprovalProgress, AccountSigninError> {
+        self.person_call(crate::LockedAction::ApproveDevice)?;
         let request = run.approval.approve_without_key(confirm_token, name)?;
         let response = self.account_signin_send(request, run.generation).await?;
         let step = run.approval.on_response(response)?;
         self.account_approval_settle(run, step).await
     }
 
-    /// Says no.
+    /// Says no. After `Ended`, [`AccountApprovalRun::denied_redirect_to`].
     pub async fn account_approval_deny(
         &self,
         run: &mut AccountApprovalRun,
         reason: DenyReason,
     ) -> Result<AccountApprovalProgress, AccountSigninError> {
+        self.person_call(crate::LockedAction::ApproveDevice)?;
         let request = run.approval.deny(reason)?;
         let response = self.account_signin_send(request, run.generation).await?;
         let step = run.approval.on_response(response)?;
@@ -286,9 +274,21 @@ impl Client {
 }
 
 impl Client {
+    /// `DeviceRevoked` only when the server said it of the session this app holds: what it says of an
+    /// older session, or of one that a password change ended here, is an ordinary error.
+    fn account_signin_refused(&self, error: ClientError) -> AccountSigninError {
+        let said = matches!(&error, ClientError::Api(ApiError::Server(server))
+            if server.status == 401 && server.is_code("device_revoked"));
+        if said && self.device_revoked() {
+            AccountSigninError::DeviceRevoked
+        } else {
+            AccountSigninError::Client(error)
+        }
+    }
+
     /// Installs a finished sign-in as `install_new_device` installs a password sign-in: the
     /// session is proven with the key, this device is reported, and the session and key are
-    /// saved. Then offer in-app unlock (I6.3).
+    /// saved. Then offer in-app unlock.
     pub async fn account_signin_install(
         &self,
         signed_in: SignedIn,
@@ -323,16 +323,11 @@ impl Client {
         };
         // The strong install, as a password sign-in uses it (it is exempt from the lock gate: its
         // proof is stronger than the screen lock). Called by path: it is not a gated call.
-        Ok(Client::install_new_device(self, ready, api_url, store).await?)
-    }
-
-    /// This device was removed from the account (`device_revoked`, I7): drops the session and
-    /// the key in the process and the stored account. The only 401 that does.
-    pub fn remove_revoked_device(&self, store: &dyn SecretStore) -> Result<(), AuthError> {
-        let local = self.sign_out_authentication().map(|_| ());
-        let stored = Session::sign_out_app(store, self.app_id());
-        stored?;
-        local?;
-        Ok(())
+        Client::install_new_device(self, ready, api_url, store)
+            .await
+            .map_err(|error| match error {
+                AuthError::Client(client) => self.account_signin_refused(client),
+                other => AccountSigninError::Install(other),
+            })
     }
 }

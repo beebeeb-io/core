@@ -1,10 +1,10 @@
-//! `WasmAccountKey` (epic account-signin, I3 and I8): the account master key as an opaque handle, so
-//! no raw master key crosses into JavaScript on the account page. It is opened from the password
+//! `WasmAccountKey`: the account master key as an opaque handle, so no raw master key crosses into
+//! JavaScript on the account page. It is opened from the password
 //! copy, the 12 words or a passkey, or received from another device (`openScanned`); it seals a
 //! password copy, answers key proofs and seals a handoff (`WasmScannedLink.seal`,
 //! `WasmTypedApproval.sealWithAccountKey`). It has no byte getter.
 //!
-//! It lives at most ten minutes (Guus, 2026-12-16): after [`ACCOUNT_KEY_MAX_AGE_MS`] the first use
+//! It lives at most ten minutes: after [`ACCOUNT_KEY_MAX_AGE_MS`] the first use
 //! wipes it and throws `account_key_expired`. Free it as soon as it is done (`free()`, on approve,
 //! leave, sign-out and hide); the key is wiped on drop.
 
@@ -66,7 +66,7 @@ impl WasmAccountKey {
         self.key.as_ref().ok_or(ACCOUNT_KEY_EXPIRED)
     }
 
-    /// The key for one core call (the account-signin flows use it to approve).
+    /// The key for one core call (the account sign-in flows use it to approve).
     pub(crate) fn master_key(&mut self) -> Result<&MasterKey, JsError> {
         self.held().map_err(JsError::new)
     }

@@ -1,5 +1,5 @@
 'use strict';
-// The account sign-in surface a web client sees (epic account-signin, I3): WasmSignIn and
+// The account sign-in surface a web client sees: WasmSignIn and
 // WasmApproval driven against each other through a small fake relay. The /oauth requests are
 // forms; only the first 4 of 12 typed characters reach a request; a wrong typed code denies
 // itself; the master key crosses only as a WasmAccountKey.
@@ -18,7 +18,7 @@ function formFields(req) {
   return Object.fromEntries(new URLSearchParams(req.form));
 }
 
-// I4, in memory. No key proof check here (core's own tests verify it); everything else as the server.
+// The server, in memory. No key proof check here (core's own tests verify it); everything else as the server.
 class Relay {
   constructor() {
     this.reqs = [];
@@ -46,7 +46,7 @@ class Relay {
     r.state = 'collected';
     return [200, JSON.stringify({
       access_token: 'sess-1', token_type: 'Bearer', expires_in: 3600, scope: 'account:session', session_id: 'sid-1',
-      account: { sub: ACCOUNT_ID, email: 'as-plain@beebeeb.io' }, handoff: r.handoff,
+      account: { sub: ACCOUNT_ID, email: 'anna@example.test' }, handoff: r.handoff,
     })];
   }
   approver(req) {
@@ -70,7 +70,13 @@ class Relay {
     if (action === 'proof/start') {
       return [200, JSON.stringify({ nonce: Buffer.alloc(32, 1).toString('base64url'), server_public_key: Buffer.alloc(32, 9).toString('base64url') })];
     }
-    if (action === 'deny') { r.state = 'denied'; r.reason = req.body.reason; return [200, '{"denied":true}']; }
+    if (action === 'deny') {
+      r.state = 'denied';
+      r.reason = req.body.reason;
+      const answer = { denied: true };
+      if (r.redirect_uri) answer.redirect_to = r.redirect_uri + '?error=access_denied&state=' + r.handoff_id;
+      return [200, JSON.stringify(answer)];
+    }
     assert.equal(action, 'approve');
     assert.equal(req.body.proof.length, 43, 'a 32-byte key proof');
     r.state = 'approved';
@@ -155,8 +161,36 @@ nodeTest('redirect: approved on the page, collected only with the callback', () 
   const fields = formFields(req);
   assert.equal(fields.grant_type, 'authorization_code');
   assert.equal(fields.redirect_uri, REDIRECT);
+  assert.throws(() => flow.finishRedirect(done.redirectTo), /invalid_input/, 'a second callback leaves the first alone');
   assertSignedIn(relay, flow, flow.onToken(...relay.device(req)));
   key.free();
+});
+
+nodeTest('redirect: a refusal goes back to the app, and the server confirms it', () => {
+  const relay = new Relay();
+  const { flow, shown } = startDevice(relay, REDIRECT);
+  const approval = wasm.WasmApproval.fromAuthorizeUrl(shown.authorizeUrl);
+  assert.equal(approval.onResponse(...relay.approver(approval.start())).kind, 'review');
+  const state = relay.reqs[0].handoff_id;
+  const back = REDIRECT + '?error=access_denied&state=' + state;
+  assert.equal(formFields(flow.finishRedirect(back)).grant_type, 'urn:ietf:params:oauth:grant-type:device_code');
+  assert.equal(poll(relay, flow).kind, 'waiting', 'a callback alone ends nothing');
+
+  const ended = approval.onResponse(...relay.approver(approval.deny('refused')));
+  assert.deepEqual(ended, { kind: 'ended', reason: 'denied', redirectTo: back });
+  assert.throws(() => flow.finishRedirect(REDIRECT + '?error=access_denied&state=AAAA'), /invalid_input/);
+  const req = flow.finishRedirect(ended.redirectTo);
+  assert.deepEqual(flow.onToken(...relay.device(req)), { kind: 'ended', reason: 'denied' });
+  assert.throws(() => flow.poll(), /wrong_state/);
+});
+
+nodeTest('scan: a refusal on another device sends no browser anywhere', () => {
+  const relay = new Relay();
+  const { shown } = startDevice(relay, REDIRECT);
+  const approval = wasm.WasmApproval.fromScan(shown.qrText);
+  approval.onResponse(...relay.approver(approval.start()));
+  const ended = approval.onResponse(...relay.approver(approval.deny('refused')));
+  assert.deepEqual(ended, { kind: 'ended', reason: 'denied' });
 });
 
 nodeTest('typed: 4 characters are sent, the other 8 key SPAKE2', () => {

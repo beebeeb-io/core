@@ -6,12 +6,12 @@
     {
       "name": "ascii name",
       "handoff_id": "000102030405060708090a0b0c0d0e0f",
-      "device_name": "Guus's laptop",
+      "device_name": "Anna's laptop",
       "device_private": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
       "device_public": "358072d6365880d1aeea329adf9121383851ed21a28e3b75e965d0d2cd166254",
       "fingerprint": "bc44784f75bf290adb53700519ac85530259d4719d9b5a9846d91e831131c900",
       "scan_secret": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
-      "qr_text": "beebeeb-link:v3:AAECAwQFBgcICQoLDA0OD7xEeE91vykK21NwBRmshVMCWdRxnZtamEbZHoMRMckAQEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl9HdXVzJ3MgbGFwdG9w",
+      "qr_text": "beebeeb-link:v3:AAECAwQFBgcICQoLDA0OD7xEeE91vykK21NwBRmshVMCWdRxnZtamEbZHoMRMckAQEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl9Bbm5hJ3MgbGFwdG9w",
       "approver_private": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
       "approver_public": "675dd574ed7789310b3d2e7681f3790b466c773b1521fecf36577958371ea52f",
       "shared_secret": "7c79d7b5f31b9aac367477f5f7c7a68b5c44cac28ed5c902a59ec48c02956a6a",
@@ -24,12 +24,12 @@
     {
       "name": "non-ascii name, four-byte scalars",
       "handoff_id": "f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0",
-      "device_name": "Firefox op Guus\u2019 Mac \ud83d\udcf1",
+      "device_name": "Firefox op Anna\u2019s Mac \ud83d\udcf1",
       "device_private": "5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c",
       "device_public": "d3baf56cb00bfcbb41a459bd640f05a77ed6110809bf5f21be1a08e51dff7409",
       "fingerprint": "9851fc1b06136a2bce109dd5ce2fbecc5122d34d700631b214905edec3fab94e",
       "scan_secret": "e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7",
-      "qr_text": "beebeeb-link:v3:8PDw8PDw8PDw8PDw8PDw8JhR_BsGE2orzhCd1c4vvsxRItNNcAYxshSQXt7D-rlO5-fn5-fn5-fn5-fn5-fn5-fn5-fn5-fn5-fn5-fn5-dGaXJlZm94IG9wIEd1dXPigJkgTWFjIPCfk7E",
+      "qr_text": "beebeeb-link:v3:8PDw8PDw8PDw8PDw8PDw8JhR_BsGE2orzhCd1c4vvsxRItNNcAYxshSQXt7D-rlO5-fn5-fn5-fn5-fn5-fn5-fn5-fn5-fn5-fn5-fn5-dGaXJlZm94IG9wIEFubmHigJlzIE1hYyDwn5Ox",
       "approver_private": "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
       "approver_public": "b307ae8660efaed4d6a65f6640896892ea4a1f0075555c489d1312a2e1677c28",
       "shared_secret": "e1b5c6f6fbb4ecd3613191aa031a166dda9105cc5ce9a6e69e2935a02db82643",
@@ -90,11 +90,11 @@
   "refused_qr": [
     {
       "why": "the v2 prefix",
-      "text": "beebeeb-link:v2:AAECAwQFBgcICQoLDA0OD7xEeE91vykK21NwBRmshVMCWdRxnZtamEbZHoMRMckAQEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl9HdXVzJ3MgbGFwdG9w"
+      "text": "beebeeb-link:v2:AAECAwQFBgcICQoLDA0OD7xEeE91vykK21NwBRmshVMCWdRxnZtamEbZHoMRMckAQEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl9Bbm5hJ3MgbGFwdG9w"
     },
     {
       "why": "no prefix",
-      "text": "AAECAwQFBgcICQoLDA0OD7xEeE91vykK21NwBRmshVMCWdRxnZtamEbZHoMRMckAQEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl9HdXVzJ3MgbGFwdG9w"
+      "text": "AAECAwQFBgcICQoLDA0OD7xEeE91vykK21NwBRmshVMCWdRxnZtamEbZHoMRMckAQEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl9Bbm5hJ3MgbGFwdG9w"
     },
     {
       "why": "no name",
@@ -102,11 +102,11 @@
     },
     {
       "why": "padding",
-      "text": "beebeeb-link:v3:AAECAwQFBgcICQoLDA0OD7xEeE91vykK21NwBRmshVMCWdRxnZtamEbZHoMRMckAQEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl9HdXVzJ3MgbGFwdG9weA=="
+      "text": "beebeeb-link:v3:AAECAwQFBgcICQoLDA0OD7xEeE91vykK21NwBRmshVMCWdRxnZtamEbZHoMRMckAQEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl9Bbm5hJ3MgbGFwdG9weA=="
     },
     {
       "why": "name with a leading space",
-      "text": "beebeeb-link:v3:AAECAwQFBgcICQoLDA0OD7xEeE91vykK21NwBRmshVMCWdRxnZtamEbZHoMRMckAQEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8gR3V1cydzIGxhcHRvcA"
+      "text": "beebeeb-link:v3:AAECAwQFBgcICQoLDA0OD7xEeE91vykK21NwBRmshVMCWdRxnZtamEbZHoMRMckAQEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8gQW5uYSdzIGxhcHRvcA"
     },
     {
       "why": "name with a zero-width joiner",
@@ -122,15 +122,15 @@
     },
     {
       "why": "all-zero scan secret",
-      "text": "beebeeb-link:v3:AAECAwQFBgcICQoLDA0OD7xEeE91vykK21NwBRmshVMCWdRxnZtamEbZHoMRMckAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABHdXVzJ3MgbGFwdG9w"
+      "text": "beebeeb-link:v3:AAECAwQFBgcICQoLDA0OD7xEeE91vykK21NwBRmshVMCWdRxnZtamEbZHoMRMckAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBbm5hJ3MgbGFwdG9w"
     },
     {
       "why": "white space inside",
-      "text": "beebeeb-link:v3:AAECAwQFBg cICQoLDA0OD7xEeE91vykK21NwBRmshVMCWdRxnZtamEbZHoMRMckAQEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl9HdXVzJ3MgbGFwdG9w"
+      "text": "beebeeb-link:v3:AAECAwQFBg cICQoLDA0OD7xEeE91vykK21NwBRmshVMCWdRxnZtamEbZHoMRMckAQEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl9Bbm5hJ3MgbGFwdG9w"
     },
     {
       "why": "standard base64 alphabet",
-      "text": "beebeeb-link:v3:+/v7+/v7+/v7+/v7+/v7D7xEeE91vykK21NwBRmshVMCWdRxnZtamEbZHoMRMckAQEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl9HdXVzJ3MgbGFwdG9w"
+      "text": "beebeeb-link:v3:+/v7+/v7+/v7+/v7+/v7D7xEeE91vykK21NwBRmshVMCWdRxnZtamEbZHoMRMckAQEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl9Bbm5hJ3MgbGFwdG9w"
     }
   ],
   "approval_key_proofs": [

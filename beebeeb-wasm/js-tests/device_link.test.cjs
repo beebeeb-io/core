@@ -84,7 +84,7 @@ nodeTest('typed-code path: a non-canonical relayed name and malformed answers ar
   assert.throws(() => link.answerTypedCode(new Uint8Array(34)), (error) => error.message === 'malformed_answer');
 });
 
-// v3 (epic account-signin, I2): one scan carries everything, no typed code; the scan secret
+// v3: one scan carries everything, no typed code; the scan secret
 // never leaves in anything sent to the relay; the account key stays an opaque handle.
 const PHRASE_TEST = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 

@@ -957,3 +957,31 @@ Additive, but for one new error (`UploadServiceError::OutsideFolder`).
 - **One run.** After a sign-out or another sign-in every call answers `StaleAccount`: make a new `WorkFiles`.
 - **The files on the disk.** The pieces and the file that goes up are read while the device is locked too, so an iOS app keeps
   them under a protection class that allows it.
+
+## Account sign-in exports
+
+Additive: removed 0, changed 0 signatures. Signing in on the account page in the browser, or with a device that is signed in.
+The flow and its rules are `beebeeb_core::auth_flow::account_signin`; the app sends each request and hands the answer back. The
+`/oauth/...` requests are forms without a session (`form_body` / `form`, with `content_type` / `contentType`), the approver's
+are JSON with it. Never log a code, a QR text, a token, a key or a callback address.
+
+| UniFFI | WASM | Meaning |
+|---|---|---|
+| `AccountSignInFlow::new(client_id, device_name, device_kind, version, redirect_uri)`, `start`, `on_started(AuthHttpResponse)` | `new WasmSignIn(clientId, deviceName, deviceKind, version, redirectUri?)`, `start()`, `onStarted(status, body, retryAfterSecs?)` | The request, and what to show: the QR text, the 12-character code and, with a return address, the address to open. |
+| `poll`, `on_token(AuthHttpResponse)` | `poll()`, `onToken(status, body, retryAfterSecs?)`, `takeAccountKey()` | Ask how it stands: `waiting`, `done` or `ended` (`denied`, `wrong_code`, `expired`, `failed`). |
+| `finish_redirect(callback_url)` | `finishRedirect(callbackUrl)` | The browser came back: the request to send, then `on_token`. |
+| `suspend(seal_key)`, `AccountSignInFlow::resume(blob, seal_key)` | `suspend(sealKey)`, `WasmSignIn.resume(blob, sealKey)` | Keep a sign-in while the browser is open, sealed under a 32-byte key of the app. |
+| `AccountApprovalFlow::from_scan`, `from_typed`, `from_authorize_url`, `start`, `on_response`, `poll` | `WasmApproval.fromScan`, `fromTyped`, `fromAuthorizeUrl`, `start()`, `onResponse(status, body, retryAfterSecs?)`, `poll()`, `facts()` | Look a request up on a signed-in device: `send`, `wait_for_device`, `review`, `approved`, `ended`. |
+| `approve(master_key: MasterKeyHandle, account_id)`, `approve_without_key(confirm_token, name)`, `deny(reason)`, `denied_redirect_to` | `approve(key: WasmAccountKey, accountId)`, `approveWithoutKey(confirmToken, name?)`, `deny(reason)`; `redirectTo` on `ended` | The answer of the person. After a refusal on the device that asks, the address that takes the browser back to the app. |
+| `account_signin_is_device_revoked(status, body_json)` | | Whether the answer to a signed-in request says that this device was signed out. |
+
+- **Coming back from the browser.** Another app can open the same return address. `invalid_input` means that the callback is
+  not this sign-in's, or came twice: nothing changed, keep the sign-in. A refusal is not an error of `finish_redirect`: it gives
+  the ordinary poll and the server's answer ends the sign-in with `denied`. `wrong_state` means that the sign-in is over.
+- **`device_revoked`** is an error of the approver's calls only (`AccountSigninFfiError.DeviceRevoked`), whose requests carry the
+  session of this device.
+- **WASM, device link v3:** `WasmNewDeviceLink.qrPayloadV3()` and `openScanned(approverKey, nonce, ciphertext)`,
+  `new WasmScannedLink(scanned)` with `handoffId`, `deviceName` and `seal(key, relayedPublic, relayedDeviceName)`,
+  `WasmTypedApproval.sealWithAccountKey(key)`, `WasmAccountKeyMaterial.answerApprovalKeyProof(...)`.
+- **WASM, `WasmAccountKey`:** the master key as an object without a way to read its bytes: `fromPasswordCopy`, `fromPhrase`,
+  `fromPasskey`, `toPasswordCopy`, `answerApprovalKeyProof`, `answerSessionKeyProof`, `msLeft`, `free`. It works for ten minutes.

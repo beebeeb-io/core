@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generate test-vectors/device_link_v3.json: the v3 device-link QR and scan seal, and the
-`Approval` key proof (epic account-signin, I2).
+`Approval` key proof.
 
 An independent implementation of the format, not a port of the Rust: X25519, HKDF, AES-GCM and
 HMAC are `cryptography`, SHA-256 is hashlib, base64url is the standard library.
@@ -198,7 +198,7 @@ def document():
     base = seal_row(
         "ascii name",
         bytes(range(16)),
-        "Guus's laptop",
+        "Anna's laptop",
         bytes(range(0x20, 0x40)),
         bytes(range(0x40, 0x60)),
         bytes(range(0x60, 0x80)),
@@ -214,7 +214,7 @@ def document():
             seal_row(
                 "non-ascii name, four-byte scalars",
                 bytes([0xF0]) * 16,
-                "Firefox op Guus\u2019 Mac \U0001F4F1",
+                "Firefox op Anna\u2019s Mac \U0001F4F1",
                 bytes([0x5C]) * 32,
                 bytes([0xE7]) * 32,
                 bytes([0x0D]) * 32,

@@ -1,4 +1,4 @@
-//! Both sides driven against each other through a fake relay that keeps I4's rules: every `via`,
+//! Both sides driven against each other through a fake relay that keeps the server's rules: every `via`,
 //! every end reason, and the refusals (stale or foreign callback, swapped key, unproven approver).
 use std::collections::HashMap;
 
@@ -11,7 +11,7 @@ use crate::key_proof::{KeyProofBinding, KeyProofResponse, KeyProofVerifier, crea
 use crate::opaque::{derive_x25519_private, derive_x25519_public};
 
 const ACCOUNT_ID: &str = "0f3c2a9e-6b1d-4c8e-9a7f-2d5e8b1c4a60";
-const EMAIL: &str = "as-plain@beebeeb.io";
+const EMAIL: &str = "anna@example.test";
 const PAGE: &str = "http://localhost:5176";
 const REDIRECT: &str = "http://127.0.0.1:53111/signin";
 const USER_CODES: [&str; 4] = ["K7QM", "W4TD", "P9XZ", "H3NR"];
@@ -160,7 +160,7 @@ impl Relay {
             State::Approved(handoff) => {
                 let is_redirect = r.via.as_deref() == Some("redirect");
                 if is_redirect != redirect_grant {
-                    // A redirect approval is never given to a poll (I1).
+                    // A redirect approval is never given to a poll.
                     return if redirect_grant {
                         bad(400, "invalid_grant")
                     } else {
@@ -296,7 +296,11 @@ impl Relay {
             }
             (Method::Post, "deny") => {
                 r.state = State::Denied(req.body.as_ref().unwrap()["reason"].as_str().unwrap().to_owned());
-                HttpResponse::new(200, json!({ "denied": true }))
+                let mut answer = json!({ "denied": true });
+                if let Some(uri) = &r.redirect_uri {
+                    answer["redirect_to"] = json!(format!("{uri}?error=access_denied&state={}", r.handoff_id));
+                }
+                HttpResponse::new(200, answer)
             }
             other => panic!("unexpected {other:?}"),
         }
@@ -415,7 +419,7 @@ fn redirect_signs_in_with_the_code_and_verifier_only() {
     else {
         panic!("no redirect")
     };
-    // A redirect approval is never collected by polling (I1).
+    // A redirect approval is never collected by polling.
     assert!(matches!(poll(&mut relay, &mut flow), SignInStep::Waiting { .. }));
     let req = flow.finish_redirect(&to).unwrap();
     assert_signed_in(flow.on_token(relay.device(&req)));
@@ -463,14 +467,156 @@ fn a_stale_or_foreign_callback_is_refused() {
     assert_eq!(ended(flow.on_token(relay.device(&req))), EndReason::Failed);
 }
 
+/// A redirect sign-in that the person refuses on the page: the flow and the address the page goes back to.
+fn refused_on_the_page(relay: &mut Relay) -> (SignIn, String) {
+    let (flow, shown) = start(relay, Some(REDIRECT));
+    let (mut approval, first) = Approval::from_authorize_url(shown.authorize_url.as_ref().unwrap()).unwrap();
+    assert!(approval.denied_redirect_to().is_none());
+    assert!(matches!(
+        approve_until(relay, &mut approval, first, None),
+        ApprovalStep::Ended(EndReason::Denied)
+    ));
+    let to = approval.denied_redirect_to().unwrap().to_owned();
+    (flow, to)
+}
+
 #[test]
-fn a_denied_redirect_callback_ends_the_sign_in() {
+fn a_refusal_comes_back_through_the_browser_and_the_server_confirms_it() {
     let mut relay = Relay::default();
-    let (mut flow, _) = start(&mut relay, Some(REDIRECT));
+    let (mut flow, to) = refused_on_the_page(&mut relay);
+    assert!(to.starts_with(&format!("{REDIRECT}?error=access_denied&state=")));
+    let req = flow.finish_redirect(&to).unwrap();
+    assert_eq!(form_fields(&req)["grant_type"], GRANT_DEVICE_CODE);
+    // Asked too soon after the poll before it: wait, then the answer.
+    assert!(matches!(
+        flow.on_token(bad(400, "slow_down")),
+        SignInStep::Waiting { secs: 7 }
+    ));
+    assert_eq!(ended(poll(&mut relay, &mut flow)), EndReason::Denied);
+    assert_eq!(flow.finish_redirect(&to).unwrap_err(), AuthFlowError::WrongState);
+}
+
+#[test]
+fn a_refusal_reaches_a_sign_in_that_was_suspended() {
+    let mut relay = Relay::default();
+    let (flow, to) = refused_on_the_page(&mut relay);
+    let blob = flow.suspend(&[7u8; 32]).unwrap();
+    drop(flow);
+    let mut flow = SignIn::resume(&blob, &[7u8; 32]).unwrap();
+    let req = flow.finish_redirect(&to).unwrap();
+    assert_eq!(ended(flow.on_token(relay.device(&req))), EndReason::Denied);
+}
+
+#[test]
+fn no_callback_ends_a_sign_in_that_the_server_did_not_end() {
+    let mut relay = Relay::default();
+    let (mut flow, shown) = start(&mut relay, Some(REDIRECT));
     let state = relay.reqs[0].handoff_id.clone();
-    let callback = format!("{REDIRECT}?error=access_denied&state={state}");
-    assert_eq!(flow.finish_redirect(&callback).unwrap_err(), AuthFlowError::Denied);
-    assert!(flow.poll().is_err());
+    for foreign in [
+        format!("{REDIRECT}?error=access_denied"),
+        format!("{REDIRECT}?error=access_denied&state=AAAAAAAAAAAAAAAAAAAAAA"),
+        format!("{REDIRECT}?error=access_denied&state={state}&state={state}"),
+        format!("http://127.0.0.1:9/signin?error=access_denied&state={state}"),
+    ] {
+        assert!(
+            matches!(flow.finish_redirect(&foreign), Err(AuthFlowError::InvalidInput(_))),
+            "{foreign}"
+        );
+    }
+    // Even with the right state it is only a question to the server.
+    let forged = format!("{REDIRECT}?error=access_denied&state={state}");
+    let req = flow.finish_redirect(&forged).unwrap();
+    assert!(matches!(flow.on_token(relay.device(&req)), SignInStep::Waiting { .. }));
+    let other = format!("{REDIRECT}?error=server_error&state={state}");
+    assert!(matches!(flow.finish_redirect(&other), Err(AuthFlowError::Protocol(_))));
+
+    let (mut approval, first) = Approval::from_authorize_url(shown.authorize_url.as_ref().unwrap()).unwrap();
+    let ApprovalStep::Approved { redirect_to: Some(to) } =
+        approve_until(&mut relay, &mut approval, first, Some(&master()))
+    else {
+        panic!("no redirect")
+    };
+    let req = flow.finish_redirect(&to).unwrap();
+    assert!(matches!(
+        flow.finish_redirect(&to),
+        Err(AuthFlowError::InvalidInput(_))
+    ));
+    assert_signed_in(flow.on_token(relay.device(&req)));
+}
+
+#[test]
+fn the_browser_goes_back_only_to_an_address_of_this_request() {
+    let id = [5u8; 16];
+    let state = wire::enc(&id);
+    let ok = |to: &str, denied| wire::is_return_address(to, &id, denied);
+    for base in [
+        "beebeeb-drive://signin",
+        "https://app.beebeeb.io/signin",
+        "http://127.0.0.1:53111/signin",
+        "http://localhost:5175/signin",
+    ] {
+        assert!(ok(&format!("{base}?code=c&state={state}"), false), "{base}");
+        assert!(ok(&format!("{base}?error=access_denied&state={state}"), true), "{base}");
+        assert!(!ok(&format!("{base}?code=c&state={state}"), true), "{base}");
+        assert!(!ok(&format!("{base}?error=access_denied&state={state}"), false), "{base}");
+        assert!(!ok(&format!("{base}?code=&state={state}"), false), "{base}");
+        assert!(!ok(&format!("{base}?code=c&state=AAAA"), false), "{base}");
+        assert!(!ok(&format!("{base}?code=c"), false), "{base}");
+    }
+    assert!(ok(&format!("https://x.example/cb?a=1&code=c&state={state}#f"), false));
+    for bad in [
+        "javascript://signin/%0aalert(1)",
+        "javascript:alert(1)",
+        "data:text/html,x",
+        "other-app://signin",
+        "http://example.test/signin",
+        "http://127.0.0.1:80@example.test/signin",
+        "https://",
+        "https://app.beebeeb.io\\@example.test/signin",
+        " https://app.beebeeb.io/signin",
+        "/signin",
+    ] {
+        assert!(!ok(&format!("{bad}?code=c&state={state}"), false), "{bad}");
+    }
+}
+
+#[test]
+fn an_approver_that_is_not_the_browser_of_the_new_device_goes_nowhere() {
+    let mut relay = Relay::default();
+    let (_flow, shown) = start(&mut relay, Some(REDIRECT));
+    let (mut approval, first) = Approval::from_scan(&shown.qr_text).unwrap();
+    approve_until(&mut relay, &mut approval, first, None);
+    assert!(approval.denied_redirect_to().is_none());
+}
+
+#[test]
+fn an_address_the_server_made_up_is_not_opened() {
+    let mut relay = Relay::default();
+    for denied in [true, false] {
+        let (_flow, shown) = start(&mut relay, Some(REDIRECT));
+        let (mut approval, first) = Approval::from_authorize_url(shown.authorize_url.as_ref().unwrap()).unwrap();
+        approval.on_response(relay.approver(&first)).unwrap();
+        let req = if denied {
+            approval.deny(DenyReason::Refused).unwrap()
+        } else {
+            let start = approval.approve(&master(), ACCOUNT_ID).unwrap();
+            let ApprovalStep::Send(req) = approval.on_response(relay.approver(&start)).unwrap() else {
+                panic!("no approve request")
+            };
+            req
+        };
+        let mut answer = relay.approver(&req);
+        answer.body["redirect_to"] = json!("javascript://signin/?code=c&error=access_denied");
+        if denied {
+            assert!(matches!(
+                approval.on_response(answer).unwrap(),
+                ApprovalStep::Ended(EndReason::Denied)
+            ));
+            assert!(approval.denied_redirect_to().is_none());
+        } else {
+            assert!(matches!(approval.on_response(answer), Err(AuthFlowError::Protocol(_))));
+        }
+    }
 }
 
 #[test]
@@ -719,9 +865,12 @@ fn polling_follows_slow_down_rate_limits_and_server_errors() {
     let mut limited = bad(429, "rate_limited");
     limited.retry_after_secs = Some(30);
     assert!(matches!(flow.on_token(limited), SignInStep::Waiting { secs: 30 }));
+    let mut slower = bad(429, "slow_down");
+    slower.retry_after_secs = Some(30);
+    assert!(matches!(flow.on_token(slower), SignInStep::Waiting { secs: 30 }));
     assert!(matches!(
         flow.on_token(bad(503, "unavailable")),
-        SignInStep::Waiting { secs: 7 }
+        SignInStep::Waiting { secs: 12 }
     ));
     let key_in_use = HttpResponse::new(400, json!({ "error": "access_denied", "reason": "key_in_use" }));
     assert_eq!(ended(flow.on_token(key_in_use)), EndReason::Failed);

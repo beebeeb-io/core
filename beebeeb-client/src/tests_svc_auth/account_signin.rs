@@ -1,5 +1,7 @@
+use super::lock::*;
 use super::*;
-use crate::auth::account_signin::{is_device_revoked, AccountSigninError, ClientInfo, SignInStep, SignedIn};
+use crate::auth::account_signin::{AccountSigninError, ClientInfo, EndReason, SignInStep, SignedIn};
+use crate::test_support::{Route, RoutedTransport, json_answer};
 
 fn info() -> ClientInfo {
     ClientInfo {
@@ -114,31 +116,94 @@ async fn a_cookie_session_cannot_be_installed_by_a_key_client() {
 }
 
 #[tokio::test]
-async fn device_revoked_is_its_own_error_and_only_it_removes_the_account() {
+async fn only_device_revoked_makes_the_device_leave() {
     let account_id = uuid::Uuid::new_v4().to_string();
-    let transport = Arc::new(ScriptedTransport::json(401, br#"{"error":"device_revoked"}"#.to_vec()));
-    transport.push_json(401, br#"{"error":"unauthorized"}"#.to_vec());
+    let transport = Arc::new(ScriptedTransport::json(401, br#"{"error":"unauthorized"}"#.to_vec()));
+    transport.push_json(401, br#"{"error":"device_revoked"}"#.to_vec());
     let store = crate::MemorySecretStore::default();
     session(&account_id, "token", 1).save(&store, "test-app").unwrap();
     let client = Client::new(ClientConfig::for_tests(), transport.clone()).unwrap();
-    client.set_authentication("token", account_id.clone()).unwrap();
+    let stored = || Session::load_for_user(&store, &account_id, "test-app").unwrap().is_some();
 
-    let revoked = client.account_approval_from_typed("K7QMW4TDP9XZ").await.unwrap_err();
-    assert!(matches!(revoked, AccountSigninError::DeviceRevoked), "{revoked:?}");
-    client.remove_revoked_device(&store).unwrap();
-    assert!(Session::load_for_user(&store, &account_id, "test-app")
-        .unwrap()
-        .is_none());
-
-    // Any other 401 is today's session end: the stored account stays.
-    session(&account_id, "token", 1).save(&store, "test-app").unwrap();
     client.set_authentication("token", account_id.clone()).unwrap();
     let plain = client.account_approval_from_typed("K7QMW4TDP9XZ").await.unwrap_err();
+    assert!(matches!(plain, AccountSigninError::Client(_)), "{plain:?}");
+    assert!(!client.device_revoked());
+    assert!(stored(), "a session that ended keeps everything");
+
+    client.set_authentication("token", account_id.clone()).unwrap();
+    let revoked = client.account_approval_from_typed("K7QMW4TDP9XZ").await.unwrap_err();
+    assert!(matches!(revoked, AccountSigninError::DeviceRevoked), "{revoked:?}");
+    assert!(client.device_revoked(), "the same answer as for every other call");
+    client.leave_revoked_device(&store).unwrap();
+    assert!(!client.device_revoked());
+    assert!(!stored());
+    assert!(store.get(KEY_ENTRY).unwrap().is_none(), "no account key stays behind");
+}
+
+#[tokio::test]
+async fn no_answer_to_the_new_device_says_that_this_one_was_signed_out() {
+    let transport = Arc::new(ScriptedTransport::json(200, STARTED.to_vec()));
+    transport.push_json(401, br#"{"error":"device_revoked"}"#.to_vec());
+    let client = Client::new(ClientConfig::for_tests(), transport).unwrap();
+    client.set_authentication("token", "account-a").unwrap();
+    let (mut run, _) = client.account_signin_start(info()).await.unwrap();
+    let step = client.account_signin_poll(&mut run).await.unwrap();
+    assert!(matches!(step, SignInStep::Ended(EndReason::Failed)), "{step:?}");
+    assert!(!client.device_revoked());
+}
+
+#[tokio::test]
+async fn a_locked_screen_approves_and_denies_nothing() {
+    let store = store_with_session();
+    let client = screen_locked(&LockServer::new(), &store, false);
+    let refused = client.account_approval_from_typed("K7QMW4TDP9XZ").await.unwrap_err();
     assert!(
-        matches!(&plain, AccountSigninError::Client(e) if !is_device_revoked(e)),
-        "{plain:?}"
+        matches!(refused, AccountSigninError::Client(ClientError::ScreenLocked)),
+        "{refused:?}"
     );
-    assert!(Session::load_for_user(&store, &account_id, "test-app")
-        .unwrap()
-        .is_some());
+}
+
+#[tokio::test]
+async fn a_refusal_in_the_browser_is_heard_from_the_server() {
+    let state = Arc::new(Mutex::new(String::new()));
+    let seen = state.clone();
+    let route: Route = Arc::new(move |request| {
+        if request.path() != "/oauth/device_authorization" {
+            return None;
+        }
+        let form = String::from_utf8(request.body().to_vec()).unwrap();
+        let id = form
+            .split('&')
+            .find_map(|pair| pair.strip_prefix("handoff_id="))
+            .unwrap();
+        *seen.lock().unwrap() = id.to_owned();
+        let started = serde_json::json!({
+            "device_code": "dc-secret-value",
+            "user_code": "K7QM",
+            "verification_uri": "http://localhost:5176/device",
+            "authorization_uri": format!("http://localhost:5176/authorize?request={id}"),
+        });
+        Some(Ok(json_answer(200, &[], serde_json::to_vec(&started).unwrap())))
+    });
+    let polls = ScriptedTransport::json(400, br#"{"error":"access_denied","reason":"refused"}"#.to_vec());
+    let transport = Arc::new(RoutedTransport::new(route, polls.clone()));
+    let client = Client::new(ClientConfig::for_tests(), transport).unwrap();
+    let with_return = ClientInfo {
+        redirect_uri: Some("http://127.0.0.1:53111/signin".into()),
+        ..info()
+    };
+    let (mut run, _) = client.account_signin_start(with_return).await.unwrap();
+
+    let forged = "http://127.0.0.1:53111/signin?error=access_denied&state=AAAA";
+    let error = client.account_signin_finish_redirect(&mut run, forged).await.unwrap_err();
+    assert!(matches!(error, AccountSigninError::Flow(_)), "{error:?}");
+    assert_eq!(polls.request_count(), 0, "a callback of another app sends nothing");
+
+    let callback = format!(
+        "http://127.0.0.1:53111/signin?error=access_denied&state={}",
+        state.lock().unwrap()
+    );
+    let step = client.account_signin_finish_redirect(&mut run, &callback).await.unwrap();
+    assert!(matches!(step, SignInStep::Ended(EndReason::Denied)), "{step:?}");
 }

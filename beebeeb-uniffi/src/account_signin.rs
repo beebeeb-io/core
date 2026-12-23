@@ -1,24 +1,24 @@
-//! Account sign-in for the Drive apps (epic account-signin, I3, I6, I7): thin objects over
+//! Signing in on the account page or with another device, for the apps: thin objects over
 //! `beebeeb_core::auth_flow::account_signin`, in the style of `auth_flow.rs`. No rule lives
 //! here. The app's transport sends each [`AccountSigninRequest`] (a form when `form_body` is set,
 //! with the session when `needs_session`, and `X-Confirm-Token` when `confirm_token` is set) and
 //! passes the answer back as an [`AuthHttpResponse`].
 //!
-//! A 401 `{"error":"device_revoked"}` is its own error ([`AccountSigninFfiError::DeviceRevoked`]):
-//! the objects here raise it from the answer they are given, and [`account_signin_is_device_revoked`]
-//! lets the app's transport check any other answer. Only it removes the local account (I6.5).
-//! Never log a code, QR text, token, key or callback address (I6.6).
+//! A 401 `{"error":"device_revoked"}` to a request with the session is its own error
+//! ([`AccountSigninFfiError::DeviceRevoked`]): the approver raises it from the answer it is given, and
+//! [`account_signin_is_device_revoked`] lets the app's transport check the answer to any other
+//! signed-in request. Only it removes the local account. The new device's requests carry no
+//! session, so no answer to them says that.
+//! Never log a code, QR text, token, key or callback address.
 use std::sync::{Arc, Mutex};
 
-use beebeeb_core::auth_flow::{
-    account_signin::{self as asi, form_body, is_form_request, DenyReason, EndReason, FORM_CONTENT_TYPE},
-    AuthFlowError, HttpRequest, HttpResponse, RequestAuth,
+use beebeeb_core::auth_flow::account_signin::{
+    self as asi, DenyReason, EndReason, FORM_CONTENT_TYPE, form_body, is_form_request,
 };
+use beebeeb_core::auth_flow::{AuthFlowError, HttpRequest, HttpResponse, RequestAuth};
 
-use crate::{
-    auth_flow::{into, AuthHttpResponse},
-    MasterKeyHandle,
-};
+use crate::MasterKeyHandle;
+use crate::auth_flow::{AuthHttpResponse, into};
 
 /// One request of the flow. `form_body` is set for `/oauth/...` (send it with `content_type`);
 /// otherwise `body_json` is the JSON body.
@@ -67,8 +67,8 @@ fn revoked(response: &HttpResponse) -> bool {
     response.status == 401 && response.body.get("error").and_then(|v| v.as_str()) == Some("device_revoked")
 }
 
-/// Whether an answer is 401 `device_revoked` (I7), for the app's transport to check on every
-/// signed-in call. Any other 401, a 5xx or no network keeps the vault (I6.5).
+/// Whether an answer is 401 `device_revoked`, for the app's transport to check on every signed-in
+/// call. Any other 401, a 5xx or no network keeps everything on the device.
 #[uniffi::export]
 pub fn account_signin_is_device_revoked(status: u16, body_json: String) -> bool {
     revoked(&HttpResponse::from_text(status, &body_json, None))
@@ -92,6 +92,7 @@ fn out(req: HttpRequest) -> AccountSigninRequest {
     }
 }
 
+/// The answer to a request that carried the session.
 fn answer(response: AuthHttpResponse) -> Result<HttpResponse, AccountSigninFfiError> {
     let response = into(response);
     if revoked(&response) {
@@ -177,7 +178,7 @@ impl AccountSignInFlow {
 
 #[uniffi::export]
 impl AccountSignInFlow {
-    /// `client_id` is the registry's (`drive-ios`, `drive-desktop`, …). `redirect_uri`, for a
+    /// `client_id` is one the server knows (`drive-ios`, `drive-desktop`, …). `redirect_uri`, for a
     /// client on the same device as the account page, makes the flow offer the redirect.
     #[uniffi::constructor]
     pub fn new(
@@ -215,8 +216,7 @@ impl AccountSignInFlow {
     }
 
     pub fn on_started(&self, response: AuthHttpResponse) -> Result<AccountSigninShown, AccountSigninFfiError> {
-        let response = answer(response)?;
-        let shown = self.with_flow(|flow| flow.on_started(response))?;
+        let shown = self.with_flow(|flow| flow.on_started(into(response)))?;
         Ok(AccountSigninShown {
             qr_text: shown.qr_text.to_string(),
             typed_code: shown.typed_code.to_string(),
@@ -231,15 +231,17 @@ impl AccountSignInFlow {
         self.with_flow(|flow| flow.poll()).map(out)
     }
 
-    /// The browser came back to the registered redirect address with `callback_url`.
+    /// The browser came back to the registered redirect address with `callback_url`: the request to
+    /// send, then `on_token`. For a refusal that is an ordinary poll, whose answer ends the sign-in
+    /// with `denied`. `invalid_input`: the callback is not this sign-in's, or came twice; the sign-in
+    /// goes on. `wrong_state`: the sign-in is over.
     pub fn finish_redirect(&self, callback_url: String) -> Result<AccountSigninRequest, AccountSigninFfiError> {
         self.with_flow(|flow| flow.finish_redirect(&callback_url)).map(out)
     }
 
     /// The answer to a poll or to `finish_redirect`.
     pub fn on_token(&self, response: AuthHttpResponse) -> Result<AccountSignInStepFfi, AccountSigninFfiError> {
-        let response = answer(response)?;
-        let step = self.with_flow(|flow| Ok(flow.on_token(response)))?;
+        let step = self.with_flow(|flow| Ok(flow.on_token(into(response))))?;
         Ok(match step {
             asi::SignInStep::Waiting { secs } => AccountSignInStepFfi::Waiting { secs },
             asi::SignInStep::Ended(reason) => AccountSignInStepFfi::Ended {
@@ -290,7 +292,7 @@ impl From<AccountDenyReason> for DenyReason {
     }
 }
 
-/// What the server measured, apart from what the device says (I6.4).
+/// What the server measured, apart from what the device says.
 #[derive(uniffi::Record)]
 pub struct AccountMeasured {
     pub at: Option<String>,
@@ -459,5 +461,131 @@ impl AccountApprovalFlow {
 
     pub fn deny(&self, reason: AccountDenyReason) -> Result<AccountSigninRequest, AccountSigninFfiError> {
         self.with_approval(|approval| approval.deny(reason.into())).map(out)
+    }
+
+    /// After `Ended` on a denial: where to send the browser, when the approval began at an authorize
+    /// address with a return address.
+    pub fn denied_redirect_to(&self) -> Option<String> {
+        self.with_approval(|approval| Ok(approval.denied_redirect_to().map(str::to_owned)))
+            .ok()
+            .flatten()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn response(status: u16, body_json: String) -> AuthHttpResponse {
+        AuthHttpResponse {
+            status,
+            body_json,
+            retry_after_secs: None,
+        }
+    }
+
+    fn code_of<T>(result: Result<T, AccountSigninFfiError>) -> String {
+        match result {
+            Err(AccountSigninFfiError::Flow { code, .. }) => code,
+            Err(AccountSigninFfiError::DeviceRevoked) => "device_revoked".into(),
+            Ok(_) => "ok".into(),
+        }
+    }
+
+    /// The value of one field of a form body whose values need no decoding.
+    fn field(form: &str, name: &str) -> Option<String> {
+        form.split('&')
+            .filter_map(|pair| pair.split_once('='))
+            .find(|(key, _)| *key == name)
+            .map(|(_, value)| value.to_owned())
+    }
+
+    fn started() -> (Arc<AccountSignInFlow>, String) {
+        let flow = AccountSignInFlow::new(
+            "drive-android".into(),
+            "Anna's phone".into(),
+            "android".into(),
+            "1.0.0".into(),
+            Some("beebeeb-drive://signin".into()),
+        )
+        .unwrap();
+        let first = flow.start().unwrap();
+        assert_eq!(first.path, "/oauth/device_authorization");
+        assert_eq!(first.content_type, FORM_CONTENT_TYPE);
+        assert!(!first.needs_session && first.body_json.is_none());
+        let handoff_id = field(first.form_body.as_deref().unwrap(), "handoff_id").unwrap();
+        let answer = serde_json::json!({
+            "device_code": "dc-1",
+            "user_code": "K7QM",
+            "verification_uri": "https://account.example/device",
+            "authorization_uri": format!("https://account.example/authorize?request={handoff_id}&client_id=drive-android"),
+            "expires_in": 600,
+            "interval": 2,
+        });
+        let shown = flow.on_started(response(200, answer.to_string())).unwrap();
+        assert!(
+            shown
+                .authorize_url
+                .unwrap()
+                .ends_with(&format!("&client_id=drive-android#{}", shown.qr_text))
+        );
+        assert_eq!(shown.expires_in, 600);
+        (flow, handoff_id)
+    }
+
+    #[test]
+    fn a_kept_sign_in_takes_only_its_own_callback_and_hears_the_refusal_from_the_server() {
+        let (flow, state) = started();
+        let blob = flow.suspend(vec![7; 32]).unwrap();
+        let flow = AccountSignInFlow::resume(blob, vec![7; 32]).unwrap();
+        for foreign in [
+            "beebeeb-drive://signin".to_owned(),
+            "beebeeb-drive://signin?error=access_denied".to_owned(),
+            "beebeeb-drive://signin?error=access_denied&state=AAAA".to_owned(),
+            format!("beebeeb-pass://signin?error=access_denied&state={state}"),
+        ] {
+            assert_eq!(code_of(flow.finish_redirect(foreign)), "invalid_input");
+        }
+
+        let callback = format!("beebeeb-drive://signin?error=access_denied&state={state}");
+        let asked = flow.finish_redirect(callback).unwrap();
+        let form = asked.form_body.unwrap();
+        assert_eq!(asked.path, "/oauth/token");
+        assert_eq!(field(&form, "device_code").as_deref(), Some("dc-1"));
+        assert_eq!(field(&form, "code"), None);
+
+        let slow = flow.on_token(response(400, r#"{"error":"slow_down"}"#.into())).unwrap();
+        assert!(matches!(slow, AccountSignInStepFfi::Waiting { secs: 7 }));
+        flow.poll().unwrap();
+        let refused = r#"{"error":"access_denied","reason":"refused"}"#;
+        let ended = flow.on_token(response(400, refused.into())).unwrap();
+        assert!(matches!(ended, AccountSignInStepFfi::Ended { reason } if reason == "denied"));
+        assert_eq!(code_of(flow.poll()), "wrong_state");
+    }
+
+    #[test]
+    fn a_callback_that_comes_twice_leaves_the_exchange_alone() {
+        let (flow, state) = started();
+        let callback = format!("beebeeb-drive://signin?code=c0de&state={state}");
+        let form = flow.finish_redirect(callback.clone()).unwrap().form_body.unwrap();
+        assert_eq!(field(&form, "code").as_deref(), Some("c0de"));
+        assert_eq!(code_of(flow.finish_redirect(callback)), "invalid_input");
+        let again = flow.poll().unwrap().form_body.unwrap();
+        assert_eq!(field(&again, "code").as_deref(), Some("c0de"));
+    }
+
+    #[test]
+    fn only_the_approvers_session_can_be_revoked() {
+        let revoked = r#"{"error":"device_revoked"}"#;
+        let (flow, _) = started();
+        let step = flow.on_token(response(401, revoked.into())).unwrap();
+        assert!(matches!(step, AccountSignInStepFfi::Ended { reason } if reason == "failed"));
+
+        let approval = AccountApprovalFlow::from_typed("K7QM-2345-6789".into()).unwrap();
+        assert!(approval.start().unwrap().needs_session);
+        assert_eq!(code_of(approval.on_response(response(401, revoked.into()))), "device_revoked");
+        assert!(account_signin_is_device_revoked(401, revoked.into()));
+        assert!(!account_signin_is_device_revoked(401, r#"{"error":"unauthorized"}"#.into()));
+        assert!(!account_signin_is_device_revoked(500, revoked.into()));
     }
 }

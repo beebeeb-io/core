@@ -135,6 +135,35 @@ pub(crate) fn split_url(url: &str) -> Option<UrlParts<'_>> {
     })
 }
 
+/// Whether the browser may be sent to `to` after request `handoff_id` was approved, or `denied`:
+/// an address as apps register them (a web address, a local one, or `beebeeb-<product>://`) with
+/// this request's `state`, and the code or `error=access_denied`.
+pub(crate) fn is_return_address(to: &str, handoff_id: &[u8; 16], denied: bool) -> bool {
+    if to.chars().any(|c| c.is_whitespace() || c.is_control() || c == '\\') {
+        return false;
+    }
+    let Some(parts) = split_url(to) else { return false };
+    let Some((scheme, rest)) = parts.base.split_once("://") else {
+        return false;
+    };
+    let host = rest.split('/').next().unwrap_or_default();
+    let registered = match scheme {
+        "https" => true,
+        "http" => matches!(host.split(':').next(), Some("127.0.0.1" | "localhost")),
+        _ => scheme.starts_with("beebeeb-"),
+    };
+    let outcome = if denied {
+        parts.param("error") == Some("access_denied")
+    } else {
+        parts.param("code").is_some_and(|code| !code.is_empty())
+    };
+    registered
+        && !host.is_empty()
+        && !host.contains('@')
+        && outcome
+        && parts.param("state") == Some(enc(handoff_id).as_str())
+}
+
 /// A request id the server gave, checked before it goes into a path.
 pub(crate) fn path_id(id: &str) -> Result<&str, AuthFlowError> {
     let ok =

@@ -33,9 +33,9 @@ pub enum KeyProofBinding<'a> {
     Recovery {
         canonical_email: &'a [u8],
     },
-    /// The approver of one sign-in request holds the account key (epic
-    /// account-signin, I2): bound to that request's id and the account, so it
-    /// proves nothing for another request, another account or a session.
+    /// The approver of one sign-in request holds the account key: bound to that
+    /// request's id and the account, so it proves nothing for another request,
+    /// another account or a session.
     Approval {
         request_id: &'a [u8],
         account_id: &'a [u8],

@@ -1,4 +1,4 @@
-//! `WasmSignIn` and `WasmApproval` (epic account-signin, I3): the web clients' handle on
+//! `WasmSignIn` and `WasmApproval`: the web clients' handle on
 //! `beebeeb_core::auth_flow::account_signin`. Thin: no rule lives here.
 //!
 //! A request is `{method, path, contentType, body?, form?, needsSession, confirmToken?}`: send
@@ -8,7 +8,7 @@
 //!
 //! The master key never reaches JavaScript: a finished sign-in hands it over as a
 //! `WasmAccountKey` (`takeAccountKey()`), and the approver seals with a `WasmAccountKey`. Never log
-//! a request's `form` or `body`, a code, the QR text or a callback address (I6).
+//! a request's `form` or `body`, a code, the QR text or a callback address.
 use beebeeb_core::auth_flow::account_signin::{
     self as asi, Approval, ApprovalStep, ClientInfo, DenyReason, FORM_CONTENT_TYPE, SignIn, SignInStep,
 };
@@ -163,8 +163,9 @@ impl WasmSignIn {
         out(&self.flow.poll().map_err(err)?)
     }
 
-    /// The browser came back to the redirect address: the code exchange, or a throw for a callback
-    /// that is not this sign-in's (`invalid_input`) or a denial (`denied`).
+    /// The browser came back to the redirect address: the request to send, then `onToken`. For a
+    /// refusal that is an ordinary poll, whose answer ends the sign-in with `denied`. Throws
+    /// `invalid_input` for a callback that is not this sign-in's or came twice; the sign-in goes on.
     #[wasm_bindgen(js_name = finishRedirect)]
     pub fn finish_redirect(&mut self, callback_url: &str) -> Result<JsValue, JsError> {
         out(&self.flow.finish_redirect(callback_url).map_err(err)?)
@@ -193,7 +194,7 @@ impl WasmSignIn {
         }
     }
 
-    /// The account key the sign-in brought, once, as an opaque handle (ten minutes, I8): seal it
+    /// The account key the sign-in brought, once, as an opaque handle (ten minutes): seal it
     /// for this device straight away.
     #[wasm_bindgen(js_name = takeAccountKey)]
     pub fn take_account_key(&mut self) -> Result<WasmAccountKey, JsError> {
@@ -243,7 +244,9 @@ impl WasmApproval {
     }
 
     /// `{kind: "send", request}`, `{kind: "wait_for_device", secs}` (then `poll()`),
-    /// `{kind: "review", facts}`, `{kind: "approved", redirectTo?}` or `{kind: "ended", reason}`.
+    /// `{kind: "review", facts}`, `{kind: "approved", redirectTo?}` or
+    /// `{kind: "ended", reason, redirectTo?}`. After a denial `redirectTo` takes the browser back
+    /// to the app that asked.
     #[wasm_bindgen(js_name = onResponse)]
     pub fn on_response(&mut self, status: u16, body: &str, retry_after_secs: Option<u32>) -> Result<JsValue, JsError> {
         match self
@@ -261,7 +264,13 @@ impl WasmApproval {
                 }
                 to_js(&js)
             }
-            ApprovalStep::Ended(reason) => to_js(&json!({ "kind": "ended", "reason": reason.code() })),
+            ApprovalStep::Ended(reason) => {
+                let mut js = json!({ "kind": "ended", "reason": reason.code() });
+                if let Some(to) = self.flow.denied_redirect_to() {
+                    js["redirectTo"] = json!(to);
+                }
+                to_js(&js)
+            }
         }
     }
 

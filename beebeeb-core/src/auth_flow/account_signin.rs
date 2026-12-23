@@ -1,5 +1,5 @@
-//! Sign in at the account page or with another device (epic account-signin, I3): the one flow
-//! every client calls, without network code, speaking the route family I4.
+//! Sign in at the account page or with another device: the one flow every client calls, without
+//! network code.
 //!
 //! **The new device** ([`SignIn`]) makes a one-time X25519 key and a random 16-byte handoff id
 //! ([`crate::device_link::NewDeviceLink`]), asks `POST /oauth/device_authorization` for a request
@@ -23,14 +23,14 @@
 //!   new device's answer does not confirm, the approver sends `deny(wrong_code)` by itself.
 //! - `none`: Station's 8-character code, all sent; no key moves.
 //!
-//! Wire conventions, fixed here for the server (06, 07): binary fields are unpadded base64url
+//! Wire conventions, fixed here for the server: binary fields are unpadded base64url
 //! (any base64 is read back); the `/oauth/...` bodies are forms ([`is_form_request`],
-//! [`form_body`]); the redirect comes back as `<redirect_uri>?code=…&state=<handoff_id>`; the
-//! key proof binds `request_id` and `account_id` as the UTF-8 bytes of the id strings.
+//! [`form_body`]); the redirect comes back as `<redirect_uri>?code=…&state=<handoff_id>`, or with
+//! `error=access_denied` instead of the code when the person refused; the key proof binds `request_id` and `account_id` as the UTF-8 bytes of the id strings.
 //!
 //! Secrets (QR text, typed code, device code, PKCE verifier, session token, master key) are
 //! wiped on drop and redacted in `Debug`. Never log a code, QR text, token, key or callback
-//! address (I6).
+//! address.
 use std::fmt;
 
 use rand::RngCore;
@@ -70,6 +70,8 @@ pub const USER_CODE_LEN: usize = 4;
 const DEFAULT_INTERVAL_SECS: u64 = 2;
 const DEFAULT_EXPIRES_IN_SECS: u64 = 600;
 const SLOW_DOWN_STEP_SECS: u64 = 5;
+/// The longest pause between polls the server's first answer can ask for.
+const MAX_INTERVAL_SECS: u64 = 60;
 
 pub(crate) fn random<const N: usize>() -> Result<Zeroizing<[u8; N]>, AuthFlowError> {
     let mut bytes = Zeroizing::new([0u8; N]);
@@ -81,7 +83,7 @@ pub(crate) fn random<const N: usize>() -> Result<Zeroizing<[u8; N]>, AuthFlowErr
 
 /// Who is signing in. `device_name` is what the device calls itself (canonicalised before it is
 /// sent or put in the QR); `redirect_uri` is set by a client on the same device as the account
-/// page (a registered address, I5), and makes the flow offer the redirect.
+/// page (a registered address), and makes the flow offer the redirect.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClientInfo {
     pub client_id: String,
@@ -119,7 +121,7 @@ impl fmt::Debug for Shown {
 pub enum EndReason {
     /// The approver said no.
     Denied,
-    /// The typed code did not match: start a fresh code at once (I6.5).
+    /// The typed code did not match: start a fresh code at once.
     WrongCode,
     /// The request expired or is gone.
     Expired,
@@ -271,7 +273,7 @@ impl SignIn {
             .get("interval")
             .and_then(Value::as_u64)
             .unwrap_or(DEFAULT_INTERVAL_SECS)
-            .max(1);
+            .clamp(1, MAX_INTERVAL_SECS);
         let qr_text = Zeroizing::new(link.qr_payload_v3());
         let typed_code = Zeroizing::new(format!("{}-{}", user_code.as_str(), link.typed_code()));
         let authorize_url = match self.redirect_uri {
@@ -327,13 +329,19 @@ impl SignIn {
 
     /// The account page sent the browser back to the redirect address: check the callback is
     /// this client's address and this request's (`state` is the handoff id), then exchange the
-    /// code with the PKCE verifier. A callback for another request, an older one or a second
-    /// callback is refused and nothing is sent. A callback with `error=access_denied` ends the
-    /// sign-in (`Denied`).
+    /// code with the PKCE verifier. Any app can open that address, so a callback that is not of
+    /// this request, and a second one while the first is being exchanged, is `InvalidInput`:
+    /// nothing is sent and the sign-in goes on.
+    ///
+    /// A callback with `error=access_denied` gives the ordinary poll. It is the server that says
+    /// whether the person refused: its answer ends the sign-in ([`EndReason::Denied`]).
     pub fn finish_redirect(&mut self, callback_url: &str) -> Result<HttpRequest, AuthFlowError> {
         let uri = self.redirect_uri.as_deref().ok_or(AuthFlowError::WrongState)?;
-        if self.finished || self.device_code.is_none() || self.redirect_code.is_some() {
+        if self.finished || self.device_code.is_none() {
             return Err(AuthFlowError::WrongState);
+        }
+        if self.redirect_code.is_some() {
+            return Err(AuthFlowError::InvalidInput("a callback was taken already"));
         }
         let parts = wire::split_url(callback_url).ok_or(AuthFlowError::InvalidInput("callback"))?;
         if parts.base != uri {
@@ -342,13 +350,10 @@ impl SignIn {
         if parts.param("state") != Some(wire::enc(&self.handoff_id).as_str()) {
             return Err(AuthFlowError::InvalidInput("callback is for another sign-in"));
         }
-        if let Some(error) = parts.param("error") {
-            self.finished = true;
-            return Err(if error == "access_denied" {
-                AuthFlowError::Denied
-            } else {
-                AuthFlowError::Protocol("callback error")
-            });
+        match parts.param("error") {
+            Some("access_denied") => return self.poll(),
+            Some(_) => return Err(AuthFlowError::Protocol("callback error")),
+            None => {}
         }
         let code = parts
             .param("code")
@@ -386,7 +391,9 @@ impl SignIn {
             }
             Some("slow_down") => {
                 self.interval += SLOW_DOWN_STEP_SECS;
-                SignInStep::Waiting { secs: self.interval }
+                SignInStep::Waiting {
+                    secs: resp.retry_after_secs.unwrap_or_default().max(self.interval),
+                }
             }
             Some("access_denied") => {
                 let reason = match resp.body.get("reason").and_then(Value::as_str) {
@@ -441,7 +448,7 @@ impl SignIn {
         let mode = handoff.get("mode")?.as_str()?;
         let nonce: [u8; 12] = wire::dec_array(handoff.get("nonce")?.as_str()?)?;
         let ciphertext = wire::dec(handoff.get("ciphertext")?.as_str()?)?.to_vec();
-        // A redirect approval is collected only with the code and verifier, never by a poll (I1).
+        // A redirect approval is collected only with the code and verifier, never by a poll.
         if (mode == "redirect") != self.redirect_code.is_some() {
             return None;
         }

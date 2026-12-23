@@ -1,4 +1,4 @@
-//! The v3 QR: one scan carries everything (epic account-signin, I2).
+//! The v3 QR: one scan carries everything.
 //!
 //! The new device shows `beebeeb-link:v3:` + unpadded base64url(handoff id (16) ‖
 //! fingerprint (32) ‖ scan secret (32) ‖ canonical device name). The approver
@@ -19,8 +19,8 @@
 //! device or the approver sends to the relay, so a relay that swaps the device
 //! key cannot open the seal even offline. The same text rides after `#` in a
 //! same-device redirect (`via=redirect`), which browsers do not send to a
-//! server. What remains is someone talking a person into scanning THEIR code;
-//! the approver's review screen is for that.
+//! server. The approver's review screen shows which device asks and from where,
+//! so that a person approves only a sign-in of their own.
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use hkdf::Hkdf;
@@ -40,7 +40,7 @@ pub(crate) const SCAN_KEY_INFO: &[u8] = b"beebeeb/device-link/scan-seal/v3/key";
 /// AES-GCM associated-data domain of the scan seal.
 pub(crate) const SCAN_AAD_DOMAIN: &[u8] = b"beebeeb/device-link/scan-seal/v3";
 
-/// Text prefix of the v3 QR (I2). The v2 prefix ([`super::QR_PAYLOAD_PREFIX`])
+/// Text prefix of the v3 QR. The v2 prefix ([`super::QR_PAYLOAD_PREFIX`])
 /// is a different format; neither parser reads the other.
 pub const QR_V3_PAYLOAD_PREFIX: &str = "beebeeb-link:v3:";
 /// Bytes of the scan secret in a v3 QR.
@@ -197,7 +197,7 @@ pub(super) fn seal_scanned_with(
 }
 
 impl NewDeviceLink {
-    /// The v3 QR text (I2): handoff id, fingerprint, this link's scan secret
+    /// The v3 QR text: handoff id, fingerprint, this link's scan secret
     /// and canonical name. Show it as the QR, or put it after `#` in a
     /// same-device redirect. **Never send it to the server**: it holds the
     /// scan secret. The handoff id is this link's session id.

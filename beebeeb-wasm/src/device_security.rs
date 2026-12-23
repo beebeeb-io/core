@@ -4,13 +4,13 @@ use beebeeb_core::device_link::{
     AccountKeyMaterial, ConfirmedTypedApproval, DeviceLinkQr, NewDeviceLink, PakeSealedAccountKeyMaterial, ScannedLink,
     SealedAccountKeyMaterial, TypedCodeApprover, TypedCodeReceiver, seal_for_new_device, seal_scanned,
 };
-
-use crate::account_key::WasmAccountKey;
 use beebeeb_core::kdf::MasterKey;
 use beebeeb_core::key_proof::{KeyProofBinding, KeyProofChallenge, answer_challenge};
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 use zeroize::Zeroizing;
+
+use crate::account_key::WasmAccountKey;
 
 /// Stable error text when the approver's confirmation check fails: the typed
 /// code did not match, or the device's reported name was changed on the way.
@@ -44,7 +44,7 @@ struct SealedDeviceLinkJs {
     ciphertext: Vec<u8>,
 }
 
-/// The scan-path payload as I2 puts it on the wire: no scan secret, no handoff id.
+/// The scan-path payload as it goes on the wire: no scan secret, no handoff id.
 #[derive(Serialize)]
 struct ScanSealJs {
     approver_key: Vec<u8>,
@@ -367,7 +367,7 @@ impl WasmAccountKeyMaterial {
     }
 }
 
-/// v3 scan path, approver side (I2): the text the in-app scanner read from
+/// v3 scan path, approver side: the text the in-app scanner read from
 /// the new device's screen, or the text after `#` of a same-device redirect.
 /// Look the request up with `handoffId`, show `deviceName` (never the
 /// relay's), then `seal` once. The scan secret stays inside.

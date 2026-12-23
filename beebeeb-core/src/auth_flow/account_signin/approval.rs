@@ -54,7 +54,7 @@ pub struct Measured {
     /// Masked by the server.
     #[serde(default)]
     pub address: Option<String>,
-    /// `false`: show the network warning (I6.4).
+    /// `false`: show the network warning.
     #[serde(default)]
     pub same_network: Option<bool>,
 }
@@ -141,6 +141,7 @@ pub struct Approval {
     kind: Kind,
     stage: Stage,
     found: Option<Found>,
+    denied_redirect: Option<String>,
 }
 
 impl fmt::Debug for Approval {
@@ -231,12 +232,37 @@ impl Approval {
             kind,
             stage: Stage::Lookup,
             found: None,
+            denied_redirect: None,
         }
     }
 
     /// The facts of the request once it was looked up.
     pub fn facts(&self) -> Option<&RequestFacts> {
         self.found.as_ref().map(|f| &f.facts)
+    }
+
+    /// Where to send the browser after a denial, so that the app that asked hears of it at once:
+    /// set together with the [`ApprovalStep::Ended`] of [`Self::deny`], and only for an approval
+    /// that began at an authorize address with a return address.
+    pub fn denied_redirect_to(&self) -> Option<&str> {
+        self.denied_redirect.as_deref()
+    }
+
+    /// `redirect_to` of the answer to an approval or a denial. Only the browser on the new device
+    /// itself goes back, so there is none for a scan or a typed code. An address that no app
+    /// registers, or that is not of this request, is refused: the page would open it.
+    fn redirect_to(&self, resp: &HttpResponse, denied: bool) -> Result<Option<String>, AuthFlowError> {
+        let Kind::Redirect(link) = &self.kind else {
+            return Ok(None);
+        };
+        let Some(to) = resp.body.get("redirect_to").and_then(Value::as_str) else {
+            return Ok(None);
+        };
+        if wire::is_return_address(to, link.handoff_id(), denied) {
+            Ok(Some(to.to_owned()))
+        } else {
+            Err(AuthFlowError::Protocol("redirect address"))
+        }
     }
 
     fn request_path(&self, tail: &str) -> Result<String, AuthFlowError> {
@@ -293,7 +319,7 @@ impl Approval {
         Ok(req)
     }
 
-    /// Deny the request (before approving).
+    /// Deny the request (before approving). After its answer, [`Self::denied_redirect_to`].
     pub fn deny(&mut self, reason: DenyReason) -> Result<HttpRequest, AuthFlowError> {
         if !matches!(self.stage, Stage::Review | Stage::PakeWait) {
             return Err(AuthFlowError::WrongState);
@@ -335,10 +361,14 @@ impl Approval {
                 if !resp.ok() {
                     return request_status(&resp);
                 }
-                let redirect_to = resp.body.get("redirect_to").and_then(Value::as_str).map(str::to_owned);
+                let redirect_to = self.redirect_to(&resp, false)?;
                 Ok(ApprovalStep::Approved { redirect_to })
             }
-            Stage::Denying(reason) => Ok(ApprovalStep::Ended(reason)),
+            Stage::Denying(reason) => {
+                // The denial stands without an address to go back to.
+                self.denied_redirect = self.redirect_to(&resp, true).unwrap_or_default();
+                Ok(ApprovalStep::Ended(reason))
+            }
             Stage::Over => Err(AuthFlowError::WrongState),
         }
     }

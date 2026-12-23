@@ -9,15 +9,15 @@ use beebeeb_core::auth_flow::{self, HttpRequest, HttpResponse, RequestAuth};
 use serde_json::Value;
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::{endpoint::enforce_limit, Answer, ApiError, Endpoint, Method, Request, RequestBuilder};
+use crate::{Answer, ApiError, Endpoint, Method, Request, RequestBuilder, endpoint::enforce_limit};
 
 /// One request of a core flow, ready for a transport.
 pub struct FlowRequest {
     endpoint: Endpoint<Value, ()>,
     body: Value,
     confirm_token: Option<Zeroizing<String>>,
-    /// Set for the `/oauth/...` requests of the account sign-in (epic account-signin, I4): their
-    /// body goes out as a form, not JSON.
+    /// Set for the `/oauth/...` requests of the account sign-in: their body goes out as a form,
+    /// not JSON.
     form: Option<Zeroizing<String>>,
 }
 
