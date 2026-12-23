@@ -225,21 +225,26 @@ impl Client {
     }
 
     /// Remembers the key a share was just sealed for under the address, and under the contact the
-    /// server names for it now. The share is made: best effort.
+    /// server names for it now. The share is made: best effort. `Err` when another key is remembered
+    /// for them, with the contact the server names.
     #[cfg(feature = "shares")]
     pub(crate) async fn pin_sealed_key(
         &self,
         store: &std::sync::Mutex<beebeeb_store::Store>,
         email: &str,
         key: &[u8; 32],
-    ) {
-        let contact = self.resolve_contact(email).await;
+    ) -> Result<(), Option<String>> {
+        let contact_id = self.resolve_contact(email).await.ok().flatten().map(|(id, _)| id);
         let now = chrono::Utc::now().timestamp();
-        let Ok(mut store) = store.lock() else { return };
-        let _ = match contact {
-            Ok(Some((contact_id, _))) => observe_named_contact(&mut store, email, &contact_id, key, now),
-            _ => observe_contact_key(&mut store, &address_pin(email), key, now),
+        let Ok(mut store) = store.lock() else { return Ok(()) };
+        let trust = match &contact_id {
+            Some(contact_id) => observe_named_contact(&mut store, email, contact_id, key, now),
+            None => observe_contact_key(&mut store, &address_pin(email), key, now),
         };
+        match trust {
+            Ok(ContactTrust::KeyChanged) => Err(contact_id),
+            _ => Ok(()),
+        }
     }
 
     /// The person saw the warning about the key of an address, and said yes: of who shares something

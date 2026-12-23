@@ -153,6 +153,10 @@ pub struct Client {
     /// restored around requests, and two overlapping tries would share one count.
     #[cfg(feature = "auth")]
     pub(crate) password_check: tokio::sync::Mutex<()>,
+    /// One key sealed for a person at a time, from reading the key this device remembers for them
+    /// to remembering the one it was sealed for ([`Client::sealing_turn`]).
+    #[cfg(feature = "shares")]
+    pub(crate) sealing: tokio::sync::Mutex<()>,
     /// The sealed keys of rows that are not under the account key, for one account generation.
     #[cfg(any(feature = "files", feature = "store"))]
     pub(crate) row_keys: Mutex<crate::row_keys::RowKeyMemory>,
@@ -239,6 +243,8 @@ impl Client {
             }),
             #[cfg(feature = "auth")]
             password_check: tokio::sync::Mutex::new(()),
+            #[cfg(feature = "shares")]
+            sealing: tokio::sync::Mutex::new(()),
             #[cfg(any(feature = "files", feature = "store"))]
             row_keys: Mutex::default(),
             #[cfg(all(feature = "store", feature = "uploads"))]

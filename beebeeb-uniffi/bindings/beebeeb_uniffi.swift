@@ -31387,7 +31387,7 @@ public func FfiConverterTypeFolderStepFfi_lower(_ value: FolderStepFfi) -> RustB
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 /**
- * `ContactKeyChanged`: nothing was sealed. Show the warning; after the person accepts `public_key`
+ * `ContactKeyChanged`: nothing is shared. Show the warning; after the person accepts `public_key`
  * (`ContactServiceHandle.accept_sender`, with the address), call again. `contact_id` is `None` for
  * someone who is no contact now, such as a person with a new account.
  */

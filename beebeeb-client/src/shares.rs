@@ -122,8 +122,8 @@ pub enum InviteAnswer {
         state: LinkState,
         left_out: u32,
     },
-    /// The person's key, `public_key`, is not the one remembered for their address: nothing was
-    /// sealed. Show the warning; [`Client::accept_sender_key`] is the only way on. `contact_id` is
+    /// The person's key, `public_key`, is not the one remembered for their address: nothing is
+    /// shared. Show the warning; [`Client::accept_sender_key`] is the only way on. `contact_id` is
     /// `None` when the server names no contact for the address.
     ContactKeyChanged {
         contact_id: Option<String>,
@@ -265,46 +265,80 @@ impl Client {
     ) -> Result<InviteAnswer, ShareServiceError> {
         self.person_call(crate::LockedAction::ShareFiles)?;
         let email = normalize_email(email);
+        let _turn = self.sealing_turn().await?;
         let (contact_id, peer_key) = match self.pinned_peer(store, &email).await? {
             PinnedPeer::Seal { contact_id, peer_key } => (contact_id, peer_key),
             PinnedPeer::KeyChanged { contact_id, public_key } => return Ok(key_changed(contact_id, public_key)),
         };
         let outcome = self.create_invite_inner(file_id, &email, peer_key).await?;
-        if contact_id.is_none() {
-            self.pin_first_key(store, &email, &outcome).await;
-        }
-        self.withdraw_refused(&outcome).await;
-        invite_answer(outcome, contact_id, 0)
+        self.settle_invite(store, &email, outcome, contact_id, 0).await
     }
 
-    /// Takes back an invite that got no key, so the person can be invited again once their new key is
-    /// accepted. Best effort: it opens nothing.
-    async fn withdraw_refused(&self, outcome: &InviteOutcome) {
-        if let InviteOutcome::PeerKeyChanged { invite_id, .. } = outcome
-            && let Ok(request) = cancel_invite_request(invite_id)
-        {
+    /// Waits until no other share is sealed for a person, and holds that turn: of two shares for
+    /// somebody new, the second finds the key the first was sealed for. The account and the lock are
+    /// asked again after the wait. Nothing that runs in a turn asks for another.
+    async fn sealing_turn(&self) -> Result<tokio::sync::MutexGuard<'_, ()>, ClientError> {
+        let generation = self.generation();
+        let turn = self.sealing.lock().await;
+        if self.generation() != generation {
+            return Err(ClientError::StaleAccount);
+        }
+        self.person_call(crate::LockedAction::ShareFiles)?;
+        Ok(turn)
+    }
+
+    /// Takes back an invite whose key was refused, so the person can be invited again once their new
+    /// key is accepted. Best effort: it opens nothing.
+    async fn withdraw_invite(&self, invite_id: &str) {
+        if let Ok(request) = cancel_invite_request(invite_id) {
             let _ = self.execute_share_flow(request, self.generation()).await;
         }
     }
 
-    /// A share to someone who was no contact yet: remember the key it was sealed for, so a later
-    /// change warns.
+    /// After a key was sealed for someone who was no contact yet: remembers it, so a later change
+    /// warns. `Some` when this device remembers another key for them: the invite is taken back.
     async fn pin_first_key(
         &self,
         store: &std::sync::Mutex<beebeeb_store::Store>,
         email: &str,
-        outcome: &InviteOutcome,
-    ) {
-        if let InviteOutcome::Shared {
-            recipient_public_key, ..
+        invite_id: &str,
+        key: &[u8; 32],
+    ) -> Option<InviteAnswer> {
+        let contact_id = self.pin_sealed_key(store, email, key).await.err()?;
+        self.withdraw_invite(invite_id).await;
+        Some(InviteAnswer::ContactKeyChanged {
+            contact_id,
+            public_key: key.to_vec(),
+        })
+    }
+
+    /// What an invite that was made comes to: the key it was sealed for is remembered, and one whose
+    /// key was refused is taken back.
+    async fn settle_invite(
+        &self,
+        store: &std::sync::Mutex<beebeeb_store::Store>,
+        email: &str,
+        outcome: InviteOutcome,
+        contact_id: Option<String>,
+        left_out: u32,
+    ) -> Result<InviteAnswer, ShareServiceError> {
+        match &outcome {
+            InviteOutcome::Shared {
+                invite_id,
+                recipient_public_key,
+            }
+            | InviteOutcome::AwaitingApproval {
+                invite_id,
+                recipient_public_key: Some(recipient_public_key),
+            } if contact_id.is_none() => {
+                if let Some(changed) = self.pin_first_key(store, email, invite_id, recipient_public_key).await {
+                    return Ok(changed);
+                }
+            }
+            InviteOutcome::PeerKeyChanged { invite_id, .. } => self.withdraw_invite(invite_id).await,
+            _ => {}
         }
-        | InviteOutcome::AwaitingApproval {
-            recipient_public_key: Some(recipient_public_key),
-            ..
-        } = outcome
-        {
-            self.pin_sealed_key(store, email, recipient_public_key).await;
-        }
+        invite_answer(outcome, contact_id, left_out)
     }
 
     /// A person share of a folder by email: the contact's key as for [`Self::invite_by_email`], the
@@ -321,6 +355,7 @@ impl Client {
     ) -> Result<InviteAnswer, ShareServiceError> {
         self.person_call(crate::LockedAction::ShareFiles)?;
         let email = normalize_email(email);
+        let _turn = self.sealing_turn().await?;
         let (contact_id, peer_key) = match self.pinned_peer(store, &email).await? {
             PinnedPeer::Seal { contact_id, peer_key } => (contact_id, peer_key),
             PinnedPeer::KeyChanged { contact_id, public_key } => return Ok(key_changed(contact_id, public_key)),
@@ -344,11 +379,8 @@ impl Client {
             .await?
         {
             FolderStep::Done(outcome) => {
-                if contact_id.is_none() {
-                    self.pin_first_key(store, &email, &outcome).await;
-                }
-                self.withdraw_refused(&outcome).await;
-                invite_answer(outcome, contact_id, left_out(&flow))
+                self.settle_invite(store, &email, outcome, contact_id, left_out(&flow))
+                    .await
             }
             _ => Err(ShareFlowError::WrongState.into()),
         }
@@ -454,6 +486,7 @@ impl Client {
         if !field("file_id")?.eq_ignore_ascii_case(item_id) || normalize_email(field("recipient_email")?) != email {
             return Err(ShareFlowError::Protocol("claim").into());
         }
+        let _turn = self.sealing_turn().await?;
         let (contact_id, peer_key) = match self.pinned_peer(store, &email).await? {
             PinnedPeer::Seal { contact_id, peer_key } => (contact_id, peer_key),
             PinnedPeer::KeyChanged { contact_id, public_key } => return Ok(key_changed(contact_id, public_key)),
@@ -463,8 +496,10 @@ impl Client {
             .await
         {
             Ok(key) => {
-                if contact_id.is_none() {
-                    self.pin_sealed_key(store, &email, &key).await;
+                if contact_id.is_none()
+                    && let Some(changed) = self.pin_first_key(store, &email, invite_id, &key).await
+                {
+                    return Ok(changed);
                 }
                 Ok(stored(LinkState::Approved))
             }
