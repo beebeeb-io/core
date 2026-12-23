@@ -336,7 +336,8 @@ pub(crate) fn add_parsed(
             body.created_at_ms = ours.created_at_ms;
         }
         if (1..=now_ms).contains(&ours.changed_at_ms) {
-            body.changed_at_ms = ours.changed_at_ms;
+            // A little older: the places are new here, and what the account has with the same time goes first.
+            body.changed_at_ms = (ours.changed_at_ms - 1).max(1);
         }
         body.text_times = TextTimes {
             service: ours.text_times.service.clamp(0, now_ms),
@@ -403,7 +404,8 @@ pub(crate) fn insert_our_group(
         group.body.created_at_ms = ours.created_at_ms;
     }
     if (1..=now_ms).contains(&ours.changed_at_ms) {
-        group.body.changed_at_ms = ours.changed_at_ms;
+        // As for the codes: the same group on the account keeps its own place.
+        group.body.changed_at_ms = (ours.changed_at_ms - 1).max(1);
     }
     group.body.name_time = ours.name_time.clamp(0, now_ms);
     group.body.extra.clone_from(&ours.extra);

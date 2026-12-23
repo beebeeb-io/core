@@ -337,8 +337,14 @@ fn has_group(data: &VaultData, id: &str) -> bool {
 /// Whether an entry and a code of the vault belong together, asked of two that have the same key and options.
 type Fits = fn(&Entry<'_>, &StoredItem) -> bool;
 
-/// In our own backup file a code has an id.
-const OUR_FITS: &[Fits] = &[has_id, has_names, |_, _| true];
+/// In our own backup file a code has an id. One thrown away and added again has another id on the list.
+const OUR_FITS: &[Fits] = &[
+    |entry, item| !item.in_trash() && has_id(entry, item),
+    |entry, item| !item.in_trash() && has_names(entry, item),
+    has_id,
+    has_names,
+    |_, _| true,
+];
 const OTHER_FITS: &[Fits] = &[
     |entry, item| !item.in_trash() && has_names(entry, item),
     |_, item| !item.in_trash(),
