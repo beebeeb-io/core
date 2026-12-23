@@ -113,9 +113,10 @@ enum Destination<'a> {
 }
 
 /// Gives every waiting key of what is in `item` to the shared folder `to` with the way up to it, or
-/// to nobody, except the item's own: that one ends here. Uploads into it that still go on follow,
-/// and the item's own takes the new folder. A shared folder that moved along keeps what waits for
-/// it.
+/// to nobody, except the item's own: that one ends here. Uploads into it that still go on follow.
+/// The item's own upload takes the new folder and `to`, so its key goes there once more when it is
+/// done: an upload that starts over makes a new row. A shared folder that moved along keeps what
+/// waits for it.
 fn take_along(
     store: &mut Store,
     item: &ShownItem,
@@ -189,17 +190,19 @@ fn take_along(
                 .as_ref()
                 .is_some_and(|parent| taken.contains(&parent.to_ascii_lowercase()));
         // A new version goes to its file, wherever that is.
-        let placed = match destination {
-            Destination::Folder(parent_id) if is_item && record.replacement.is_none() => {
-                let before = std::mem::replace(&mut record.parent_id, parent_id.map(str::to_owned));
-                before != record.parent_id
-            }
-            _ => false,
-        };
+        if let Destination::Folder(parent_id) = destination
+            && is_item
+            && record.replacement.is_none()
+        {
+            record.set_place(SharedPlace {
+                parent_id: parent_id.map(str::to_owned),
+                shared_folder_id: to.map(|(shared, _)| shared.to_owned()),
+                shared_way: to.map(|(_, above)| above.to_vec()).unwrap_or_default(),
+            });
+            store_record(store, transfer.id, &record, now_ms)?;
+            continue;
+        }
         let Some(shared) = record.shared_folder_id.as_ref().map(|id| id.to_ascii_lowercase()) else {
-            if placed {
-                store_record(store, transfer.id, &record, now_ms)?;
-            }
             continue;
         };
         if is_in && !is_item && stays(&shared) {

@@ -252,10 +252,10 @@ impl UploadService {
         }
         let mut store = self.store.lock().map_err(|_| UploadServiceError::State)?;
         let place = stored_place(&store, id)?;
-        let Some((parent_id, shared_folder_id)) = record.parent_id.as_deref().zip(place.shared_folder_id) else {
+        let Some((parent_id, shared_folder_id)) = place.parent_id.zip(place.shared_folder_id) else {
             return Ok(());
         };
-        let pending = PendingKey::new(&record.file_id, parent_id, &shared_folder_id, place.shared_way, false);
+        let pending = PendingKey::new(&record.file_id, &parent_id, &shared_folder_id, place.shared_way, false);
         enqueue(&mut store, &pending, now_ms)
     }
 
@@ -293,10 +293,16 @@ impl UploadService {
             .map_err(|_| UploadServiceError::State)?
             .transfers(Some(PUBLISH_KIND))
             .map_err(|_| UploadServiceError::State)?;
-        let waiting = transfers
+        // An item moved while it was uploaded can have two entries.
+        let waiting: HashSet<String> = transfers
             .iter()
-            .filter(|transfer| matches!(transfer.state, TransferState::Queued | TransferState::Running));
-        Ok(u32::try_from(waiting.count()).unwrap_or(u32::MAX))
+            .filter(|transfer| matches!(transfer.state, TransferState::Queued | TransferState::Running))
+            .map(|transfer| {
+                serde_json::from_slice::<PendingKey>(&transfer.payload)
+                    .map_or_else(|_| transfer.id.to_string(), |pending| pending.item_id)
+            })
+            .collect();
+        Ok(u32::try_from(waiting.len()).unwrap_or(u32::MAX))
     }
 
     /// Sends at most `limit` keys whose turn comes before `turn_ms`, each once.
