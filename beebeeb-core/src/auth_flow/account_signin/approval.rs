@@ -18,6 +18,8 @@ const DEVICE_POLL_SECS: u64 = 2;
 const TYPED_KEY_CODE_LEN: usize = 12;
 /// Characters of a Station code (no key moves).
 const STATION_CODE_LEN: usize = 8;
+/// What the server makes a Station code of.
+const STATION_CODE_CHARS: &str = "BCDFGHJKLMNPQRSTVWXZ23456789";
 
 /// Why the approver denies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -183,6 +185,10 @@ impl Approval {
 
     /// A typed code: 12 characters (only the first 4 are sent; the other 8 key SPAKE2) or a
     /// Station code of 8 (all sent; no key moves). White space and dashes are ignored.
+    ///
+    /// Eight characters that no Station code has are refused before anything is sent. When 8
+    /// characters were sent and not found, have the device that asks show a new code: they can be
+    /// a part of its 12, of which the server gets only the first 4.
     pub fn from_typed(typed: &str) -> Result<(Self, HttpRequest), AuthFlowError> {
         let chars = wire::code_chars(typed);
         if !chars.chars().all(|c| c.is_ascii_alphanumeric()) {
@@ -200,6 +206,9 @@ impl Approval {
                 Ok((Self::new(kind), req))
             }
             STATION_CODE_LEN => {
+                if !chars.chars().all(|c| STATION_CODE_CHARS.contains(c)) {
+                    return Err(AuthFlowError::InvalidInput("not a Station code"));
+                }
                 let req = lookup(json!({ "user_code": format!("{}-{}", &chars[..4], &chars[4..]) }));
                 Ok((Self::new(Kind::Keyless), req))
             }
@@ -242,8 +251,9 @@ impl Approval {
     }
 
     /// Where to send the browser after a denial, so that the app that asked hears of it at once:
-    /// set together with the [`ApprovalStep::Ended`] of [`Self::deny`], and only for an approval
-    /// that began at an authorize address with a return address.
+    /// set together with the [`ApprovalStep::Ended`] of [`Self::deny`] or of
+    /// [`EndReason::ProductOff`], and only for an approval that began at an authorize address with
+    /// a return address.
     pub fn denied_redirect_to(&self) -> Option<&str> {
         self.denied_redirect.as_deref()
     }
@@ -281,6 +291,9 @@ impl Approval {
     /// Approve with the account key: proves the key for this request (`KeyProofBinding::Approval`
     /// over the request id and `account_id`), seals the master key to the new device and
     /// approves. Only after [`ApprovalStep::Review`], and after the device's own user check.
+    ///
+    /// Until its answer is in, this holds a copy of the master key: call [`Self::cancel`] when none
+    /// comes.
     pub fn approve(&mut self, master_key: &MasterKey, account_id: &str) -> Result<HttpRequest, AuthFlowError> {
         if !matches!(self.stage, Stage::Review) || matches!(self.kind, Kind::Keyless) {
             return Err(AuthFlowError::WrongState);
@@ -294,6 +307,16 @@ impl Approval {
             account_id: account_id.to_owned(),
         };
         Ok(req)
+    }
+
+    /// Drops the copy of the master key at once and goes back to the review, where the person can
+    /// approve or refuse again. Call it when the request of [`Self::approve`] could not be sent or
+    /// got no answer, and when the person leaves the screen or the app is locked or hidden.
+    /// Without a key in hand it changes nothing. An answer that comes after it is refused.
+    pub fn cancel(&mut self) {
+        if matches!(self.stage, Stage::Proof { .. }) {
+            self.stage = Stage::Review;
+        }
     }
 
     /// Approve a Station request (no key moves) with an `X-Confirm-Token` of purpose
@@ -319,9 +342,12 @@ impl Approval {
         Ok(req)
     }
 
-    /// Deny the request (before approving). After its answer, [`Self::denied_redirect_to`].
+    /// Deny the request (before approving). After its answer, [`Self::denied_redirect_to`]. When
+    /// no answer came, or [`Self::on_response`] gave an error, the server may not have it: call
+    /// this again. A request that ended before the refusal is `Ended(Expired)` or
+    /// [`AuthFlowError::AlreadyHandled`].
     pub fn deny(&mut self, reason: DenyReason) -> Result<HttpRequest, AuthFlowError> {
-        if !matches!(self.stage, Stage::Review | Stage::PakeWait) {
+        if !matches!(self.stage, Stage::Review | Stage::PakeWait | Stage::Denying(_)) {
             return Err(AuthFlowError::WrongState);
         }
         let req = self.deny_request(reason)?;
@@ -355,6 +381,10 @@ impl Approval {
             }
             Stage::Proof { master_key, account_id } => self.on_proof(&resp, master_key, &account_id),
             Stage::Approving => {
+                if resp.status == 403 && resp.error_code() == Some("product_off") {
+                    self.denied_redirect = self.redirect_to(&resp, true).unwrap_or_default();
+                    return Ok(ApprovalStep::Ended(EndReason::ProductOff));
+                }
                 if resp.status == 403 {
                     return Ok(ApprovalStep::Ended(EndReason::Failed));
                 }
@@ -365,6 +395,15 @@ impl Approval {
                 Ok(ApprovalStep::Approved { redirect_to })
             }
             Stage::Denying(reason) => {
+                let over = matches!(resp.status, 404 | 409 | 410);
+                if !resp.ok() && !over {
+                    self.stage = Stage::Denying(reason);
+                    return Err(AuthFlowError::from_status(&resp));
+                }
+                // Not this refusal ended it. A wrong code stays one, whatever ended the request.
+                if over && reason == EndReason::Denied {
+                    return request_status(&resp);
+                }
                 // The denial stands without an address to go back to.
                 self.denied_redirect = self.redirect_to(&resp, true).unwrap_or_default();
                 Ok(ApprovalStep::Ended(reason))

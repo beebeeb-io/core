@@ -77,10 +77,17 @@ impl AccountApprovalRun {
         self.approval.facts()
     }
 
-    /// After a denial ended the approval: where to send the browser, when it is the one on the new
-    /// device and the app there has a return address.
+    /// After a denial or [`EndReason::ProductOff`] ended the approval: where to send the browser,
+    /// when it is the one on the new device and the app there has a return address.
     pub fn denied_redirect_to(&self) -> Option<&str> {
         self.approval.denied_redirect_to()
+    }
+
+    /// Drops the copy of the account key that an approval without an answer still holds, for an app
+    /// that stopped waiting for [`Client::account_approval_approve`] or is locked. The approval
+    /// goes back to the review.
+    pub fn cancel(&mut self) {
+        self.approval.cancel();
     }
 }
 
@@ -160,7 +167,8 @@ impl Client {
     }
 
     /// Looks up the request behind a typed 12-character code (Station's 8 characters: no key
-    /// moves). Only the first 4 of 12 characters reach the server.
+    /// moves). Only the first 4 of 12 characters reach the server. After 8 characters that were
+    /// sent and not found the device that asks has to show a new code.
     pub async fn account_approval_from_typed(
         &self,
         typed: &str,
@@ -208,7 +216,8 @@ impl Client {
 
     /// Approves with this app's own account key: proves it holds the key for this request,
     /// seals it to the new device and sends the approval. Only after `Review` and the device's
-    /// own user check. Needs the vault open.
+    /// own user check. Needs the vault open. When the first request got no answer, the key is
+    /// dropped and the approval is back at the review: call this again, or deny.
     pub async fn account_approval_approve(
         &self,
         run: &mut AccountApprovalRun,
@@ -217,7 +226,8 @@ impl Client {
         let key = self.session_key()?;
         let account_id = self.authenticated_owner()?;
         let request = run.approval.approve(key.master_key(), &account_id)?;
-        let response = self.account_signin_send(request, run.generation).await?;
+        let sent = self.account_signin_send(request, run.generation).await;
+        let response = sent.inspect_err(|_| run.approval.cancel())?;
         let step = run.approval.on_response(response)?;
         self.account_approval_settle(run, step).await
     }
@@ -237,7 +247,8 @@ impl Client {
         self.account_approval_settle(run, step).await
     }
 
-    /// Says no. After `Ended`, [`AccountApprovalRun::denied_redirect_to`].
+    /// Says no. After `Ended`, [`AccountApprovalRun::denied_redirect_to`]. On an error the server
+    /// may not have the refusal: call this again.
     pub async fn account_approval_deny(
         &self,
         run: &mut AccountApprovalRun,

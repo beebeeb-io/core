@@ -28,7 +28,7 @@ pub const INVALID_PHRASE: &str = "invalid_phrase";
 /// Stable error text: the passkey's PRF output does not open the passkey copy.
 pub const PASSKEY_DID_NOT_OPEN: &str = "passkey_did_not_open";
 
-fn now_ms() -> f64 {
+pub(crate) fn now_ms() -> f64 {
     #[cfg(target_arch = "wasm32")]
     {
         js_sys::Date::now()
@@ -39,6 +39,11 @@ fn now_ms() -> f64 {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0.0, |d| d.as_secs_f64() * 1000.0)
     }
+}
+
+/// Whether a key opened at `opened_at_ms` is past its ten minutes (or the clock went backwards).
+pub(crate) fn key_too_old(opened_at_ms: f64) -> bool {
+    !(0.0..=ACCOUNT_KEY_MAX_AGE_MS).contains(&(now_ms() - opened_at_ms))
 }
 
 /// The account master key, opaque, for at most ten minutes.
@@ -56,11 +61,15 @@ impl WasmAccountKey {
         }
     }
 
+    /// When the key was opened: a copy of it is no younger than the handle.
+    pub(crate) fn opened_at_ms(&self) -> f64 {
+        self.opened_at_ms
+    }
+
     /// The key while the handle is younger than ten minutes; past that (or when the clock went
     /// backwards) the key is wiped here and never handed out again.
     pub(crate) fn held(&mut self) -> Result<&MasterKey, &'static str> {
-        let age = now_ms() - self.opened_at_ms;
-        if !(0.0..=ACCOUNT_KEY_MAX_AGE_MS).contains(&age) {
+        if key_too_old(self.opened_at_ms) {
             self.key = None;
         }
         self.key.as_ref().ok_or(ACCOUNT_KEY_EXPIRED)
