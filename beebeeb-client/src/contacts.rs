@@ -150,10 +150,12 @@ impl Client {
     #[cfg(feature = "shares")]
     pub(crate) async fn pinned_peer(
         &self,
-        store: &mut beebeeb_store::Store,
+        store: &std::sync::Mutex<beebeeb_store::Store>,
         email: &str,
     ) -> Result<PinnedPeer, ContactServiceError> {
-        let Some((contact_id, key)) = self.resolve_contact(email).await? else {
+        let contact = self.resolve_contact(email).await?;
+        let mut store = store.lock().map_err(|_| ClientError::State)?;
+        let Some((contact_id, key)) = contact else {
             let peer_key = match store.contact_key(&address_pin(email))? {
                 Some(pin) => PeerKeyExpectation::Compared(
                     key_fingerprint(&pin.public_key).map_err(|_| ContactServiceError::InvalidRecord)?,
@@ -168,7 +170,7 @@ impl Client {
         let fingerprint = key_fingerprint(&key).map_err(|_| ContactServiceError::InvalidRecord)?;
         let observed_at = chrono::Utc::now().timestamp();
         Ok(
-            match observe_named_contact(store, email, &contact_id, &key, observed_at)? {
+            match observe_named_contact(&mut store, email, &contact_id, &key, observed_at)? {
                 ContactTrust::KeyChanged => PinnedPeer::KeyChanged {
                     contact_id,
                     public_key: key,
@@ -225,11 +227,18 @@ impl Client {
     /// Remembers the key a share was just sealed for under the address, and under the contact the
     /// server names for it now. The share is made: best effort.
     #[cfg(feature = "shares")]
-    pub(crate) async fn pin_sealed_key(&self, store: &mut beebeeb_store::Store, email: &str, key: &[u8; 32]) {
+    pub(crate) async fn pin_sealed_key(
+        &self,
+        store: &std::sync::Mutex<beebeeb_store::Store>,
+        email: &str,
+        key: &[u8; 32],
+    ) {
+        let contact = self.resolve_contact(email).await;
         let now = chrono::Utc::now().timestamp();
-        let _ = match self.resolve_contact(email).await {
-            Ok(Some((contact_id, _))) => observe_named_contact(store, email, &contact_id, key, now),
-            _ => observe_contact_key(store, &address_pin(email), key, now),
+        let Ok(mut store) = store.lock() else { return };
+        let _ = match contact {
+            Ok(Some((contact_id, _))) => observe_named_contact(&mut store, email, &contact_id, key, now),
+            _ => observe_contact_key(&mut store, &address_pin(email), key, now),
         };
     }
 

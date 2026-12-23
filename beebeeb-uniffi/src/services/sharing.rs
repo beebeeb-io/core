@@ -370,10 +370,9 @@ impl ShareServiceHandle {
         file_id: String,
         email: String,
     ) -> Result<InviteAnswer, ServiceError> {
-        let mut store = store.store.lock().map_err(|_| ServiceError::unavailable())?;
         self.root
             .runtime
-            .block_on(self.root.client.invite_by_email(&mut store, &file_id, &email))
+            .block_on(self.root.client.invite_by_email(&store.store, &file_id, &email))
             .map_err(map_share_error)
     }
 
@@ -391,11 +390,10 @@ impl ShareServiceHandle {
         custody_unreadable: bool,
         custody: Box<dyn FolderCustodyCallback>,
     ) -> Result<InviteAnswer, ServiceError> {
-        let mut store = store.store.lock().map_err(|_| ServiceError::unavailable())?;
         self.root
             .runtime
             .block_on(self.root.client.invite_to_folder(
-                &mut store,
+                &store.store,
                 &folder_id,
                 &email,
                 shared_folders_write,
@@ -417,11 +415,10 @@ impl ShareServiceHandle {
         item_id: Option<String>,
         email: Option<String>,
     ) -> Result<InviteAnswer, ServiceError> {
-        let mut store = store.store.lock().map_err(|_| ServiceError::unavailable())?;
         self.root
             .runtime
             .block_on(self.root.client.answer_invite(
-                &mut store,
+                &store.store,
                 &invite_id,
                 item_id.as_deref(),
                 email.as_deref(),

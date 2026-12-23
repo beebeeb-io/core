@@ -244,7 +244,7 @@ impl Client {
     /// as a contact or by their address, must be the one it remembers.
     pub async fn invite_by_email(
         &self,
-        store: &mut beebeeb_store::Store,
+        store: &std::sync::Mutex<beebeeb_store::Store>,
         file_id: &str,
         email: &str,
     ) -> Result<InviteAnswer, ShareServiceError> {
@@ -274,7 +274,12 @@ impl Client {
 
     /// A share to someone who was no contact yet: remember the key it was sealed for, so a later
     /// change warns.
-    async fn pin_first_key(&self, store: &mut beebeeb_store::Store, email: &str, outcome: &InviteOutcome) {
+    async fn pin_first_key(
+        &self,
+        store: &std::sync::Mutex<beebeeb_store::Store>,
+        email: &str,
+        outcome: &InviteOutcome,
+    ) {
         if let InviteOutcome::Shared {
             recipient_public_key, ..
         }
@@ -292,7 +297,7 @@ impl Client {
     /// is shared; before its first sync ended nothing is ([`ClientError::State`]).
     pub async fn invite_to_folder(
         &self,
-        store: &mut beebeeb_store::Store,
+        store: &std::sync::Mutex<beebeeb_store::Store>,
         folder_id: &str,
         email: &str,
         shared_folders_write: bool,
@@ -313,7 +318,10 @@ impl Client {
             custody,
             peer_key,
         };
-        let rows = shown_rows(store, folder_id)?;
+        let rows = {
+            let store = store.lock().map_err(|_| ClientError::State)?;
+            shown_rows(&store, folder_id)?
+        };
         let (mut flow, step) = FolderShare::invite(input, session_key.master_key())?;
         flow.take_only(rows);
         match self
@@ -379,7 +387,7 @@ impl Client {
     /// for another one is refused, and so is a yes to a claim without them.
     pub async fn answer_invite(
         &self,
-        store: &mut beebeeb_store::Store,
+        store: &std::sync::Mutex<beebeeb_store::Store>,
         invite_id: &str,
         item_id: Option<&str>,
         email: Option<&str>,
