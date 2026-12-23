@@ -3,8 +3,8 @@
 //! A key waits for the shared folder the person put the item in. Once they take the item out, or a
 //! folder it is in, that is over, whatever the server still says about the item: the key goes to
 //! the shared folder it is in now, or to nobody. An upload that still goes on takes over the folder
-//! its file moved to, so one that starts over goes there. What is below the item is what this device showed
-//! when the person moved it, read before the first request of the move.
+//! its file moved to, so one that starts over goes there. What is below the item is what this
+//! device showed when the person moved it, read before the first request of the move.
 
 use std::collections::{HashMap, HashSet};
 
@@ -54,9 +54,9 @@ impl Client {
         }))
     }
 
-    /// After the item moved to `parent_id`: its own upload goes there from now on; its key, and those of what was shown in it, go to the
-    /// members of the shared folder the person was shown there, `way` up from it, and to no other
-    /// any more.
+    /// After the item moved to `parent_id`: its own upload goes there from now on. Its key, and
+    /// those of what was shown in it, go to the members of the shared folder the person was shown
+    /// there, `way` up from it, and to no other any more.
     pub(crate) fn queue_moved_keys(
         &self,
         item: Option<&ShownItem>,
@@ -113,8 +113,9 @@ enum Destination<'a> {
 }
 
 /// Gives every waiting key of what is in `item` to the shared folder `to` with the way up to it, or
-/// to nobody, except the item's own: that one ends here. Uploads into it that still go on follow, and the item's own
-/// takes the new folder. A shared folder that moved along keeps what waits for it.
+/// to nobody, except the item's own: that one ends here. Uploads into it that still go on follow,
+/// and the item's own takes the new folder. A shared folder that moved along keeps what waits for
+/// it.
 fn take_along(
     store: &mut Store,
     item: &ShownItem,
