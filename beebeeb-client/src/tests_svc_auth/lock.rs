@@ -1003,6 +1003,145 @@ async fn an_unrecorded_ended_session_closes_again_at_the_first_contact_after_a_r
     assert_eq!(entry(&store, LOCK_VAULT_CLOSED).as_deref(), Some(b"1".as_slice()));
 }
 
+/// A client started from `store`, whose next question about the session is answered with `device_revoked`.
+fn on_a_revoked_device(store: &dyn SecretStore) -> (Arc<LockServer>, Client) {
+    let server = LockServer::new();
+    let client = screen_locked(&server, store, false);
+    server.refuse(ME, 401, "device_revoked");
+    (server, client)
+}
+
+const REVOKED_ENTRY: &str = "session.device_revoked.test-app";
+const OWNER_ENTRY: &str = "session.owner";
+
+#[tokio::test]
+async fn the_last_app_on_a_revoked_device_leaves_nothing_of_the_account() {
+    let store = store_with_session();
+    let (server, client) = on_a_revoked_device(&store);
+    seed_lock_entries(&store);
+    store.set("device.hardware_identity_secret", b"issued").unwrap();
+    client.refresh_lock_from_server(&store).await.unwrap();
+    assert!(client.device_revoked());
+    let asked = server.requests().len();
+
+    client.leave_revoked_device(&store).unwrap();
+
+    assert_eq!(server.requests().len(), asked, "nothing is sent");
+    assert_eq!(client.lock_state(), LockState::SignedOut);
+    assert!(!client.device_revoked());
+    assert!(client.held_key().is_err());
+    for name in [
+        KEY_ENTRY,
+        OWNER_ENTRY,
+        "session.token.test-app",
+        "session.app_ids",
+        "session.api_url",
+        "device.hardware_identity_secret",
+        REVOKED_ENTRY,
+    ] {
+        assert_eq!(entry(&store, name), None, "{name}");
+    }
+    assert_eq!(lock_entries_left(&store), 0);
+}
+
+#[tokio::test]
+async fn another_app_keeps_its_session_and_the_key_and_is_not_told_it_was_signed_out() {
+    let store = store_with_session();
+    session(OWNER, "other-token", 1).save(&store, "another-app").unwrap();
+    let (server, client) = on_a_revoked_device(&store);
+    client.refresh_lock_from_server(&store).await.unwrap();
+
+    let mut other = config(false);
+    other.app_id = "another-app".into();
+    let other = Client::new(other, server).unwrap();
+    other.start_from_store(&store).unwrap();
+    assert!(!other.device_revoked());
+
+    client.leave_revoked_device(&store).unwrap();
+    assert_eq!(entry(&store, "session.token.test-app"), None);
+    assert_eq!(entry(&store, REVOKED_ENTRY), None);
+    for name in [KEY_ENTRY, OWNER_ENTRY, "session.token.another-app"] {
+        assert!(entry(&store, name).is_some(), "{name}");
+    }
+}
+
+#[tokio::test]
+async fn a_list_of_apps_that_cannot_be_read_keeps_no_key() {
+    let store = store_with_session();
+    let (_server, client) = on_a_revoked_device(&store);
+    store.set("session.app_ids", b"no list").unwrap();
+
+    assert!(client.leave_revoked_device(&store).is_err(), "something may be left");
+    assert_eq!(entry(&store, KEY_ENTRY), None);
+    assert_eq!(entry(&store, "session.token.test-app"), None);
+    client.leave_revoked_device(&store).unwrap();
+    assert_eq!(entry(&store, OWNER_ENTRY), None);
+}
+
+/// The app stopped between hearing it and clearing the device.
+#[tokio::test]
+async fn a_revoked_device_is_still_revoked_after_a_restart_until_it_is_left_or_signed_in() {
+    let server = LockServer::new();
+    let revoked_before = async || {
+        let store = store_with_session();
+        let (_server, client) = on_a_revoked_device(&store);
+        client.refresh_lock_from_server(&store).await.unwrap();
+        store.reset_reads();
+        store
+    };
+    let start = |store: &dyn SecretStore| {
+        let client = Client::new(config(false), server.clone()).unwrap();
+        let state = client.start_from_store(store).unwrap();
+        (client, state)
+    };
+
+    let store = revoked_before().await;
+    // Also when the closed mark did not reach the store.
+    store.delete(LOCK_VAULT_CLOSED).unwrap();
+    let (client, state) = start(&store);
+    assert_eq!((state, client.device_revoked()), (LockState::VaultClosed, true));
+    assert_eq!(store.read_count_for(KEY_ENTRY), 0);
+    assert_eq!(entry(&store, LOCK_VAULT_CLOSED).as_deref(), Some(b"1".as_slice()));
+    client.leave_revoked_device(&store).unwrap();
+    let (client, state) = start(&store);
+    assert_eq!((state, client.device_revoked()), (LockState::SignedOut, false));
+
+    let store = revoked_before().await;
+    let (client, _) = start(&store);
+    let accepted = accepted_password(&client, &store).await;
+    client.unlock_known_device(accepted, &store).await.unwrap();
+    let (client, state) = start(&store);
+    assert_eq!((state, client.device_revoked()), (LockState::ScreenLocked, false));
+
+    // A session that just ended is no such thing.
+    let store = store_with_session();
+    let (ended, client) = on_a_revoked_device(&store);
+    ended.refuse(ME, 401, "unauthorized");
+    client.refresh_lock_from_server(&store).await.unwrap();
+    let (client, state) = start(&store);
+    assert_eq!((state, client.device_revoked()), (LockState::VaultClosed, false));
+}
+
+#[tokio::test]
+async fn leaving_that_was_cut_short_is_done_again_after_a_restart() {
+    let store = FaultyStore::with_session();
+    let (server, client) = on_a_revoked_device(&store);
+    client.refresh_lock_from_server(&store).await.unwrap();
+    store.fail_deletes_of(KEY_ENTRY);
+    assert!(matches!(
+        client.leave_revoked_device(&store),
+        Err(AuthError::Secret(SecretError::Backend))
+    ));
+    assert_eq!(entry(&store.inner, OWNER_ENTRY), None);
+
+    let restarted = Client::new(config(false), server).unwrap();
+    assert_eq!(restarted.start_from_store(&store.inner).unwrap(), LockState::SignedOut);
+    assert!(restarted.device_revoked());
+    restarted.leave_revoked_device(&store.inner).unwrap();
+    assert_eq!(entry(&store.inner, KEY_ENTRY), None);
+    assert_eq!(entry(&store.inner, REVOKED_ENTRY), None);
+}
+
 /// Credentials without a key (a password accepted for a sign-in, for any account) replace
 /// the session of an app that held the key: its lock state must not go on describing it.
 #[tokio::test]

@@ -140,7 +140,7 @@ pub struct Client {
     /// refusal of the old session that arrives in that window (a sync poll, an upload chunk)
     /// is the change's own doing and must not close the vault under it.
     password_change_in_flight: std::sync::atomic::AtomicBool,
-    /// Whether the session this process held last was ended on purpose, from another device
+    /// Whether the session this app held last was ended on purpose, from another device
     /// ([`Client::device_revoked`]).
     device_revoked: std::sync::atomic::AtomicBool,
     /// The host's statement that this device is a Mac without Touch ID
@@ -661,12 +661,21 @@ impl Client {
 
     /// Whether somebody signed this device out: the server refused the session this process held last with
     /// `device_revoked`. It is set before the `EngineEvent::SessionExpired` that every ended session raises, so a host
-    /// reads it when that event comes. True: what belongs to the account leaves this device (`sign_out_this_app`, whose
-    /// own logout request is then refused too, which changes nothing), and the app shows signing in. False: the session
-    /// just ended; the app stays locked, keeps everything and asks to sign in. False again from the next sign-in or
-    /// sign-out on. It is not stored: after a restart the first request says it again.
+    /// reads it when that event comes, and once more right after `start_from_store`. True: what belongs to the account
+    /// leaves this device (the app deletes its own data, then calls `leave_revoked_device`), and the app shows signing
+    /// in. False: the session just ended; the app stays locked, keeps everything and asks to sign in. False again from
+    /// the next sign-in or sign-out on.
+    ///
+    /// `session_ended` stores it for this app, so that it is still true after a restart. When nothing was stored, or the
+    /// app does not start with `start_from_store`, the first request after a restart says it again.
     pub fn device_revoked(&self) -> bool {
         self.device_revoked.load(Ordering::Acquire)
+    }
+
+    /// [`Self::device_revoked`] as an earlier run of this app stored it.
+    #[cfg(feature = "auth")]
+    pub(crate) fn remember_device_revoked(&self) {
+        self.device_revoked.store(true, Ordering::Release);
     }
 
     /// [`Self::session_expired`], for a 401 whose answer is at hand: it says whether the device was signed out on

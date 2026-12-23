@@ -29,6 +29,30 @@ impl Client {
         Ok(())
     }
 
+    /// What an app does when somebody signed its device out ([`Client::device_revoked`], or the live signal that says so
+    /// of its own install), after it deleted its own data of the account. It sends nothing: the session is over already.
+    ///
+    /// The session of this app goes, and with the last app on the device everything core keeps of the account: the
+    /// account key, the owner, the identity of the device and the lock. While another app is signed in, those stay for
+    /// that one. [`Client::sign_out_this_app`] always leaves them.
+    ///
+    /// After an error something may be left: call it again. Until it succeeds, [`Client::device_revoked`] is true again
+    /// after a restart, once [`Client::session_ended`] stored it.
+    pub fn leave_revoked_device(&self, store: &dyn SecretStore) -> Result<(), AuthError> {
+        // Read before anything is deleted. A list that cannot be read keeps no key on a device that may be lost.
+        // The process first, then the store, as in every sign-out.
+        if Session::has_other_apps(store, self.app_id()).unwrap_or(false) {
+            let local = self.sign_out_authentication();
+            Session::sign_out_app(store, self.app_id())?;
+            local?;
+        } else {
+            let local = self.sign_out_device_authentication();
+            Session::sign_out_device_with(store, Some(self.app_id()))?;
+            local?;
+        }
+        Ok(())
+    }
+
     pub async fn unlock_known_device(
         &self,
         mut accepted: PasswordAccepted,
