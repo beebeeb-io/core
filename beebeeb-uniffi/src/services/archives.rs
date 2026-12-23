@@ -108,6 +108,7 @@ fn service_kind(error: ServiceError) -> ServiceErrorKind {
         ServiceError::ShareRefused { .. } => ServiceErrorKind::ShareRefused,
         ServiceError::ScreenLocked => ServiceErrorKind::ScreenLocked,
         ServiceError::VaultClosed => ServiceErrorKind::VaultClosed,
+        ServiceError::StoreRenewalUnconfirmed => ServiceErrorKind::StoreRenewalUnconfirmed,
     }
 }
 

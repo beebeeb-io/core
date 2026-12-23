@@ -76,6 +76,7 @@ pub enum ServiceErrorKind {
     ShareRefused,
     ScreenLocked,
     VaultClosed,
+    StoreRenewalUnconfirmed,
 }
 
 impl ServiceErrorKind {
@@ -106,6 +107,7 @@ impl ServiceErrorKind {
             Self::ShareRefused => "share_refused",
             Self::ScreenLocked => "screen_locked",
             Self::VaultClosed => "vault_closed",
+            Self::StoreRenewalUnconfirmed => "store_renewal_unconfirmed",
         }
     }
 }
@@ -193,6 +195,12 @@ pub enum ServiceError {
     /// on this answer.
     #[error("the vault is closed until the account password is proven")]
     VaultClosed,
+    /// The delete request was refused because the plan renews through a store, and deleting the
+    /// account does not stop that. Nothing was sent. Tell the person; when they go on, call the
+    /// `..._knowing_store_renewal` version. That gets past this refusal; others can follow, such
+    /// as `SecondFactorRequired`. Only when the server lets them go on.
+    #[error("the plan renews through a store")]
+    StoreRenewalUnconfirmed,
 }
 
 impl ServiceError {
@@ -226,6 +234,7 @@ impl ServiceError {
             ServiceErrorKind::ShareRefused => Self::ShareRefused { code: String::new() },
             ServiceErrorKind::ScreenLocked => Self::ScreenLocked,
             ServiceErrorKind::VaultClosed => Self::VaultClosed,
+            ServiceErrorKind::StoreRenewalUnconfirmed => Self::StoreRenewalUnconfirmed,
         }
     }
 
@@ -394,6 +403,10 @@ fn wrapped_client_error<'a>(error: &'a (dyn std::error::Error + 'static)) -> Opt
 /// The refusals a screen answers with its own words: the step-up confirmation, the
 /// second factor and the account deletion's own.
 fn coded_refusal(server: &beebeeb_core::api_error::ServerError) -> Option<ServiceError> {
+    // First: this refusal's `code` may be `delete_subscription_active`.
+    if server.is_store_renewal_unconfirmed() {
+        return Some(ServiceError::StoreRenewalUnconfirmed);
+    }
     Some(match server.code.as_deref()? {
         "confirmation_required" => ServiceError::ConfirmationRequired,
         "second_factor_required" => ServiceError::SecondFactorRequired,
@@ -508,6 +521,15 @@ mod service_error_tests {
                 ServiceErrorKind::EmailNotSent,
             ),
             (
+                "a plan that renews through a store",
+                delete_refusal(
+                    409,
+                    vec![],
+                    r#"{"error":"managed_by_apple","code":"delete_subscription_active","message":"m","store_subscription_active":true,"can_continue":true}"#,
+                ),
+                ServiceErrorKind::StoreRenewalUnconfirmed,
+            ),
+            (
                 "a session that is gone",
                 delete_refusal(401, vec![], r#"{"error":"unauthorized"}"#),
                 ServiceErrorKind::SessionExpired,
@@ -532,7 +554,7 @@ mod service_error_tests {
             kinds.push(kind);
         }
         assert!(wrong.is_empty(), "refusals on the wrong case:\n{}", wrong.join("\n"));
-        assert_eq!(kinds.len(), 9);
+        assert_eq!(kinds.len(), 10);
         assert!(!kinds.contains(&ServiceErrorKind::Unavailable));
     }
 
