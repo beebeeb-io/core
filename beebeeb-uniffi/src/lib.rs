@@ -20,6 +20,8 @@ mod backup;
 mod chunk_decryptor;
 mod contacts;
 mod offers;
+#[cfg(feature = "otp")]
+mod otp;
 mod passkey;
 mod platform_services;
 mod products;

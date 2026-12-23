@@ -445,6 +445,7 @@ dependencies = [
  "beebeeb-api",
  "beebeeb-client",
  "beebeeb-core",
+ "beebeeb-otp",
  "beebeeb-records",
  "beebeeb-store",
  "beebeeb-types",

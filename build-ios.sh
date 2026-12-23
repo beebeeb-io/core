@@ -14,6 +14,11 @@ if [[ "${BEEBEEB_LEGACY_BINDINGS:-0}" == "1" ]]; then
   GENERATOR_FEATURES="cli,legacy-bindings"
   echo "WARNING: building the default surface plus legacy-bindings for an old app"
 fi
+if [[ "${BEEBEEB_OTP:-0}" == "1" ]]; then
+  LIBRARY_FEATURE_ARGS+=(--features otp)
+  GENERATOR_FEATURES="$GENERATOR_FEATURES,otp"
+  echo "Adding the two-factor codes of the Beebeeb 2FA app (feature otp)"
+fi
 
 echo "=== Beebeeb iOS xcframework build ==="
 echo ""

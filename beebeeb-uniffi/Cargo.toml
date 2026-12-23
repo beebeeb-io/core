@@ -25,12 +25,15 @@ cli = ["uniffi/cli"]
 # desktop, server). When building the iOS xcframework, leave this disabled so
 # the webp crate's C symbols don't conflict with aws-lc-sys.
 webp-encode = ["beebeeb-core/webp-encode"]
+# The two-factor codes of the Beebeeb 2FA app (src/otp). Only that app turns it on.
+otp = ["dep:beebeeb-otp"]
 
 [dependencies]
 beebeeb-core = { path = "../beebeeb-core", default-features = false }
 beebeeb-account = { path = "../beebeeb-account" }
 beebeeb-api = { path = "../beebeeb-api" }
 beebeeb-client = { path = "../beebeeb-client" }
+beebeeb-otp = { path = "../beebeeb-otp", optional = true }
 beebeeb-records = { path = "../beebeeb-records" }
 beebeeb-store = { path = "../beebeeb-store" }
 beebeeb-types = { path = "../beebeeb-types" }
