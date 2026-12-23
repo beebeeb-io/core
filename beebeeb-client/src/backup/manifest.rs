@@ -254,6 +254,24 @@ impl BackupManifest {
         self.persist(&entries)
     }
 
+    /// The file of an upload was deleted for good before the server marked it as backed up. The
+    /// asset comes back once it is not what was uploaded any more. A record that is about another
+    /// file by now stays as it is.
+    pub(super) fn mark_upload_removed_elsewhere(
+        &self,
+        local_identifier: &str,
+        file_id: &str,
+    ) -> Result<(), BackupError> {
+        let mut entries = self.entries.lock().map_err(|_| BackupError::State)?;
+        if let Some(entry) = entries.get_mut(local_identifier)
+            && entry.file_id == file_id
+            && !entry.state.removed()
+        {
+            entry.state = BackupCopyState::RemovedElsewhere;
+        }
+        self.persist(&entries)
+    }
+
     pub fn copy_state(&self, local_identifier: &str) -> Option<BackupCopyState> {
         self.entries.lock().ok()?.get(local_identifier).map(|entry| entry.state)
     }
