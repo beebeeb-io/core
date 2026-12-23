@@ -237,8 +237,11 @@ impl Server {
     /// The database was put back to `earlier`, the way the contract asks for it.
     fn put_back(&mut self, earlier: Server) {
         *self = earlier;
-        self.store = Some(Uuid::new_v4());
-        self.revision += 1_000_000;
+        // An account that had no records then has no row to change: its next store starts at 1, without the jump.
+        if self.store.is_some() {
+            self.store = Some(Uuid::new_v4());
+            self.revision += 1_000_000;
+        }
     }
 
     fn texts(&self, key: &RecordsKey) -> BTreeMap<Uuid, String> {
@@ -888,7 +891,6 @@ fn an_edit_that_was_refused_many_times_does_not_make_later_edits_old() {
     let (mut server, mut a, mut b, [one]) = pair(["one"]);
     let mut c = Device::new();
     c.sync_fine(&mut server);
-    c.rule = never;
     a.set(one, "one a");
     server.read_only = true;
     for _ in 0..9 {
@@ -897,15 +899,257 @@ fn an_edit_that_was_refused_many_times_does_not_make_later_edits_old() {
     }
     server.read_only = false;
     a.sync_fine(&mut server);
-    c.sync_fine(&mut server);
-    a.delete(one);
-    a.sync_fine(&mut server);
+    // A later edit of somebody else is newer, whatever was refused before it.
+    b.sync_fine(&mut server);
     b.set(one, "one b");
     b.sync_fine(&mut server);
+    c.rule = never;
     assert_eq!(c.sync_fine(&mut server).changed, 1);
     a.sync_fine(&mut server);
     assert_equal(&server, &[&a, &b, &c]);
     assert_eq!(c.text(one).as_deref(), Some("one b"));
+}
+
+#[test]
+fn a_record_that_comes_back_without_the_last_edit_is_joined_with_it() {
+    let (mut server, mut a, mut b, [one]) = pair(["one"]);
+    let mut c = Device::new();
+    a.set(one, "one a");
+    a.sync_fine(&mut server);
+    c.sync_fine(&mut server);
+    a.delete(one);
+    a.sync_fine(&mut server);
+    // It never saw "one a" nor the delete, and a change wins from a delete.
+    b.set(one, "one b");
+    b.sync_fine(&mut server);
+    assert_eq!(c.sync_fine(&mut server).merged, 1);
+    a.sync_fine(&mut server);
+    b.sync_fine(&mut server);
+    assert_equal(&server, &[&a, &b, &c]);
+    assert_eq!(b.text(one).as_deref(), Some("a b one"));
+}
+
+// ---- What the counter alone cannot tell ----
+
+/// The app is gone after its first write has arrived and before the answer.
+fn gone_after_the_write(_: usize, step: &Step) -> Fault {
+    match step {
+        Step::Send(request) if request.method == "POST" => Fault::StopAfter,
+        _ => Fault::None,
+    }
+}
+
+/// A merge by word that knows the base: what one side took out stays out.
+fn with_base(_: Uuid, base: Option<&[u8]>, mine: &[u8], theirs: &[u8]) -> Option<Vec<u8>> {
+    let (base, mine, theirs) = (text_of(base.unwrap_or_default()), text_of(mine), text_of(theirs));
+    let words = |text: &str| text.split_whitespace().map(str::to_owned).collect::<BTreeSet<String>>();
+    let (base, mine, theirs) = (words(&base), words(&mine), words(&theirs));
+    let all = mine.union(&theirs).filter(|word| {
+        let taken_out = base.contains(*word) && !(mine.contains(*word) && theirs.contains(*word));
+        !taken_out
+    });
+    Some(all.cloned().collect::<Vec<_>>().join(" ").into_bytes())
+}
+
+#[test]
+fn an_edit_with_a_lower_counter_survives_a_copy_from_before_the_first_record() {
+    for a_first in [false, true] {
+        let mut server = Server::new();
+        let empty = server.clone();
+        let (mut a, mut b) = (Device::new(), Device::new());
+        let one = a.add("one");
+        a.sync_fine(&mut server);
+        b.sync_fine(&mut server);
+        for text in ["one a", "one a c"] {
+            a.set(one, text);
+            a.sync_fine(&mut server);
+        }
+        b.set(one, "one b");
+        server.put_back(empty);
+        assert!(server.store.is_none());
+        let (first, second) = if a_first { (&mut a, &mut b) } else { (&mut b, &mut a) };
+        first.sync_fine(&mut server);
+        assert_eq!(second.sync_fine(&mut server).merged, 1);
+        // Nobody joins them twice.
+        assert_eq!(first.sync_fine(&mut server).merged, 0);
+        assert_equal(&server, &[&a, &b]);
+        assert_eq!(a.text(one).as_deref(), Some("a b c one"));
+    }
+}
+
+#[test]
+fn edits_on_every_side_of_two_restores_or_two_wipes_all_survive() {
+    for wiped in [false, true] {
+        let (mut server, mut a, mut b, [one]) = pair(["one"]);
+        let mut c = Device::new();
+        c.sync_fine(&mut server);
+        let earlier = server.clone();
+        let lost_again = |server: &mut Server, by: &mut Device| {
+            if wiped {
+                by.wipe(server, true, false).unwrap();
+                by.sync_fine(server);
+            } else {
+                server.put_back(earlier.clone());
+            }
+        };
+        for text in ["one a", "one a a2", "one a a2 a3"] {
+            a.set(one, text);
+            a.sync_fine(&mut server);
+        }
+        let mut wiper = c.clone();
+        lost_again(&mut server, &mut wiper);
+        c.set(one, "one c");
+        c.sync_fine(&mut server);
+        let mut wiper = b.clone();
+        wiper.sync_fine(&mut server);
+        lost_again(&mut server, &mut wiper);
+        b.set(one, "one b");
+        for _ in 0..2 {
+            for device in [&mut b, &mut c, &mut a] {
+                device.sync_fine(&mut server);
+            }
+        }
+        assert_equal(&server, &[&a, &b, &c]);
+        assert_eq!(a.text(one).as_deref(), Some("a a2 a3 b c one"), "wiped: {wiped}");
+    }
+}
+
+#[test]
+fn a_delete_after_a_merge_that_cannot_is_sent_and_nothing_goes_without_a_word() {
+    let (mut server, mut a, mut b, [one]) = pair(["one"]);
+    b.write(start_over(b.all()));
+    a.set(one, "one a");
+    a.sync_fine(&mut server);
+    b.rule = cannot;
+    assert_eq!(b.sync(&mut server).waiting, 1);
+    b.delete(one);
+    // The account has something this device never took in: the change wins and is shown.
+    b.sync_fine(&mut server);
+    assert_eq!(b.text(one).as_deref(), Some("one a"));
+    b.delete(one);
+    b.sync_fine(&mut server);
+    a.sync_fine(&mut server);
+    assert_equal(&server, &[&a, &b]);
+    assert!(b.texts().is_empty());
+}
+
+#[test]
+fn a_delete_of_a_record_that_is_closed_to_this_app_waits() {
+    let (mut server, mut a, _, [one]) = pair(["one"]);
+    let good = server.records[&one].envelope.clone();
+    a.write(start_over(a.all()));
+    let mut newer = good.clone().unwrap();
+    newer[0] = 2;
+    server.set(one, Some(newer));
+    a.sync(&mut server);
+    a.delete(one);
+    for _ in 0..2 {
+        let report = a.sync(&mut server);
+        assert_eq!((report.waiting, report.needs_update), (1, 1));
+        assert!(a.rows.contains_key(&one));
+    }
+    server.set(one, good);
+    a.sync_fine(&mut server);
+    assert_eq!(a.text(one).as_deref(), Some("one"));
+}
+
+#[test]
+fn what_was_taken_back_stays_away_when_another_device_built_on_the_unanswered_edit() {
+    // The other device edits once or twice on top of it.
+    for edits in [&["one pin b"][..], &["one pin b", "one pin b b2"]] {
+        let (mut server, mut a, mut b, [one]) = pair(["one"]);
+        a.rule = with_base;
+        b.rule = with_base;
+        a.set(one, "one pin");
+        assert!(a.sync_with(&mut server, &gone_after_the_write).is_none());
+        b.sync_fine(&mut server);
+        for text in edits {
+            b.set(one, text);
+            b.sync_fine(&mut server);
+        }
+        a.set(one, "one");
+        assert!(a.rows.values().all(row_waiting));
+        assert_eq!(a.sync_fine(&mut server).merged, 1);
+        b.sync_fine(&mut server);
+        assert_equal(&server, &[&a, &b]);
+        let text = a.text(one).unwrap();
+        assert!(
+            !text.contains("pin") && text.contains('b') && text.contains("one"),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_change_that_was_taken_back_before_it_arrived_costs_one_write_and_is_settled() {
+    let (mut server, mut a, mut b, [one]) = pair(["one"]);
+    a.rule = never;
+    b.rule = never;
+    a.set(one, "one a");
+    let offline = |_: usize, step: &Step| match step {
+        Step::Send(request) if request.method == "POST" => Fault::NoRequest,
+        _ => Fault::None,
+    };
+    assert_eq!(a.sync_with(&mut server, &offline).unwrap().outcome, Outcome::Offline);
+    a.set(one, "one");
+    let batches = server.batches;
+    a.sync_fine(&mut server);
+    a.sync_fine(&mut server);
+    assert_eq!(server.batches, batches + 1);
+    // The same version again: for the other device nothing happened.
+    assert_eq!(b.sync_fine(&mut server).changed, 0);
+    assert_equal(&server, &[&a, &b]);
+}
+
+#[test]
+fn a_delete_that_was_taken_back_before_its_answer_brings_the_record_back_everywhere() {
+    for fault in FAULTS {
+        for at in 0.. {
+            let (mut server, mut a, mut b, [one]) = pair(["one"]);
+            a.delete(one);
+            let reached = Cell::new(false);
+            let once = |n: usize, _: &Step| {
+                if n == at {
+                    reached.set(true);
+                    fault
+                } else {
+                    Fault::None
+                }
+            };
+            a.sync_with(&mut server, &once);
+            if !reached.get() {
+                break;
+            }
+            // Undo, as long as the row is there. After that a restore is a new record.
+            if !a.rows.contains_key(&one) {
+                continue;
+            }
+            a.set(one, "one");
+            b.sync_fine(&mut server);
+            a.sync_fine(&mut server);
+            b.sync_fine(&mut server);
+            assert_equal(&server, &[&a, &b]);
+            assert_eq!(b.text(one).as_deref(), Some("one"), "{fault:?} at {at}");
+            assert!(a.trash.is_empty());
+        }
+    }
+}
+
+#[test]
+fn a_past_that_is_longer_than_the_list_changes_nothing_in_one_store() {
+    let (mut server, mut a, mut b, [one]) = pair(["one"]);
+    b.rule = never;
+    let old = server.records[&one].envelope.clone();
+    for n in 0..40 {
+        a.set(one, &format!("one {n}"));
+        a.sync_fine(&mut server);
+    }
+    assert_eq!(b.sync_fine(&mut server).changed, 1);
+    server.set(one, old);
+    b.sync_fine(&mut server);
+    a.sync_fine(&mut server);
+    assert_equal(&server, &[&a, &b]);
+    assert_eq!(a.text(one).as_deref(), Some("one 39"));
 }
 
 #[test]

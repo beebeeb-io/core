@@ -15,7 +15,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::RecordsError;
-use crate::local::{Body, Emptying, Found, Local, Row, State};
+use crate::local::{Emptying, Found, Local, Mark, Row, State};
 use crate::reconcile::{Effect, Merge, Theirs, reconcile};
 use crate::seal::{Edit, MAX_BODY_BYTES, Product, RecordsKey, VERSION, envelope_size, seal};
 use crate::table::{Commit, Table};
@@ -227,8 +227,7 @@ struct Progress {
 struct Sent {
     id: Uuid,
     /// `None`: a delete.
-    body: Option<Body>,
-    counter: u64,
+    edit: Option<Edit>,
 }
 
 enum Asked {
@@ -485,7 +484,7 @@ impl Run {
     }
 
     fn on_batch(&mut self, sent: Vec<Sent>, answer: &Answer) {
-        let asked: Vec<(Uuid, bool)> = sent.iter().map(|sent| (sent.id, sent.body.is_none())).collect();
+        let asked: Vec<(Uuid, bool)> = sent.iter().map(|sent| (sent.id, sent.edit.is_none())).collect();
         let Some(answer) = wire::batch_answer(&self.key, answer, &asked) else {
             return self.end(Outcome::trouble("server"));
         };
@@ -668,6 +667,10 @@ impl Run {
                     p.skipped.insert(arrival.id);
                 }
                 table.apply(arrival.id, row, effect);
+            } else if let Some(mut row) = table.get(arrival.id).filter(|row| row.mark == Mark::default()).cloned() {
+                // The account has this record, closed to this app. A delete of it here is not one of a record nobody has.
+                row.mark.resend = true;
+                table.put(arrival.id, row);
             }
         }
         p.reading.since = page.next_since;
@@ -752,7 +755,7 @@ impl Run {
             if row.body.is_none() {
                 // Deleted here, and the account does not have it.
                 table.remove(id);
-            } else if same_past && row.mark.revision > 0 && !row.edited() {
+            } else if same_past && row.mark.revision > 0 && !row.changed() {
                 // This account had it and it was deleted there.
                 p.counts.add(Effect::Gone);
                 table.gone(id);
@@ -841,32 +844,21 @@ impl Run {
             *rounds += 1;
             let mut row = row.clone();
             let base = row.mark.revision;
-            let counter = if row.edited() {
-                row.mark.next_counter(p.state.counter)
-            } else {
-                // Sent again as it was: the same edit keeps its counter.
-                row.mark.seen.max(1)
-            };
-            entries.push(match &row.body {
-                None => Entry::delete(queued.id, base),
-                Some(body) => {
-                    let edit = Edit {
-                        counter,
-                        device: self.device_id,
-                        body: body.clone(),
-                    };
-                    Entry::put(queued.id, base, &seal(&self.key, queued.id, &edit)?)
+            let edited = row.edited();
+            // What goes out is in the mark before it goes, so that it is known again when its answer gets lost.
+            let edit = row
+                .body
+                .as_ref()
+                .map(|body| row.mark.send(body, edited, p.state.counter, self.device_id));
+            entries.push(match &edit {
+                None => {
+                    row.mark.delete_tried = true;
+                    Entry::delete(queued.id, base)
                 }
+                Some(edit) => Entry::put(queued.id, base, &seal(&self.key, queued.id, edit)?),
             });
-            sent.push(Sent {
-                id: queued.id,
-                body: row.body.clone(),
-                counter,
-            });
-            if row.body.is_some() {
-                row.mark.used = row.mark.used.max(counter);
-                table.put(queued.id, row);
-            }
+            sent.push(Sent { id: queued.id, edit });
+            table.put(queued.id, row);
             bytes += size;
             kind = Some(queued.delete);
         }
@@ -899,12 +891,8 @@ impl Run {
                     p.counts.sent += 1;
                     p.state.proven = true;
                     // The row may have changed while the request was on its way: then it differs from this and waits again.
-                    if let Some(mut row) = row {
-                        row.mark.revision = *revision;
-                        row.mark.seen = sent.counter;
-                        row.mark.agreed.clone_from(&sent.body);
-                        row.mark.resend = false;
-                        row.mark.forked = false;
+                    if let (Some(mut row), Some(edit)) = (row, &sent.edit) {
+                        row.mark.agree(edit, *revision);
                         table.put(sent.id, row);
                     }
                 }
@@ -918,6 +906,7 @@ impl Run {
                             row.mark.agreed = None;
                             row.mark.resend = false;
                             row.mark.forked = false;
+                            row.mark.delete_tried = false;
                             table.put(sent.id, row);
                         }
                         _ => table.remove(sent.id),

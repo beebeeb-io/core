@@ -25,7 +25,7 @@ on a phone or a Mac from the native client of the bindings, on the web from the 
    |---|---|
    | `id` | a UUID; `records_new_id()` for a new record. Never use the id of a deleted record again. In Swift, Kotlin and TypeScript it is text, in lower case with dashes; any other spelling is `bad_input` (Swift's `uuidString` is upper case). |
    | `body` | the product's own bytes; `NULL` means "deleted here, the account does not know it yet" |
-   | `sync` | bytes that belong to this crate; empty for a new row. Store what you are given, never change it. It holds a readable copy of the last body this device and the account agreed on, also while `body` is `NULL`: protect it exactly like `body` (same encryption, same file protection, never in a log). |
+   | `sync` | bytes that belong to this crate; empty for a new row. Store what you are given, never change it. It holds readable copies of the last body this device and the account agreed on and of what was sent since and got no answer (three bodies at most, one as a rule), also while `body` is `NULL`: protect it exactly like `body` (same encryption, same file protection, never in a log). |
 
 2. **State**: one blob per account and product; absent before the first run.
 3. Nothing else for this crate. There is no "changed" flag: this crate compares `body` with what the account has. So keep the exact bytes of
@@ -36,7 +36,8 @@ A local edit is: write the new `body`. A local delete is: set `body` to `NULL` (
 an empty `sync`. This may happen at any time, also in the middle of a run, also in another process. Then start a run.
 
 "All rows" is always every row of this account and product, those with `body` `NULL` too: without them a delete is never sent. The list a person sees
-leaves them out. A body longer than `records_max_body_bytes()` is not refused here, but it is never sent and stays waiting: check before saving.
+leaves them out. **Undo of a delete**, as long as the row is there: write the old `body` back in the same row and keep its `sync`. Then the record comes back
+everywhere, also when the delete had arrived already and its answer got lost. When the row is gone it is a new record with a new id. A body longer than `records_max_body_bytes()` is not refused here, but it is never sent and stays waiting: check before saving.
 
 ## One run
 
@@ -84,8 +85,9 @@ new account even names no store, so another account that has none yet would take
 for the request of `records_wipe_request`.
 
 **Merging.** `merge` gets the last body both sides had and the two that came of it. The result has to hold every change of both. Give the same bytes whichever
-side is `mine`, and exactly `theirs` when `mine` adds nothing: then two devices that merge at the same time agree at once. Without a `base` nobody knows what
-either side took out: keep everything of both. Keep fields the app does not know. A record written by an app that is too new to merge: answer "cannot".
+side is `mine`, and exactly `theirs` when `mine` adds nothing: then two devices that merge at the same time agree at once. `base` is what theirs was really built on,
+also when that is an edit of this device that got no answer. Without a `base` nobody knows what
+either side took out: keep everything of both. That happens after a restore of the server, after emptying, and when a deleted record comes back from a device that missed its last edit. Keep fields the app does not know. A record written by an app that is too new to merge: answer "cannot".
 
 `Trouble` codes: `server` (an answer that makes no sense, or it keeps failing), `resync` (told to read everything again more than three times),
 `rate_limited`, `too_much` (more than an account can hold), `invalid` (one record was refused, the rest went), `bad_request`, `old_key` (see "A new
@@ -157,7 +159,7 @@ enum RecordsOutcome {
 }
 
 fn records_new_id() -> String
-fn records_max_body_bytes() -> u32                                      // 65,243
+fn records_max_body_bytes() -> u32                                      // 65,111
 fn records_row_waiting(row: RecordRow) -> bool                          // the account does not have this row as it is now
 fn records_behind(state: Option<Vec<u8>>, revision: i64) -> bool
 
@@ -341,17 +343,23 @@ fn sync(db: &mut Db, http: &Http, config: RunConfig, merge: &dyn Merge) -> Resul
 
 - **Only one side changed**: that change stands. **Both**: `merge`. The result is sent; nobody is asked.
 - **Deleted here, changed there**: the change wins, the record is back here. **Deleted there, changed here**: the change wins and is sent again.
-- **An answer got lost**: the record on the account that this device wrote itself is recognised and never merged with its own next edit.
+- **An answer got lost**: the record on the account that this device wrote itself is recognised and never merged with its own next edit. When another device already
+  built on it, that write is the `base` of the merge.
+- **A change or a delete was taken back before its answer came**: nobody knows whether the account has it, so taking it back is a change too. The row waits
+  (`records_row_waiting` says true although nothing differs), goes out once, and that settles it.
 - **Deleted there, not changed here**: it comes in `gone`, never away without a word.
 - **Away for longer than 30 days, or more than 20,000 deletes ago** (`410`): everything is read again. What the account no longer has and was not changed here comes in `gone`;
   what was changed here is sent as new.
+- **A record that is deleted here while the account has a version this device could not take in** (the merge said "cannot"): the delete is sent, the change over there
+  wins and the record is shown here again. Closed to this app (a newer version, another key): the delete waits until it can be read.
 - **The account was emptied from another device** and is still empty: nothing is sent, nothing is removed, also no new record, before the person
   answered (`EmptiedElsewhere`). When there are records again that open with this key, nobody is asked: both sides are joined. A record that is on both
-  sides and differs goes through `merge` without a `base`, also when nobody changed it here: who sent the other one may never have seen this one.
+  sides and differs is told apart by the list of versions inside it (see "Sealing"): built on this one, it is simply newer; older than this one, this one stands; anything
+  else goes through `merge` without a `base`, also when nobody changed it here, because who sent it never saw this one. The edit counter does not decide that.
 - **The database of the server was put back to an earlier moment** (another `store`, or a counter below what this device saw): nothing was deleted;
-  what is missing there is sent again, and what was written there since is merged in the same way, without a `base`.
-- **The server hands out an older edit than this device has seen**: this device keeps its own and sends it again, also when the old one happens to say the same.
-  Another edit with the same counter (one that was never taken, or did not get an answer) is merged without a `base`, also when nobody changed the record here.
+  what is missing there is sent again, and what was written there since is told apart in the same way. So an edit survives a restore whatever its counter is.
+- **The server hands out an older version than this device has seen**: this device keeps its own and sends it again, also when the old one happens to say the same.
+  A version that this device never saw and that is not built on what is here is merged without a `base`, whatever its counter, also when nobody changed the record here.
 - **A record does not open**: the copy here stays, nothing of it is sent over the one on the account, and the report counts it.
 - **The merge says it cannot**: both sides stay as they are, the row waits, and every run tries it once more.
 - **The account is full, or a record is too large**: it waits here; deletes always go first.
@@ -395,10 +403,15 @@ sign-in, always in the same spelling: it is compared as text. Signing out: drop 
   `beebeeb_core::product_keys`. It is not the key of the product itself (`derive_product_key_for`): that one seals no record
 - envelope: `0x01 || nonce (24 random bytes) || XChaCha20-Poly1305 ciphertext and tag`
 - associated data: `"beebeeb/records/v1" || 0x00 || product || 0x00 || id (16 bytes) || 0x01`
-- plaintext: CBOR `{ "s": edit counter, "d": device id (16 bytes), "b": the body }`, in this order and in the shortest form, then `0x80` and
-  zeros up to a multiple of 256 bytes
+- plaintext: CBOR `{ "s": edit counter, "d": device id (16 bytes), "p": the versions below it, "b": the body }`, in this order and in the shortest form, then `0x80`
+  and zeros up to a multiple of 256 bytes. All four are always there
+- version id: the first 8 bytes of `SHA-256("beebeeb/records/version/v1" || 0x00 || edit counter (8 bytes, big-endian) || body)`. It names a version of a record, and
+  stays the same when another device sends that version again. It is never sent outside the envelope
+- versions below it: their ids one after the other in one byte string, the nearest first, 16 at most, empty for a new record: everything that who made this edit had
+  seen of the record, own edits without an answer included. A merge names those of both sides. A list of fewer than 16 is complete: what is not in it was never below this
+  version. Of a full one the oldest may be missing; then inside one store the edit counter decides, and in any other case it counts as "not built on it"
 - edit counter: 1 + the highest of the counter of the version this device and the account last agreed on and the highest revision of the account this device
-  ever saw. So it is never above the revision its version is stored at, every later version has a higher one, and a lower one is an old copy. An edit that is sealed
-  again because it was not taken does not move it, so two edits can carry the same counter: the same counter with other bytes is merged without a `base`. A version that is sent again unchanged keeps its counter
+  ever saw. So in one store it is never above the revision its version is stored at, and every later version has a higher one. It says nothing about versions of two stores. An edit that is sealed
+  again because it was not taken does not move it, so two edits can carry the same counter: they have different version ids. A version that is sent again unchanged keeps its counter
 
 Vectors: `test-vectors/records_v1.json`.

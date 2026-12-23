@@ -35,6 +35,10 @@ struct Record {
     id: String,
     counter: String,
     device: String,
+    /// The version ids below it, the nearest first.
+    below: Vec<String>,
+    /// Its own version id.
+    version: String,
     nonce: String,
     envelope_len: usize,
     envelope_sha256: String,
@@ -105,8 +109,10 @@ fn every_record_seals_to_the_same_bytes_and_opens() {
         let edit = Edit {
             counter: row.counter.parse().unwrap(),
             device: uuid(&row.device),
+            below: row.below.iter().map(|id| bytes(id).try_into().unwrap()).collect(),
             body: Zeroizing::new(body),
         };
+        assert_eq!(hex(&edit.version()), row.version, "{}", row.name);
         let key = key(&vectors, &row.product);
         let nonce: [u8; 24] = bytes(&row.nonce).try_into().unwrap();
         let sealed = seal_with_nonce(&key, uuid(&row.id), &edit, &nonce).unwrap();

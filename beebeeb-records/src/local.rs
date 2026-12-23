@@ -10,7 +10,7 @@ use uuid::Uuid;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::RecordsError;
-use crate::seal::{Product, VERSION};
+use crate::seal::{Edit, MAX_BELOW, Product, VERSION, VersionId, version_id};
 
 pub(crate) type Body = Zeroizing<Vec<u8>>;
 
@@ -20,8 +20,8 @@ pub struct Row {
     pub id: Uuid,
     /// The product's own bytes; `None`: deleted here.
     pub body: Option<Vec<u8>>,
-    /// Bytes of this crate; empty for a new row. They hold a readable copy of the last body this device and the account
-    /// agreed on, also while `body` is `None`: protect them exactly like `body` (same encryption, same file protection,
+    /// Bytes of this crate; empty for a new row. They hold readable copies of the last body this device and the account
+    /// agreed on and of what was sent since without an answer, also while `body` is `None`: protect them exactly like `body` (same encryption, same file protection,
     /// never in a log).
     pub sync: Vec<u8>,
 }
@@ -39,58 +39,125 @@ impl std::fmt::Debug for Row {
     }
 }
 
+/// A version this device sent and that nobody has answered for: it may be on the account, and somebody may have built on it.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Tried {
+    pub version: VersionId,
+    pub body: Body,
+}
+
 /// What this device knows about one record on the account.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct Mark {
     /// The revision to build the next write on; 0: the account does not have it.
     pub revision: i64,
-    /// The edit counter of the version on which this device and the account last agreed.
+    /// The highest edit counter of the versions on which this device and the account agreed.
     pub seen: u64,
     /// The highest edit counter this device has sent, also when no answer came. Only to recognise an own write: it is no
     /// part of the next counter.
     pub used: u64,
     /// The body on which this device and the account last agreed.
     pub agreed: Option<Body>,
-    /// The account does not hold `agreed` (any more): it has to be sent, also when nobody changes it here.
+    /// Every version that what is here came after, the nearest first, `MAX_BELOW` at most. While `agreed` is there, the first
+    /// one is its version. This is what tells an old copy from an edit that nobody here has seen, in every store.
+    pub known: Vec<VersionId>,
+    /// What went out since and got no answer, the newest last, `MAX_TRIED` at most.
+    pub tried: Vec<Tried>,
+    /// The account does not hold `agreed` (any more), or it has something this app could not take in: it has to be sent, also
+    /// when nobody changes it here.
     pub resend: bool,
-    /// What the account has need not be built on `agreed`: whoever wrote it may never have seen that. So it is no newer
-    /// version of what is here, and `agreed` is no base for a merge. Never without `resend`.
+    /// What the account has need not be built on `agreed`: whoever wrote it may never have seen that. It decides only when
+    /// the list in a version is full and cannot say it. Never without `resend`.
     pub forked: bool,
+    /// A delete went out and nobody has answered for it. When the person took it back, the account may still do it.
+    pub delete_tried: bool,
 }
 
 const AGREED: u8 = 1;
 const RESEND: u8 = 2;
 const FORKED: u8 = 4;
+const DELETE_TRIED: u8 = 8;
 
-const MARK_VERSION: u8 = 1;
-const MARK_HEAD: usize = 1 + 8 + 8 + 8 + 1;
+/// How many unanswered versions keep their body. A run reads before it sends, so one is enough unless a request is on its way
+/// for longer than the run that sent it.
+const MAX_TRIED: usize = 2;
+
+/// 1 was never released.
+const MARK_VERSION: u8 = 2;
+
+/// Reads what `to_bytes` wrote, and nothing else.
+struct Bytes<'a>(&'a [u8]);
+
+impl<'a> Bytes<'a> {
+    fn take(&mut self, count: usize) -> Result<&'a [u8], RecordsError> {
+        if self.0.len() < count {
+            return Err(RecordsError::BadState);
+        }
+        let (head, tail) = self.0.split_at(count);
+        self.0 = tail;
+        Ok(head)
+    }
+
+    fn array<const N: usize>(&mut self) -> Result<[u8; N], RecordsError> {
+        let mut out = [0u8; N];
+        out.copy_from_slice(self.take(N)?);
+        Ok(out)
+    }
+
+    fn count(&mut self, most: usize) -> Result<usize, RecordsError> {
+        let [count] = self.array()?;
+        let count = usize::from(count);
+        if count > most {
+            return Err(RecordsError::BadState);
+        }
+        Ok(count)
+    }
+}
 
 impl Mark {
     pub(crate) fn from_bytes(bytes: &[u8]) -> Result<Self, RecordsError> {
         if bytes.is_empty() {
             return Ok(Self::default());
         }
-        if bytes.len() < MARK_HEAD || bytes[0] != MARK_VERSION {
+        let mut rest = Bytes(bytes);
+        if rest.array()? != [MARK_VERSION] {
             return Err(RecordsError::BadState);
         }
-        let number = |at: usize| {
-            let mut value = [0u8; 8];
-            value.copy_from_slice(&bytes[at..at + 8]);
-            value
-        };
-        let revision = i64::from_be_bytes(number(1));
-        let (flags, body) = (bytes[25], &bytes[MARK_HEAD..]);
-        let agreed = (flags & AGREED != 0).then(|| Zeroizing::new(body.to_vec()));
-        if revision < 0 || flags & !(AGREED | RESEND | FORKED) != 0 || (agreed.is_none() && !body.is_empty()) {
+        let revision = i64::from_be_bytes(rest.array()?);
+        let seen = u64::from_be_bytes(rest.array()?);
+        let used = u64::from_be_bytes(rest.array()?);
+        let [flags] = rest.array()?;
+        let mut known = Vec::new();
+        for _ in 0..rest.count(MAX_BELOW)? {
+            known.push(rest.array()?);
+        }
+        let mut tried = Vec::new();
+        for _ in 0..rest.count(MAX_TRIED)? {
+            let version = rest.array()?;
+            let length = usize::try_from(u32::from_be_bytes(rest.array()?)).map_err(|_| RecordsError::BadState)?;
+            tried.push(Tried {
+                version,
+                body: Zeroizing::new(rest.take(length)?.to_vec()),
+            });
+        }
+        let agreed = (flags & AGREED != 0).then(|| Zeroizing::new(rest.0.to_vec()));
+        if revision < 0
+            || flags & !(AGREED | RESEND | FORKED | DELETE_TRIED) != 0
+            || (agreed.is_none() && !rest.0.is_empty())
+            || (agreed.is_some() && known.is_empty())
+        {
             return Err(RecordsError::BadState);
         }
         Ok(Self {
             revision,
-            seen: u64::from_be_bytes(number(9)),
-            used: u64::from_be_bytes(number(17)),
+            seen,
+            used,
             agreed,
+            known,
+            tried,
             resend: flags & RESEND != 0,
             forked: flags & FORKED != 0,
+            delete_tried: flags & DELETE_TRIED != 0,
         })
     }
 
@@ -98,17 +165,108 @@ impl Mark {
         if *self == Self::default() {
             return Vec::new();
         }
-        let mut out = Vec::with_capacity(MARK_HEAD + self.agreed.as_ref().map_or(0, |body| body.len()));
+        let bodies: usize = self.tried.iter().map(|tried| 12 + tried.body.len()).sum();
+        // Reserved at once: growing would leave a copy of a body behind.
+        let mut out = Vec::with_capacity(
+            28 + self.known.len() * size_of::<VersionId>() + bodies + self.agreed.as_ref().map_or(0, |body| body.len()),
+        );
         out.push(MARK_VERSION);
         out.extend_from_slice(&self.revision.to_be_bytes());
         out.extend_from_slice(&self.seen.to_be_bytes());
         out.extend_from_slice(&self.used.to_be_bytes());
         let flag = |on: bool, flag: u8| if on { flag } else { 0 };
-        out.push(flag(self.agreed.is_some(), AGREED) | flag(self.resend, RESEND) | flag(self.forked, FORKED));
+        out.push(
+            flag(self.agreed.is_some(), AGREED)
+                | flag(self.resend, RESEND)
+                | flag(self.forked, FORKED)
+                | flag(self.delete_tried, DELETE_TRIED),
+        );
+        // Both lists are short: `MAX_BELOW` and `MAX_TRIED`. A body that was sent fits in an envelope.
+        out.push(self.known.len() as u8);
+        for version in &self.known {
+            out.extend_from_slice(version);
+        }
+        out.push(self.tried.len() as u8);
+        for tried in &self.tried {
+            out.extend_from_slice(&tried.version);
+            out.extend_from_slice(&(tried.body.len() as u32).to_be_bytes());
+            out.extend_from_slice(&tried.body);
+        }
         if let Some(body) = &self.agreed {
             out.extend_from_slice(body);
         }
         out
+    }
+
+    /// The version of `agreed`.
+    pub(crate) fn agreed_version(&self) -> Option<VersionId> {
+        self.agreed.as_ref().and(self.known.first().copied())
+    }
+
+    /// `edit` is on the account at this revision, and what is here came after it. Nothing older is waiting for an answer then:
+    /// a write is only taken on top of the version it names.
+    pub(crate) fn agree(&mut self, edit: &Edit, revision: i64) {
+        let version = edit.version();
+        let tried = self.tried.iter().rev().map(|tried| tried.version);
+        let mut known = Vec::with_capacity(MAX_BELOW);
+        let mut add = |id: VersionId| {
+            if known.len() < MAX_BELOW && !known.contains(&id) {
+                known.push(id);
+            }
+        };
+        add(version);
+        tried.for_each(&mut add);
+        // Two pasts can come together here, so the nearest of both go first.
+        for at in 0..MAX_BELOW {
+            for past in [&edit.below, &self.known] {
+                if let Some(id) = past.get(at) {
+                    add(*id);
+                }
+            }
+        }
+        self.known = known;
+        self.tried.clear();
+        self.revision = revision;
+        self.seen = self.seen.max(edit.counter);
+        self.agreed = Some(edit.body.clone());
+        self.resend = false;
+        self.forked = false;
+        self.delete_tried = false;
+    }
+
+    /// What `body` is sent as, and the mark remembers that it went out. `edited`: it is not `agreed` as it was.
+    pub(crate) fn send(&mut self, body: &Body, edited: bool, account: i64, device: Uuid) -> Edit {
+        // Sent again as it was: the same version keeps its counter.
+        let counter = if edited {
+            self.next_counter(account)
+        } else {
+            self.seen.max(1)
+        };
+        let version = version_id(counter, body);
+        let tried = self.tried.iter().rev().map(|tried| &tried.version);
+        let mut below: Vec<VersionId> = Vec::with_capacity(MAX_BELOW);
+        for id in tried.chain(&self.known) {
+            if below.len() < MAX_BELOW && *id != version && !below.contains(id) {
+                below.push(*id);
+            }
+        }
+        self.used = self.used.max(counter);
+        if self.agreed_version() != Some(version) {
+            self.tried.retain(|tried| tried.version != version);
+            if self.tried.len() == MAX_TRIED {
+                self.tried.remove(0);
+            }
+            self.tried.push(Tried {
+                version,
+                body: body.clone(),
+            });
+        }
+        Edit {
+            counter,
+            device,
+            below,
+            body: body.clone(),
+        }
     }
 
     /// The counter of the next edit this device sends. `account` is the highest revision this device ever saw there: it
@@ -118,7 +276,7 @@ impl Mark {
     /// higher counter in every run, far above the revision of the account; after a delete the real new edit of another
     /// device, which starts at that revision, would then look old. Without it a counter is never above the revision its
     /// version is stored at, so whatever is written later has a higher one.
-    pub(crate) fn next_counter(&self, account: i64) -> u64 {
+    fn next_counter(&self, account: i64) -> u64 {
         let account = u64::try_from(account).unwrap_or(0);
         self.seen.max(account).saturating_add(1)
     }
@@ -153,23 +311,42 @@ impl Local {
         self.body.is_none() || self.body != self.mark.agreed
     }
 
-    /// The account does not have this row as it is here.
-    pub(crate) fn waiting(&self) -> bool {
-        self.edited() || self.mark.resend
+    /// Changed or deleted here, or put back to what both agreed on after a change or a delete went out that nobody answered
+    /// for. The account may have that change, so putting it back is a change too: it is sent, and the answer settles it.
+    pub(crate) fn changed(&self) -> bool {
+        self.edited()
+            || self.mark.delete_tried
+            || self
+                .mark
+                .tried
+                .iter()
+                .any(|tried| Some(&tried.body) != self.body.as_ref())
     }
 
-    /// Made and deleted here before the account ever heard of it.
+    /// The account does not have this row as it is here, or nobody knows whether it does.
+    pub(crate) fn waiting(&self) -> bool {
+        self.changed() || self.mark.resend
+    }
+
+    /// Made and deleted here before the account ever heard of it. `resend` without anything agreed: the account has this
+    /// record, only not in a form this app could take in, so the delete has to go out.
     pub(crate) fn never_left(&self) -> bool {
-        self.body.is_none() && self.mark.revision == 0 && self.mark.used == 0 && self.mark.agreed.is_none()
+        self.body.is_none()
+            && self.mark.revision == 0
+            && self.mark.used == 0
+            && self.mark.agreed.is_none()
+            && !self.mark.resend
     }
 
     /// The account does not have it any more, and it should get it (again) as new. The counters stay, and so does the
     /// body both sides agreed on: it tells what was changed here since. When another device brings the record back
-    /// first, nobody knows whether that is built on it.
+    /// first, only the list in that version can tell whether it is built on it.
     pub(crate) fn as_new(&mut self) {
         self.mark.revision = 0;
         self.mark.resend = self.mark.agreed.is_some();
         self.mark.forked = self.mark.resend;
+        // A delete that is still on its way names a revision that is gone.
+        self.mark.delete_tried = false;
     }
 }
 
@@ -339,8 +516,19 @@ mod tests {
             seen: 7,
             used: 9,
             agreed: agreed.map(|body| Zeroizing::new(body.to_vec())),
-            resend: false,
-            forked: false,
+            known: vec![version_id(7, agreed.unwrap_or_default()), [5; 8]],
+            ..Mark::default()
+        }
+    }
+
+    fn body(text: &[u8]) -> Body {
+        Zeroizing::new(text.to_vec())
+    }
+
+    fn tried(text: &[u8]) -> Tried {
+        Tried {
+            version: version_id(8, text),
+            body: body(text),
         }
     }
 
@@ -354,7 +542,18 @@ mod tests {
             forked: true,
             ..again.clone()
         };
+        let out = Mark {
+            tried: vec![tried(b""), tried(b"sent")],
+            delete_tried: true,
+            ..mark(Some(b"body"))
+        };
+        let full = Mark {
+            known: (0..MAX_BELOW).map(|n| [n as u8; 8]).collect(),
+            ..out.clone()
+        };
         for mark in [
+            out.clone(),
+            full,
             mark(None),
             mark(Some(b"")),
             mark(Some(b"body")),
@@ -367,14 +566,30 @@ mod tests {
         assert!(Mark::default().to_bytes().is_empty());
         let good = mark(None).to_bytes();
         let mut version = good.clone();
-        version[0] = 2;
+        version[0] = 1;
         let mut flag = good.clone();
-        flag[25] = 8;
+        flag[25] = 16;
+        let mut many = good.clone();
+        many[26] = 17;
+        let mut nothing_known = good[..26].to_vec();
+        nothing_known[25] = AGREED;
+        nothing_known.extend_from_slice(&[0, 0, 1]);
+        let mut cut = out.to_bytes();
+        cut.truncate(28 + 16 + 12 + 5);
         let mut negative = good.clone();
         negative[1] = 0xff;
         let mut longer = good.clone();
         longer.push(1);
-        for bad in [&good[..10], &version, &flag, &negative, &longer] {
+        for bad in [
+            &good[..10],
+            &version,
+            &flag,
+            &negative,
+            &longer,
+            &many,
+            &nothing_known,
+            &cut,
+        ] {
             assert!(Mark::from_bytes(bad).is_err());
         }
     }
@@ -390,6 +605,85 @@ mod tests {
             ..Mark::default()
         };
         assert_eq!(last.next_counter(0), u64::MAX);
+    }
+
+    #[test]
+    fn what_is_sent_names_everything_below_it_and_is_remembered_until_an_answer() {
+        let me = Uuid::from_bytes([1; 16]);
+        let mut mark = mark(Some(b"a"));
+        let past = mark.known.clone();
+        let first = mark.send(&body(b"b"), true, 0, me);
+        assert_eq!((first.counter, &first.below), (8, &past));
+        assert_eq!(mark.used, 9);
+        // The same once more is the same version, a next one is built on it, and the oldest makes room.
+        assert_eq!(mark.send(&body(b"b"), true, 0, me).version(), first.version());
+        assert_eq!(mark.tried.len(), 1);
+        let second = mark.send(&body(b"c"), true, 20, me);
+        assert_eq!((second.counter, second.below[0]), (21, first.version()));
+        assert_eq!(second.below[1..], past);
+        let third = mark.send(&body(b"d"), true, 20, me);
+        assert_eq!(mark.tried.len(), MAX_TRIED);
+        assert!(mark.tried.iter().all(|tried| tried.version != first.version()));
+
+        mark.agree(&third, 50);
+        assert!(mark.tried.is_empty());
+        assert_eq!(mark.known[..2], [third.version(), second.version()]);
+        assert!(past.iter().all(|id| mark.known.contains(id)));
+        assert_eq!((mark.revision, mark.seen, mark.used), (50, 21, 21));
+        // As it was: the same version, and no try that is worth remembering.
+        let again = mark.send(&body(b"d"), false, 99, me);
+        assert_eq!(again.version(), third.version());
+        assert!(!again.below.contains(&third.version()) && mark.tried.is_empty());
+    }
+
+    #[test]
+    fn two_pasts_come_together_with_the_nearest_of_both_first() {
+        let past = |from: u8| (0..MAX_BELOW as u8).map(|n| [from + n; 8]).collect::<Vec<_>>();
+        let mut mark = Mark {
+            known: past(0),
+            ..mark(Some(b"a"))
+        };
+        let edit = Edit {
+            counter: 3,
+            device: Uuid::nil(),
+            below: past(100),
+            body: body(b"x"),
+        };
+        mark.agree(&edit, 4);
+        assert_eq!(mark.known.len(), MAX_BELOW);
+        assert_eq!(mark.known[..5], [edit.version(), [100; 8], [0; 8], [101; 8], [1; 8]]);
+        // The counter does not go down.
+        assert_eq!(mark.seen, 7);
+    }
+
+    #[test]
+    fn what_was_put_back_after_an_unanswered_change_or_delete_waits() {
+        let row = |mark: Mark| Local {
+            body: Some(body(b"a")),
+            mark,
+        };
+        assert!(!row(mark(Some(b"a"))).waiting());
+        let changed = Mark {
+            tried: vec![tried(b"b")],
+            ..mark(Some(b"a"))
+        };
+        assert!(row(changed.clone()).changed() && !row(changed).edited());
+        let deleted = Mark {
+            delete_tried: true,
+            ..mark(Some(b"a"))
+        };
+        assert!(row(deleted.clone()).changed() && !row(deleted).edited());
+    }
+
+    #[test]
+    fn a_delete_of_what_this_app_could_not_take_in_is_sent() {
+        let mut row = Local {
+            body: None,
+            mark: Mark::default(),
+        };
+        assert!(row.never_left());
+        row.mark.resend = true;
+        assert!(!row.never_left() && row.waiting());
     }
 
     #[test]
