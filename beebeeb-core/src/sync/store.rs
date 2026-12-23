@@ -240,6 +240,7 @@ mod incremental_tests {
             has_preview: false,
             preview_format: None,
             preview_px: None,
+            preview_sealed: None,
             updated_at: Utc::now(),
         }
     }

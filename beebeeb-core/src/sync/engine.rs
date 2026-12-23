@@ -645,6 +645,7 @@ impl SyncEngine {
             has_preview: payload.get("has_preview").and_then(Value::as_bool).unwrap_or(false),
             preview_format: string_field(payload, "preview_format"),
             preview_px: preview_px_field(payload),
+            preview_sealed: string_field(payload, "preview_sealed"),
         };
 
         self.state.tree.insert(id, node.clone());
@@ -662,6 +663,10 @@ impl SyncEngine {
             node.size_bytes = size;
         }
         if let Some(version) = payload.get("version_number").and_then(|v| v.as_i64()) {
+            // A sealed preview shows the picture of the version it was made for.
+            if node.version_number != version as i32 {
+                node.preview_sealed = None;
+            }
             node.version_number = version as i32;
         }
         if let Some(hash) = string_field(payload, "content_hash") {
@@ -672,6 +677,9 @@ impl SyncEngine {
             node.has_preview = has_preview;
             node.preview_format = string_field(payload, "preview_format");
             node.preview_px = preview_px_field(payload);
+        }
+        if let Some(has_thumbnail) = payload.get("has_thumbnail").and_then(Value::as_bool) {
+            node.has_thumbnail = has_thumbnail;
         }
         node.updated_at = Utc::now();
         Some(SyncEvent::FileUpdated { node: node.clone() })

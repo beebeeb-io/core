@@ -193,6 +193,7 @@ pub fn local_remember_listed(
                     .get("preview_px")
                     .and_then(Value::as_i64)
                     .and_then(|px| i32::try_from(px).ok()),
+                preview_sealed: text("preview_sealed"),
             }
         })
         .collect();
@@ -219,6 +220,7 @@ fn stored_record(row: &beebeeb_store::Node) -> Result<FileRecord, FileServiceErr
         ("has_preview", Value::from(node.has_preview)),
         ("preview_format", Value::from(node.preview_format)),
         ("preview_px", Value::from(node.preview_px)),
+        ("preview_sealed", Value::from(node.preview_sealed)),
     ];
     Ok(FileRecord {
         wire: FileEntry {

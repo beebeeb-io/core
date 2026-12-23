@@ -250,6 +250,7 @@ async fn files_app_cannot_delete_a_device_backup_that_the_app_may_delete() {
         has_preview: false,
         preview_format: None,
         preview_px: None,
+        preview_sealed: None,
     };
     engine
         .apply_complete_snapshot(CompleteSnapshot::new(vec![node], SyncPosition::default()).unwrap())

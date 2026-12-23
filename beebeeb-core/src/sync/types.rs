@@ -57,6 +57,9 @@ pub struct TreeNode {
     pub preview_format: Option<String>,
     #[serde(default)]
     pub preview_px: Option<i32>,
+    /// The sealed BlurHash next to the thumbnail ([`crate::photo_preview`]).
+    #[serde(default)]
+    pub preview_sealed: Option<String>,
 }
 
 /// A server-assigned op streamed via SSE or fetched via `GET /sync/ops`.

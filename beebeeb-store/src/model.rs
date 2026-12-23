@@ -21,7 +21,7 @@ pub struct Node {
     pub managed_by: Option<String>,
 }
 
-/// What a server listing said about a node. `managed_by` and `system_role` are taken as said; for
+/// What a server listing said about a node. `managed_by`, `system_role` and `preview_sealed` are taken as said; for
 /// the others `None` leaves what the store holds.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ListedFacts {
@@ -34,6 +34,7 @@ pub struct ListedFacts {
     pub has_preview: Option<bool>,
     pub preview_format: Option<String>,
     pub preview_px: Option<i32>,
+    pub preview_sealed: Option<String>,
 }
 
 /// Files and their bytes in one group of the storage page.
