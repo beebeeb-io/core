@@ -1200,9 +1200,9 @@ fn two_edits_that_say_the_same_with_one_counter_are_not_taken_for_one() {
     }
     server.put_back(empty);
     b.set(one, "one n");
-    for device in [&mut b, &mut a, &mut b] {
-        device.sync_fine(&mut server);
-    }
+    b.sync_fine(&mut server);
+    a.sync_fine(&mut server);
+    b.sync_fine(&mut server);
     b.set(one, "one");
     b.sync_fine(&mut server);
     rest(&mut server, &mut [&mut a, &mut b]);
