@@ -879,8 +879,15 @@ impl BackupService {
         for outcome in self.uploads.pending_backup_outcomes()? {
             match outcome.kind {
                 BackupUploadOutcomeKind::Completed => {
-                    self.upload_completed(&outcome.local_identifier, &outcome.file_id)
-                        .await?;
+                    // Until the server took it the asset stays queued, so it is not uploaded
+                    // again, and the next pass sends it again.
+                    if self
+                        .upload_completed(&outcome.local_identifier, &outcome.file_id)
+                        .await
+                        .is_err()
+                    {
+                        continue;
+                    }
                 }
                 BackupUploadOutcomeKind::Failed | BackupUploadOutcomeKind::Cancelled => {
                     self.manifest
