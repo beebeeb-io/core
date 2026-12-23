@@ -616,6 +616,23 @@ impl AuthServiceHandle {
             .map_err(map_account_change_error)
     }
 
+    /// `request_account_deletion` for a person who was told that their plan renews through a store
+    /// and goes on, after `ServiceError::StoreRenewalUnconfirmed`.
+    pub fn request_account_deletion_knowing_store_renewal(
+        &self,
+        password: String,
+        authenticator_code: Option<String>,
+    ) -> Result<(), ServiceError> {
+        self.root
+            .runtime
+            .block_on(self.root.client.request_account_deletion_with(
+                Zeroizing::new(password),
+                authenticator_code,
+                true,
+            ))
+            .map_err(map_account_change_error)
+    }
+
     pub fn signup(
         &self,
         email: String,

@@ -1060,6 +1060,14 @@ external fun uniffi_beebeeb_uniffi_checksum_func_backup_stop_words(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_normalize_email(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_catalog_request(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_default_catalog(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_offers_merge(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_parse_catalog(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_passkey_assertion_finish_body(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_passkey_escrow_body(
@@ -1420,6 +1428,8 @@ external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_change_pass
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_account(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_account_knowing_store_renewal(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_cancel(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_confirm(
@@ -1647,6 +1657,8 @@ external fun uniffi_beebeeb_uniffi_checksum_method_authservicehandle_install_rec
 external fun uniffi_beebeeb_uniffi_checksum_method_authservicehandle_remove_authenticator(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_authservicehandle_request_account_deletion(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_authservicehandle_request_account_deletion_knowing_store_renewal(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_authservicehandle_setup_authenticator(
 ): Short
@@ -2498,6 +2510,8 @@ external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_change_password(`
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_delete_account(`ptr`: Long,`password`: RustBuffer.ByValue,`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_delete_account_knowing_store_renewal(`ptr`: Long,`password`: RustBuffer.ByValue,`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_delete_cancel(`ptr`: Long,`linkToken`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_delete_confirm(`ptr`: Long,`linkToken`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -2839,6 +2853,8 @@ external fun uniffi_beebeeb_uniffi_fn_method_authservicehandle_install_recovered
 external fun uniffi_beebeeb_uniffi_fn_method_authservicehandle_remove_authenticator(`ptr`: Long,`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 external fun uniffi_beebeeb_uniffi_fn_method_authservicehandle_request_account_deletion(`ptr`: Long,`password`: RustBuffer.ByValue,`authenticatorCode`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_beebeeb_uniffi_fn_method_authservicehandle_request_account_deletion_knowing_store_renewal(`ptr`: Long,`password`: RustBuffer.ByValue,`authenticatorCode`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 external fun uniffi_beebeeb_uniffi_fn_method_authservicehandle_setup_authenticator(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
@@ -3402,6 +3418,14 @@ external fun uniffi_beebeeb_uniffi_fn_func_backup_stop_words(`reason`: RustBuffe
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_normalize_email(`raw`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_func_catalog_request(uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_func_default_catalog(uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_func_offers_merge(`catalogJson`: RustBuffer.ByValue,`source`: RustBuffer.ByValue,`app`: RustBuffer.ByValue,`storeProductsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_func_parse_catalog(`response`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_passkey_assertion_finish_body(`startJson`: RustBuffer.ByValue,`assertionJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_passkey_escrow_body(`credentialId`: RustBuffer.ByValue,`blob`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -3799,6 +3823,18 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_normalize_email() != 54107.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_catalog_request() != 43284.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_default_catalog() != 19236.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_offers_merge() != 57494.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_parse_catalog() != 7620.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_passkey_assertion_finish_body() != 150.toShort()) {
@@ -4341,6 +4377,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_account() != 7761.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_account_knowing_store_renewal() != 19432.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_cancel() != 12469.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -4681,6 +4720,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_authservicehandle_request_account_deletion() != 54196.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_authservicehandle_request_account_deletion_knowing_store_renewal() != 51238.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_authservicehandle_setup_authenticator() != 21669.toShort()) {
@@ -5840,6 +5882,12 @@ public interface AccountFlowHandleInterface {
     fun `deleteAccount`(`password`: kotlin.String, `code`: kotlin.String?): AccountFlowStep
     
     /**
+     * `delete_account` for a person who was told that their plan renews through a store and goes
+     * on, after the error code `store_renewal_unconfirmed`.
+     */
+    fun `deleteAccountKnowingStoreRenewal`(`password`: kotlin.String, `code`: kotlin.String?): AccountFlowStep
+    
+    /**
      * Undo a scheduled deletion with the same link.
      */
     fun `deleteCancel`(`linkToken`: kotlin.String): AccountFlowStep
@@ -6041,6 +6089,24 @@ open class AccountFlowHandle: Disposable, AutoCloseable, AccountFlowHandleInterf
     callWithHandle {
     uniffiRustCallWithError(AccountFlowFfiException) { _status ->
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_accountflowhandle_delete_account(
+        it,
+        FfiConverterString.lower(`password`),FfiConverterOptionalString.lower(`code`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * `delete_account` for a person who was told that their plan renews through a store and goes
+     * on, after the error code `store_renewal_unconfirmed`.
+     */
+    @Throws(AccountFlowFfiException::class)override fun `deleteAccountKnowingStoreRenewal`(`password`: kotlin.String, `code`: kotlin.String?): AccountFlowStep {
+            return FfiConverterTypeAccountFlowStep.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AccountFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_accountflowhandle_delete_account_knowing_store_renewal(
         it,
         FfiConverterString.lower(`password`),FfiConverterOptionalString.lower(`code`),_status)
 }
@@ -7908,6 +7974,12 @@ public interface AuthServiceHandleInterface {
     
     fun `requestAccountDeletion`(`password`: kotlin.String, `authenticatorCode`: kotlin.String?)
     
+    /**
+     * `request_account_deletion` for a person who was told that their plan renews through a store
+     * and goes on, after `ServiceError::StoreRenewalUnconfirmed`.
+     */
+    fun `requestAccountDeletionKnowingStoreRenewal`(`password`: kotlin.String, `authenticatorCode`: kotlin.String?)
+    
     fun `setupAuthenticator`(): AuthenticatorEnrollmentHandle
     
     fun `signup`(`email`: kotlin.String, `configuration`: SignupConfiguration): SignupServiceHandle
@@ -8157,6 +8229,23 @@ open class AuthServiceHandle: Disposable, AutoCloseable, AuthServiceHandleInterf
     callWithHandle {
     uniffiRustCallWithError(ServiceException) { _status ->
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_authservicehandle_request_account_deletion(
+        it,
+        FfiConverterString.lower(`password`),FfiConverterOptionalString.lower(`authenticatorCode`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * `request_account_deletion` for a person who was told that their plan renews through a store
+     * and goes on, after `ServiceError::StoreRenewalUnconfirmed`.
+     */
+    @Throws(ServiceException::class)override fun `requestAccountDeletionKnowingStoreRenewal`(`password`: kotlin.String, `authenticatorCode`: kotlin.String?)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(ServiceException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_authservicehandle_request_account_deletion_knowing_store_renewal(
         it,
         FfiConverterString.lower(`password`),FfiConverterOptionalString.lower(`authenticatorCode`),_status)
 }
@@ -40811,6 +40900,71 @@ public object FfiConverterTypeNetworkSignal: FfiConverterRustBuffer<NetworkSigna
 
 
 
+sealed class OffersFfiException: kotlin.Exception() {
+    
+    /**
+     * `code` is `bad_source`, `bad_products`, `bad_catalog` or `http`.
+     */
+    class Offers(
+        
+        val `code`: kotlin.String
+        ) : OffersFfiException() {
+        override val message
+            get() = "code=${ `code` }"
+    }
+    
+
+    
+
+
+    companion object ErrorHandler : UniffiRustCallStatusErrorHandler<OffersFfiException> {
+        override fun lift(error_buf: RustBuffer.ByValue): OffersFfiException = FfiConverterTypeOffersFfiError.lift(error_buf)
+    }
+
+    
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeOffersFfiError : FfiConverterRustBuffer<OffersFfiException> {
+    override fun read(buf: ByteBuffer): OffersFfiException {
+        
+
+        return when(buf.getInt()) {
+            1 -> OffersFfiException.Offers(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: OffersFfiException): ULong {
+        return when(value) {
+            is OffersFfiException.Offers -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.`code`)
+            )
+        }
+    }
+
+    override fun write(value: OffersFfiException, buf: ByteBuffer) {
+        when(value) {
+            is OffersFfiException.Offers -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.`code`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+
+}
+
+
+
+
+
 /**
  * Errors from the signup ceremony. Distinct from [`CryptoError`] so the UI can
  * branch on the cause (too short, breached, wrong word) without parsing text.
@@ -41699,6 +41853,17 @@ sealed class ServiceException: kotlin.Exception() {
             get() = ""
     }
     
+    /**
+     * The delete request was refused because the plan renews through a store, and deleting the
+     * account does not stop that. Nothing was sent. Tell the person; when they go on, call the
+     * `..._knowing_store_renewal` version. Only when the server lets them go on.
+     */
+    class StoreRenewalUnconfirmed(
+        ) : ServiceException() {
+        override val message
+            get() = ""
+    }
+    
 
     
 
@@ -41754,6 +41919,7 @@ public object FfiConverterTypeServiceError : FfiConverterRustBuffer<ServiceExcep
                 )
             24 -> ServiceException.ScreenLocked()
             25 -> ServiceException.VaultClosed()
+            26 -> ServiceException.StoreRenewalUnconfirmed()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -41863,6 +42029,10 @@ public object FfiConverterTypeServiceError : FfiConverterRustBuffer<ServiceExcep
                 4UL
             )
             is ServiceException.VaultClosed -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is ServiceException.StoreRenewalUnconfirmed -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
@@ -41977,6 +42147,10 @@ public object FfiConverterTypeServiceError : FfiConverterRustBuffer<ServiceExcep
                 buf.putInt(25)
                 Unit
             }
+            is ServiceException.StoreRenewalUnconfirmed -> {
+                buf.putInt(26)
+                Unit
+            }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
     }
 
@@ -42011,7 +42185,8 @@ enum class ServiceErrorKind {
     EMAIL_NOT_SENT,
     SHARE_REFUSED,
     SCREEN_LOCKED,
-    VAULT_CLOSED;
+    VAULT_CLOSED,
+    STORE_RENEWAL_UNCONFIRMED;
 
     
 
@@ -47232,6 +47407,62 @@ public typealias FfiConverterTypeSecretString = FfiConverterString
     UniffiLib.uniffi_beebeeb_uniffi_fn_func_normalize_email(
     
         FfiConverterString.lower(`raw`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The request for the public plan catalog.
+         */ fun `catalogRequest`(): AuthHttpRequest {
+            return FfiConverterTypeAuthHttpRequest.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_catalog_request(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * The built-in catalog, as JSON.
+         */ fun `defaultCatalog`(): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_default_catalog(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * Merge a catalog with the store's products. `source` is "default", "cache" or "server";
+         * `app` is the app id (`pass-ios`, `mobile-ios`); `store_products_json` is a JSON array of
+         * `{product_id, price, currency, display_price, trial_days}`. Returns the Offers JSON.
+         */
+    @Throws(OffersFfiException::class) fun `offersMerge`(`catalogJson`: kotlin.String, `source`: kotlin.String, `app`: kotlin.String, `storeProductsJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(OffersFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_offers_merge(
+    
+        FfiConverterString.lower(`catalogJson`),FfiConverterString.lower(`source`),FfiConverterString.lower(`app`),FfiConverterString.lower(`storeProductsJson`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The catalog JSON from the answer to [`catalog_request`].
+         */
+    @Throws(OffersFfiException::class) fun `parseCatalog`(`response`: AuthHttpResponse): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(OffersFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_parse_catalog(
+    
+        FfiConverterTypeAuthHttpResponse.lower(`response`),_status)
 }
     )
     }

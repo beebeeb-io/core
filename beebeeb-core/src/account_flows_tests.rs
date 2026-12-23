@@ -543,6 +543,38 @@ fn delete_request_on_a_2fa_account_needs_the_code() {
     );
 }
 
+/// Drives a delete flow by hand to its delete request, and answers that with `refusal`.
+fn refused_delete(mut flow: AccountFlow, refusal: Value) -> (Value, AccountFlowError) {
+    let mut server = MockServer::new(OLD.as_bytes());
+    let mut step = flow.start().unwrap();
+    loop {
+        let Step::Send(request) = step else { panic!("{step:?}") };
+        if request.path == PATH_DELETE_REQUEST {
+            let error = flow.resume(ApiResponse::new(409, refusal)).unwrap_err();
+            return (request.body.clone().unwrap(), error);
+        }
+        let reply = server.send(&request).unwrap();
+        step = flow.resume(reply).unwrap();
+    }
+}
+
+#[test]
+fn a_store_plan_is_told_once_and_then_known() {
+    let asks = json!({ "error": "managed_by_apple", "code": "managed_by_apple", "store_subscription_active": true, "can_continue": true });
+    let (body, error) = refused_delete(AccountFlow::delete_account(OLD, None).unwrap(), asks);
+    assert_eq!(body, json!({}));
+    assert_eq!(error, AccountFlowError::StoreRenewalUnconfirmed);
+    assert_eq!(error.code(), "store_renewal_unconfirmed");
+
+    // A server that does not say `can_continue` keeps today's answer.
+    let (body, error) = refused_delete(
+        AccountFlow::delete_account_with(OLD, Some("123456"), true).unwrap(),
+        json!({ "error": "managed_by_apple", "store_subscription_active": true }),
+    );
+    assert_eq!(body, json!({ "code": "123456", "store_renewal_known": true }));
+    assert_eq!(error, AccountFlowError::Server(409));
+}
+
 #[test]
 fn delete_confirm_and_cancel_take_the_link_token() {
     let mut server = MockServer::new(OLD.as_bytes());

@@ -42,6 +42,10 @@ crate::redacted_debug!(DataExport; show: [id, status]; hide: [download_url]);
 pub struct DeletionRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<Zeroizing<String>>,
+    /// The person knows that a plan bought in a store keeps renewing after the deletion.
+    /// On the wire only when true.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub store_renewal_known: bool,
 }
 
 pub fn setup_totp() -> Endpoint<TotpSetupRequest, TotpSetup> {

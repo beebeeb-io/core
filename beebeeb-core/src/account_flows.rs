@@ -268,6 +268,11 @@ pub enum AccountFlowError {
     LinkInvalid,
     #[error("the request needs a confirmation")]
     ConfirmationRequired,
+    /// The plan renews through a store and deleting the account does not stop it. Tell the
+    /// person; when they go on, start [`AccountFlow::delete_account_with`] with
+    /// `store_renewal_known`. Only when the server lets them go on.
+    #[error("the plan renews through a store")]
+    StoreRenewalUnconfirmed,
 }
 
 impl AccountFlowError {
@@ -293,6 +298,7 @@ impl AccountFlowError {
             Self::SecondFactorRequired => "second_factor_required",
             Self::LinkInvalid => "link_invalid",
             Self::ConfirmationRequired => "confirmation_required",
+            Self::StoreRenewalUnconfirmed => "store_renewal_unconfirmed",
         }
     }
 }
@@ -475,6 +481,7 @@ enum Kind {
     DeleteAccount {
         password: Zeroizing<Vec<u8>>,
         code: Option<Zeroizing<String>>,
+        store_renewal_known: bool,
     },
     TrackingOff {
         password: Zeroizing<Vec<u8>>,
@@ -588,11 +595,15 @@ fn parse_backup_codes(resp: &ApiResponse) -> Result<Zeroizing<Vec<String>>, Acco
     Ok(Zeroizing::new(codes))
 }
 
-/// Delete-request errors: a missing second factor, a wrong code, the mail limit.
+/// Delete-request errors: a missing second factor, a wrong code, a plan that renews through
+/// a store (when the person may go on), the mail limit.
 fn delete_request_error(resp: &ApiResponse, sent_code: bool) -> AccountFlowError {
     let code = resp.error_code().unwrap_or_default();
     match resp.status {
         403 if code == "second_factor_required" => AccountFlowError::SecondFactorRequired,
+        409 if code == "managed_by_apple" && resp.body.get("can_continue").and_then(Value::as_bool) == Some(true) => {
+            AccountFlowError::StoreRenewalUnconfirmed
+        }
         400 | 401 | 422 if sent_code && code != "unauthorized" => AccountFlowError::InvalidCode,
         _ => generic_error(resp),
     }
@@ -783,6 +794,16 @@ impl AccountFlow {
     /// a 6-digit authenticator code or an 8-digit backup code). The server mails a
     /// single-use link; nothing is scheduled until that link is confirmed.
     pub fn delete_account(password: &str, code: Option<&str>) -> Result<Self, AccountFlowError> {
+        Self::delete_account_with(password, code, false)
+    }
+
+    /// [`Self::delete_account`]; `store_renewal_known` says the person was told that their plan
+    /// renews through a store and goes on (after [`AccountFlowError::StoreRenewalUnconfirmed`]).
+    pub fn delete_account_with(
+        password: &str,
+        code: Option<&str>,
+        store_renewal_known: bool,
+    ) -> Result<Self, AccountFlowError> {
         if password.is_empty() {
             return Err(AccountFlowError::WrongPassword);
         }
@@ -793,6 +814,7 @@ impl AccountFlow {
         Ok(Self::with(Kind::DeleteAccount {
             password: Zeroizing::new(password.as_bytes().to_vec()),
             code,
+            store_renewal_known,
         }))
     }
 
@@ -995,12 +1017,19 @@ impl AccountFlow {
                     ApiRequest::new(Method::Post, PATH_TOTP_SETUP, None).gated(token),
                 ))
             }
-            Kind::DeleteAccount { code, .. } => {
+            Kind::DeleteAccount {
+                code,
+                store_renewal_known,
+                ..
+            } => {
                 self.phase = Phase::Final;
-                let body = match code {
+                let mut body = match code {
                     Some(c) => json!({ "code": c.as_str() }),
                     None => json!({}),
                 };
+                if *store_renewal_known {
+                    body["store_renewal_known"] = json!(true);
+                }
                 Ok(Step::Send(
                     ApiRequest::new(Method::Post, PATH_DELETE_REQUEST, Some(body)).gated(token),
                 ))

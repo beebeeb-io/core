@@ -135,9 +135,20 @@ impl AccountFlowJs {
         self.begin(AccountFlow::verify_password(&password))
     }
 
+    /// `storeRenewalKnown`: true after the error `store_renewal_unconfirmed`, when the person was
+    /// told that their plan renews through a store and goes on. Leave it out otherwise.
     #[wasm_bindgen(js_name = deleteAccount)]
-    pub fn delete_account(&mut self, password: String, code: Option<String>) -> Result<JsValue, JsValue> {
-        self.begin(AccountFlow::delete_account(&password, code.as_deref()))
+    pub fn delete_account(
+        &mut self,
+        password: String,
+        code: Option<String>,
+        #[wasm_bindgen(js_name = storeRenewalKnown)] store_renewal_known: Option<bool>,
+    ) -> Result<JsValue, JsValue> {
+        self.begin(AccountFlow::delete_account_with(
+            &password,
+            code.as_deref(),
+            store_renewal_known.unwrap_or(false),
+        ))
     }
 
     #[wasm_bindgen(js_name = deleteConfirm)]

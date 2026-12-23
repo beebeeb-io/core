@@ -43,6 +43,7 @@ pub struct ServerError {
     trial_cap: bool,
     limit_bytes: Option<u64>,
     used_bytes: Option<u64>,
+    can_continue: bool,
 }
 
 impl fmt::Debug for ServerError {
@@ -56,6 +57,7 @@ impl fmt::Debug for ServerError {
             .field("trial_cap", &self.trial_cap)
             .field("limit_bytes", &self.limit_bytes)
             .field("used_bytes", &self.used_bytes)
+            .field("can_continue", &self.can_continue)
             .finish()
     }
 }
@@ -155,6 +157,10 @@ impl ServerError {
             used_bytes: object
                 .and_then(|object| object.get("used_bytes"))
                 .and_then(Value::as_u64),
+            can_continue: matches!(
+                object.and_then(|object| object.get("can_continue")),
+                Some(Value::Bool(true))
+            ),
         }
     }
 
@@ -213,6 +219,13 @@ impl ServerError {
     /// The usage in bytes, when the body carried one.
     pub fn used_bytes(&self) -> Option<u64> {
         self.used_bytes
+    }
+
+    /// True for the delete request's refusal over a plan that renews through a store when the
+    /// server lets the person go on: the same request with `store_renewal_known: true` goes
+    /// through. A server that does not say so means no.
+    pub fn is_store_renewal_unconfirmed(&self) -> bool {
+        self.can_continue && self.is_code("managed_by_apple")
     }
 }
 
