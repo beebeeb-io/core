@@ -22,6 +22,7 @@ mod contacts;
 mod offers;
 mod passkey;
 mod platform_services;
+mod records;
 mod request_seal;
 mod secret_types;
 mod services;
