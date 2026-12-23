@@ -613,26 +613,8 @@ internal open class UniffiForeignFutureResultVoid(
 internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
     fun callback(`callbackData`: Long,`result`: UniffiForeignFutureResultVoid.UniffiByValue,)
 }
-internal interface UniffiCallbackInterfaceDownloadProgressCallbackMethod0 : com.sun.jna.Callback {
-    fun callback(`uniffiHandle`: Long,`chunkIndex`: Int,`totalChunks`: Int,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
-}
-internal interface UniffiCallbackInterfaceDownloadProgressCallbackMethod1 : com.sun.jna.Callback {
-    fun callback(`uniffiHandle`: Long,`outputPath`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
-}
-internal interface UniffiCallbackInterfaceDownloadProgressCallbackMethod2 : com.sun.jna.Callback {
-    fun callback(`uniffiHandle`: Long,`error`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
-}
 internal interface UniffiCallbackInterfaceFileProgressCallbackMethod0 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`chunksCompleted`: Int,`chunksTotal`: Int,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
-}
-internal interface UniffiCallbackInterfaceUploadProgressCallbackMethod0 : com.sun.jna.Callback {
-    fun callback(`uniffiHandle`: Long,`chunkIndex`: Int,`totalChunks`: Int,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
-}
-internal interface UniffiCallbackInterfaceUploadProgressCallbackMethod1 : com.sun.jna.Callback {
-    fun callback(`uniffiHandle`: Long,`fileId`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
-}
-internal interface UniffiCallbackInterfaceUploadProgressCallbackMethod2 : com.sun.jna.Callback {
-    fun callback(`uniffiHandle`: Long,`error`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceAccountDataPurgerCallbackMethod0 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: ByteByReference,uniffiCallStatus: UniffiRustCallStatus,)
@@ -688,31 +670,6 @@ internal interface UniffiCallbackInterfaceChunkTransportMethod2 : com.sun.jna.Ca
 internal interface UniffiCallbackInterfaceImageCodecCallbackMethod0 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`sourcePath`: RustBuffer.ByValue,`maxDimension`: Int,`quality`: Float,`format`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
 }
-@Structure.FieldOrder("uniffiFree", "uniffiClone", "onChunkDecrypted", "onComplete", "onError")
-internal open class UniffiVTableCallbackInterfaceDownloadProgressCallback(
-    @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
-    @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
-    @JvmField internal var `onChunkDecrypted`: UniffiCallbackInterfaceDownloadProgressCallbackMethod0? = null,
-    @JvmField internal var `onComplete`: UniffiCallbackInterfaceDownloadProgressCallbackMethod1? = null,
-    @JvmField internal var `onError`: UniffiCallbackInterfaceDownloadProgressCallbackMethod2? = null,
-) : Structure() {
-    class UniffiByValue(
-        `uniffiFree`: UniffiCallbackInterfaceFree? = null,
-        `uniffiClone`: UniffiCallbackInterfaceClone? = null,
-        `onChunkDecrypted`: UniffiCallbackInterfaceDownloadProgressCallbackMethod0? = null,
-        `onComplete`: UniffiCallbackInterfaceDownloadProgressCallbackMethod1? = null,
-        `onError`: UniffiCallbackInterfaceDownloadProgressCallbackMethod2? = null,
-    ): UniffiVTableCallbackInterfaceDownloadProgressCallback(`uniffiFree`,`uniffiClone`,`onChunkDecrypted`,`onComplete`,`onError`,), Structure.ByValue
-
-   internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceDownloadProgressCallback) {
-        `uniffiFree` = other.`uniffiFree`
-        `uniffiClone` = other.`uniffiClone`
-        `onChunkDecrypted` = other.`onChunkDecrypted`
-        `onComplete` = other.`onComplete`
-        `onError` = other.`onError`
-    }
-
-}
 @Structure.FieldOrder("uniffiFree", "uniffiClone", "onProgress")
 internal open class UniffiVTableCallbackInterfaceFileProgressCallback(
     @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
@@ -729,31 +686,6 @@ internal open class UniffiVTableCallbackInterfaceFileProgressCallback(
         `uniffiFree` = other.`uniffiFree`
         `uniffiClone` = other.`uniffiClone`
         `onProgress` = other.`onProgress`
-    }
-
-}
-@Structure.FieldOrder("uniffiFree", "uniffiClone", "onChunkUploaded", "onComplete", "onError")
-internal open class UniffiVTableCallbackInterfaceUploadProgressCallback(
-    @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
-    @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
-    @JvmField internal var `onChunkUploaded`: UniffiCallbackInterfaceUploadProgressCallbackMethod0? = null,
-    @JvmField internal var `onComplete`: UniffiCallbackInterfaceUploadProgressCallbackMethod1? = null,
-    @JvmField internal var `onError`: UniffiCallbackInterfaceUploadProgressCallbackMethod2? = null,
-) : Structure() {
-    class UniffiByValue(
-        `uniffiFree`: UniffiCallbackInterfaceFree? = null,
-        `uniffiClone`: UniffiCallbackInterfaceClone? = null,
-        `onChunkUploaded`: UniffiCallbackInterfaceUploadProgressCallbackMethod0? = null,
-        `onComplete`: UniffiCallbackInterfaceUploadProgressCallbackMethod1? = null,
-        `onError`: UniffiCallbackInterfaceUploadProgressCallbackMethod2? = null,
-    ): UniffiVTableCallbackInterfaceUploadProgressCallback(`uniffiFree`,`uniffiClone`,`onChunkUploaded`,`onComplete`,`onError`,), Structure.ByValue
-
-   internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceUploadProgressCallback) {
-        `uniffiFree` = other.`uniffiFree`
-        `uniffiClone` = other.`uniffiClone`
-        `onChunkUploaded` = other.`onChunkUploaded`
-        `onComplete` = other.`onComplete`
-        `onError` = other.`onError`
     }
 
 }
@@ -1004,37 +936,11 @@ external fun uniffi_beebeeb_uniffi_checksum_func_ceremony_step_spec_id(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_classify_direct_answer(
 ): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_compute_recovery_check(
-): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_constellation_encode(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_constellation_new_session(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_constellation_verify_code(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_decrypt_blob(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_decrypt_chunk(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_decrypt_metadata(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_decrypt_name(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_decrypt_name_with_mime(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_derive_file_key(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_derive_master_key(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_derive_request_wrap_key(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_derive_sas_bytes(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_derive_share_key(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_derive_x25519_private(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_derive_x25519_public(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_direct_background_put_resource_timeout_ms(
 ): Short
@@ -1068,25 +974,11 @@ external fun uniffi_beebeeb_uniffi_checksum_func_direct_storage_put_total_ms(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_direct_transfer_constants(
 ): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_download_and_decrypt_file(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_encrypt_blob(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_encrypt_chunk(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_encrypt_metadata(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_encrypt_name(
-): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_evaluate_password(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_fit_for_seal(
 ): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_folder_key_id(
-): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_generate_recovery_pdf(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_generate_recovery_phrase(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_generate_share_token(
 ): Short
@@ -1099,16 +991,6 @@ external fun uniffi_beebeeb_uniffi_checksum_func_is_media(
 external fun uniffi_beebeeb_uniffi_checksum_func_is_previewable(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_is_previewable_by_extension(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_opaque_login_finish(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_opaque_login_start(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_opaque_registration_finish(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_opaque_registration_start(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_open_request_upload(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_parse_direct_discovery(
 ): Short
@@ -1126,11 +1008,7 @@ external fun uniffi_beebeeb_uniffi_checksum_func_plan_max_extra_tb(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_plan_monthly_cost_cents(
 ): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_recover_from_phrase(
-): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_resize_for_thumbnail(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_seal_to_request(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_search_index_sync_plan(
 ): Short
@@ -1139,20 +1017,6 @@ external fun uniffi_beebeeb_uniffi_checksum_func_serialize_encrypted_metadata(
 external fun uniffi_beebeeb_uniffi_checksum_func_sha256(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_storage_format_si(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_transfer_derive_key(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_transfer_derive_sas_bytes(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_transfer_sas_to_words(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_unwrap_request_private(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_upload_encrypted_file(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_wrap_request_private(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_x25519_shared_secret(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_account_step(
 ): Short
@@ -1217,10 +1081,6 @@ external fun uniffi_beebeeb_uniffi_checksum_func_backup_stop(
 external fun uniffi_beebeeb_uniffi_checksum_func_backup_stop_v2(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_backup_stop_words(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_decrypt_chunks_to_file(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_func_decrypt_contiguous_to_file(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_normalize_email(
 ): Short
@@ -1476,8 +1336,6 @@ external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_decrypt_names
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_derive_file_key(
 ): Short
-external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_derive_x25519_private(
-): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_encrypt_file(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_encrypt_name(
@@ -1485,8 +1343,6 @@ external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_encrypt_name(
 external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_encrypt_name_with_chunk_format(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_encrypt_name_with_version(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_export_for_keychain(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_new_foreign_item_id(
 ): Short
@@ -1974,6 +1830,8 @@ external fun uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_send(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_send_with_token(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_session_revoked(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_settings(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_shares(
@@ -2304,13 +2162,9 @@ external fun uniffi_beebeeb_uniffi_checksum_constructor_filekeyhandle_from_folde
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_constructor_filekeyhandle_from_folder_link_passphrase(
 ): Short
-external fun uniffi_beebeeb_uniffi_checksum_constructor_filekeyhandle_from_key_bytes(
-): Short
 external fun uniffi_beebeeb_uniffi_checksum_constructor_filekeyhandle_generate(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_constructor_fileprovidercachehandle_open(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_constructor_masterkeyhandle_from_keychain_bytes(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_constructor_masterkeyhandle_from_recovery_phrase(
 ): Short
@@ -2333,8 +2187,6 @@ external fun uniffi_beebeeb_uniffi_checksum_constructor_signinflow_new(
 external fun uniffi_beebeeb_uniffi_checksum_constructor_stepupflow_new(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_constructor_chunkdecryptorhandle_for_push(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_constructor_chunkdecryptorhandle_for_push_with_file_key(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_constructor_chunkdecryptorhandle_for_push_with_file_key_handle(
 ): Short
@@ -2372,19 +2224,7 @@ external fun uniffi_beebeeb_uniffi_checksum_constructor_phraserecoveryhandle_new
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_constructor_signupflowhandle_new(
 ): Short
-external fun uniffi_beebeeb_uniffi_checksum_method_downloadprogresscallback_on_chunk_decrypted(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_method_downloadprogresscallback_on_complete(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_method_downloadprogresscallback_on_error(
-): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_fileprogresscallback_on_progress(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_method_uploadprogresscallback_on_chunk_uploaded(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_method_uploadprogresscallback_on_complete(
-): Short
-external fun uniffi_beebeeb_uniffi_checksum_method_uploadprogresscallback_on_error(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_accountdatapurgercallback_purge_account_data(
 ): Short
@@ -2443,14 +2283,12 @@ internal object UniffiLib {
         uniffiCallbackInterfaceBackupManifestStoreCallback.register(this)
         uniffiCallbackInterfaceChunkTransport.register(this)
         uniffiCallbackInterfaceDomainNotifierCallback.register(this)
-        uniffiCallbackInterfaceDownloadProgressCallback.register(this)
         uniffiCallbackInterfaceFileProgressCallback.register(this)
         uniffiCallbackInterfaceFolderCustodyCallback.register(this)
         uniffiCallbackInterfaceImageCodecCallback.register(this)
         uniffiCallbackInterfacePasskeyPrompt.register(this)
         uniffiCallbackInterfacePlatformTransferCancellerCallback.register(this)
         uniffiCallbackInterfaceSecretStoreCallback.register(this)
-        uniffiCallbackInterfaceUploadProgressCallback.register(this)
         
     }
     external fun uniffi_beebeeb_uniffi_fn_clone_breachcheckhandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -2611,8 +2449,6 @@ external fun uniffi_beebeeb_uniffi_fn_constructor_filekeyhandle_from_folder_link
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_constructor_filekeyhandle_from_folder_link_passphrase(`kC`: RustBuffer.ByValue,`passphrase`: RustBuffer.ByValue,`token`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
-external fun uniffi_beebeeb_uniffi_fn_constructor_filekeyhandle_from_key_bytes(`key`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): Long
 external fun uniffi_beebeeb_uniffi_fn_constructor_filekeyhandle_generate(uniffi_out_err: UniffiRustCallStatus, 
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_child_wrap_matches(`ptr`: Long,`sharedFolderId`: RustBuffer.ByValue,`itemId`: RustBuffer.ByValue,`kind`: Byte,`wrapped`: RustBuffer.ByValue,`expected`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -2691,8 +2527,6 @@ external fun uniffi_beebeeb_uniffi_fn_clone_masterkeyhandle(`handle`: Long,uniff
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_free_masterkeyhandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
-external fun uniffi_beebeeb_uniffi_fn_constructor_masterkeyhandle_from_keychain_bytes(`bytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): Long
 external fun uniffi_beebeeb_uniffi_fn_constructor_masterkeyhandle_from_recovery_phrase(`phrase`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_compute_recovery_check(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -2711,8 +2545,6 @@ external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_decrypt_names(`ptr`
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_derive_file_key(`ptr`: Long,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
-external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_derive_x25519_private(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_encrypt_file(`ptr`: Long,`fileId`: RustBuffer.ByValue,`inputPath`: RustBuffer.ByValue,`outputDir`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,`callback`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_encrypt_name(`ptr`: Long,`fileId`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -2720,8 +2552,6 @@ external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_encrypt_name(`ptr`:
 external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_encrypt_name_with_chunk_format(`ptr`: Long,`fileId`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,`chunkFormat`: Byte,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_encrypt_name_with_version(`ptr`: Long,`fileId`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,`chunkFormat`: Byte,`versionId`: RustBuffer.ByValue,`versionCounter`: Long,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_export_for_keychain(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_new_foreign_item_id(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
@@ -3089,8 +2919,6 @@ external fun uniffi_beebeeb_uniffi_fn_free_chunkdecryptorhandle(`handle`: Long,u
 ): Unit
 external fun uniffi_beebeeb_uniffi_fn_constructor_chunkdecryptorhandle_for_push(`masterKey`: Long,`fileId`: RustBuffer.ByValue,`metadata`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
-external fun uniffi_beebeeb_uniffi_fn_constructor_chunkdecryptorhandle_for_push_with_file_key(`fileKey`: RustBuffer.ByValue,`fileId`: RustBuffer.ByValue,`metadata`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): Long
 external fun uniffi_beebeeb_uniffi_fn_constructor_chunkdecryptorhandle_for_push_with_file_key_handle(`fileKey`: Long,`fileId`: RustBuffer.ByValue,`metadata`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_constructor_chunkdecryptorhandle_for_version(`masterKey`: Long,`fileId`: RustBuffer.ByValue,`expectedChunkFormat`: Byte,`versionId`: RustBuffer.ByValue,`versionCounter`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -3399,6 +3227,8 @@ external fun uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_send(`ptr`: Long
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_send_with_token(`ptr`: Long,`request`: RustBuffer.ByValue,`token`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_session_revoked(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Byte
 external fun uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_settings(`ptr`: Long,`store`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_shares(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -3803,11 +3633,7 @@ external fun uniffi_beebeeb_uniffi_fn_method_signupflowhandle_verify_code(`ptr`:
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_signupflowhandle_wipe(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
-external fun uniffi_beebeeb_uniffi_fn_init_callback_vtable_downloadprogresscallback(`vtable`: UniffiVTableCallbackInterfaceDownloadProgressCallback,
-): Unit
 external fun uniffi_beebeeb_uniffi_fn_init_callback_vtable_fileprogresscallback(`vtable`: UniffiVTableCallbackInterfaceFileProgressCallback,
-): Unit
-external fun uniffi_beebeeb_uniffi_fn_init_callback_vtable_uploadprogresscallback(`vtable`: UniffiVTableCallbackInterfaceUploadProgressCallback,
 ): Unit
 external fun uniffi_beebeeb_uniffi_fn_init_callback_vtable_accountdatapurgercallback(`vtable`: UniffiVTableCallbackInterfaceAccountDataPurgerCallback,
 ): Unit
@@ -3839,38 +3665,12 @@ external fun uniffi_beebeeb_uniffi_fn_func_ceremony_step_spec_id(`step`: RustBuf
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_classify_direct_answer(`call`: RustBuffer.ByValue,`status`: Short,`contentType`: RustBuffer.ByValue,`body`: RustBuffer.ByValue,`retryAfter`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_compute_recovery_check(`masterKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_constellation_encode(`payload`: RustBuffer.ByValue,`frameIndex`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_constellation_new_session(`expiresInSecs`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_constellation_verify_code(`payload`: RustBuffer.ByValue,`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Byte
-external fun uniffi_beebeeb_uniffi_fn_func_decrypt_blob(`key`: RustBuffer.ByValue,`ciphertext`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_decrypt_chunk(`key`: RustBuffer.ByValue,`nonce`: RustBuffer.ByValue,`ciphertext`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_decrypt_metadata(`key`: RustBuffer.ByValue,`nonce`: RustBuffer.ByValue,`ciphertext`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_decrypt_name(`masterKey`: RustBuffer.ByValue,`fileId`: RustBuffer.ByValue,`nameEncrypted`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_decrypt_name_with_mime(`masterKey`: RustBuffer.ByValue,`fileId`: RustBuffer.ByValue,`nameEncrypted`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_derive_file_key(`masterKey`: RustBuffer.ByValue,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_derive_master_key(`password`: RustBuffer.ByValue,`salt`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_derive_request_wrap_key(`masterKey`: RustBuffer.ByValue,`requestId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_derive_sas_bytes(`sharedSecret`: RustBuffer.ByValue,`info`: RustBuffer.ByValue,`length`: Int,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_derive_share_key(`sharedSecret`: RustBuffer.ByValue,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_derive_x25519_private(`masterKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_derive_x25519_public(`privateKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_direct_background_put_resource_timeout_ms(uniffi_out_err: UniffiRustCallStatus, 
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_func_direct_check_storage_body(`received`: Long,`expected`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -3903,25 +3703,11 @@ external fun uniffi_beebeeb_uniffi_fn_func_direct_storage_put_total_ms(`len`: Lo
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_func_direct_transfer_constants(uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_download_and_decrypt_file(`apiUrl`: RustBuffer.ByValue,`token`: RustBuffer.ByValue,`masterKeyHandle`: Long,`fileId`: RustBuffer.ByValue,`metadata`: RustBuffer.ByValue,`outputPath`: RustBuffer.ByValue,`callback`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_encrypt_blob(`key`: RustBuffer.ByValue,`plaintext`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_encrypt_chunk(`key`: RustBuffer.ByValue,`plaintext`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_encrypt_metadata(`key`: RustBuffer.ByValue,`metadata`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_encrypt_name(`masterKey`: RustBuffer.ByValue,`fileId`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_evaluate_password(`password`: RustBuffer.ByValue,`minLength`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_fit_for_seal(`s`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_folder_key_id(`folderKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_generate_recovery_pdf(`title`: RustBuffer.ByValue,`words`: RustBuffer.ByValue,`metadataKeys`: RustBuffer.ByValue,`metadataValues`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_generate_recovery_phrase(uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_generate_share_token(uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -3935,16 +3721,6 @@ external fun uniffi_beebeeb_uniffi_fn_func_is_previewable(`mimeType`: RustBuffer
 ): Byte
 external fun uniffi_beebeeb_uniffi_fn_func_is_previewable_by_extension(`filename`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Byte
-external fun uniffi_beebeeb_uniffi_fn_func_opaque_login_finish(`clientState`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`serverResponse`: RustBuffer.ByValue,`ksfVersion`: Int,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_opaque_login_start(`password`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_opaque_registration_finish(`clientState`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`serverResponse`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_opaque_registration_start(`password`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_open_request_upload(`rPriv`: RustBuffer.ByValue,`ePub`: RustBuffer.ByValue,`fileId`: RustBuffer.ByValue,`wrappedKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_parse_direct_discovery(`body`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_parse_encrypted_metadata(`payload`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -3961,11 +3737,7 @@ external fun uniffi_beebeeb_uniffi_fn_func_plan_max_extra_tb(`planSlug`: RustBuf
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_func_plan_monthly_cost_cents(`planSlug`: RustBuffer.ByValue,`extraTb`: Long,`extraUsers`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
-external fun uniffi_beebeeb_uniffi_fn_func_recover_from_phrase(`phrase`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_resize_for_thumbnail(`rgba`: RustBuffer.ByValue,`srcWidth`: Int,`srcHeight`: Int,`maxDimension`: Int,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_seal_to_request(`rPub`: RustBuffer.ByValue,`fileId`: RustBuffer.ByValue,`contentKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_search_index_sync_plan(`local`: RustBuffer.ByValue,`remote`: RustBuffer.ByValue,`localIsAuthoritative`: Byte,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -3974,20 +3746,6 @@ external fun uniffi_beebeeb_uniffi_fn_func_serialize_encrypted_metadata(`nonce`:
 external fun uniffi_beebeeb_uniffi_fn_func_sha256(`data`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_storage_format_si(`bytes`: Long,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_transfer_derive_key(`sharedSecret`: RustBuffer.ByValue,`sessionId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_transfer_derive_sas_bytes(`sharedSecret`: RustBuffer.ByValue,`sessionId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_transfer_sas_to_words(`sasBytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_unwrap_request_private(`masterKey`: RustBuffer.ByValue,`requestId`: RustBuffer.ByValue,`wrapped`: RustBuffer.ByValue,`nonce`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_upload_encrypted_file(`apiUrl`: RustBuffer.ByValue,`token`: RustBuffer.ByValue,`fileId`: RustBuffer.ByValue,`nameEncrypted`: RustBuffer.ByValue,`parentId`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,`isMedia`: Byte,`chunkPaths`: RustBuffer.ByValue,`originalSize`: Long,`createdAt`: RustBuffer.ByValue,`callback`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_wrap_request_private(`masterKey`: RustBuffer.ByValue,`requestId`: RustBuffer.ByValue,`rPriv`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_x25519_shared_secret(`myPrivate`: RustBuffer.ByValue,`theirPublic`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_account_step(`documentJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -4053,10 +3811,6 @@ external fun uniffi_beebeeb_uniffi_fn_func_backup_stop_v2(`notices`: RustBuffer.
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_backup_stop_words(`reason`: RustBuffer.ByValue,`device`: RustBuffer.ByValue,`folder`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_decrypt_chunks_to_file(`key`: RustBuffer.ByValue,`fileId`: RustBuffer.ByValue,`metadata`: RustBuffer.ByValue,`chunks`: RustBuffer.ByValue,`outputPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): Long
-external fun uniffi_beebeeb_uniffi_fn_func_decrypt_contiguous_to_file(`fileKey`: RustBuffer.ByValue,`fileId`: RustBuffer.ByValue,`metadata`: RustBuffer.ByValue,`body`: RustBuffer.ByValue,`chunkSize`: Long,`outputPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): Long
 external fun uniffi_beebeeb_uniffi_fn_func_normalize_email(`raw`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_check_new_name(`name`: RustBuffer.ByValue,`extension`: RustBuffer.ByValue,`kind`: RustBuffer.ByValue,`taken`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -4275,9 +4029,6 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_func_classify_direct_answer() != 47917.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_compute_recovery_check() != 57275.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_constellation_encode() != 55630.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -4285,42 +4036,6 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_constellation_verify_code() != 40191.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_decrypt_blob() != 48689.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_decrypt_chunk() != 1418.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_decrypt_metadata() != 59510.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_decrypt_name() != 9592.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_decrypt_name_with_mime() != 47898.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_derive_file_key() != 7047.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_derive_master_key() != 58065.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_derive_request_wrap_key() != 57226.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_derive_sas_bytes() != 22963.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_derive_share_key() != 10175.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_derive_x25519_private() != 64443.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_derive_x25519_public() != 3860.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_direct_background_put_resource_timeout_ms() != 64703.toShort()) {
@@ -4371,34 +4086,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_func_direct_transfer_constants() != 20976.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_download_and_decrypt_file() != 2693.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_encrypt_blob() != 15197.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_encrypt_chunk() != 23692.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_encrypt_metadata() != 360.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_encrypt_name() != 54015.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_evaluate_password() != 50314.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_fit_for_seal() != 25405.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_folder_key_id() != 44432.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_generate_recovery_pdf() != 8641.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_generate_recovery_phrase() != 59527.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_generate_share_token() != 31239.toShort()) {
@@ -4417,21 +4111,6 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_is_previewable_by_extension() != 2408.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_opaque_login_finish() != 54583.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_opaque_login_start() != 19878.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_opaque_registration_finish() != 42222.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_opaque_registration_start() != 35428.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_open_request_upload() != 63035.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_parse_direct_discovery() != 11833.toShort()) {
@@ -4458,13 +4137,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_func_plan_monthly_cost_cents() != 56853.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_recover_from_phrase() != 1014.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_resize_for_thumbnail() != 49314.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_seal_to_request() != 8770.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_search_index_sync_plan() != 19508.toShort()) {
@@ -4477,27 +4150,6 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_storage_format_si() != 41780.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_transfer_derive_key() != 24308.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_transfer_derive_sas_bytes() != 31888.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_transfer_sas_to_words() != 50502.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_unwrap_request_private() != 44962.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_upload_encrypted_file() != 24232.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_wrap_request_private() != 37314.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_x25519_shared_secret() != 52845.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_account_step() != 50856.toShort()) {
@@ -4594,12 +4246,6 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_backup_stop_words() != 39803.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_decrypt_chunks_to_file() != 24813.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_decrypt_contiguous_to_file() != 10514.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_normalize_email() != 54107.toShort()) {
@@ -4983,9 +4629,6 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_derive_file_key() != 1679.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_derive_x25519_private() != 2300.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_encrypt_file() != 19137.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -4996,9 +4639,6 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_encrypt_name_with_version() != 15510.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_export_for_keychain() != 22891.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_new_foreign_item_id() != 44422.toShort()) {
@@ -5730,6 +5370,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_send_with_token() != 36566.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_session_revoked() != 36544.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_settings() != 30271.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -6225,16 +5868,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_constructor_filekeyhandle_from_folder_link_passphrase() != 65362.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_constructor_filekeyhandle_from_key_bytes() != 59591.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
     if (lib.uniffi_beebeeb_uniffi_checksum_constructor_filekeyhandle_generate() != 28342.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_constructor_fileprovidercachehandle_open() != 22658.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_constructor_masterkeyhandle_from_keychain_bytes() != 56401.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_constructor_masterkeyhandle_from_recovery_phrase() != 40547.toShort()) {
@@ -6268,9 +5905,6 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_constructor_chunkdecryptorhandle_for_push() != 60587.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_constructor_chunkdecryptorhandle_for_push_with_file_key() != 30444.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_constructor_chunkdecryptorhandle_for_push_with_file_key_handle() != 18199.toShort()) {
@@ -6327,25 +5961,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_constructor_signupflowhandle_new() != 7014.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_downloadprogresscallback_on_chunk_decrypted() != 37523.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_downloadprogresscallback_on_complete() != 6229.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_downloadprogresscallback_on_error() != 17950.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_fileprogresscallback_on_progress() != 13325.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_uploadprogresscallback_on_chunk_uploaded() != 53798.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_uploadprogresscallback_on_complete() != 25763.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_uploadprogresscallback_on_error() != 59360.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_accountdatapurgercallback_purge_account_data() != 35967.toShort()) {
@@ -11176,23 +10792,6 @@ open class ChunkDecryptorHandle: Disposable, AutoCloseable, ChunkDecryptorHandle
     UniffiLib.uniffi_beebeeb_uniffi_fn_constructor_chunkdecryptorhandle_for_push(
     
         FfiConverterTypeMasterKeyHandle.lower(`masterKey`),FfiConverterString.lower(`fileId`),FfiConverterTypeNameMetadataDto.lower(`metadata`),_status)
-}
-    )
-    }
-    
-
-        
-    /**
-     * Compatibility constructor for hosts that still hold a raw shared key
-     * (default-off `legacy-bindings`). It too takes the decrypted metadata
-     * and enforces its commitment.
-     */
-    @Throws(CryptoException::class) fun `forPushWithFileKey`(`fileKey`: kotlin.ByteArray, `fileId`: kotlin.String, `metadata`: NameMetadataDto): ChunkDecryptorHandle {
-            return FfiConverterTypeChunkDecryptorHandle.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_constructor_chunkdecryptorhandle_for_push_with_file_key(
-    
-        FfiConverterByteArray.lower(`fileKey`),FfiConverterString.lower(`fileId`),FfiConverterTypeNameMetadataDto.lower(`metadata`),_status)
 }
     )
     }
@@ -18840,21 +18439,6 @@ open class FileKeyHandle: Disposable, AutoCloseable, FileKeyHandleInterface
 
         
     /**
-     * Compatibility import for apps that still hold a raw shared-file key.
-     */
-    @Throws(CryptoException::class) fun `fromKeyBytes`(`key`: kotlin.ByteArray): FileKeyHandle {
-            return FfiConverterTypeFileKeyHandle.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_constructor_filekeyhandle_from_key_bytes(
-    
-        FfiConverterByteArray.lower(`key`),_status)
-}
-    )
-    }
-    
-
-        
-    /**
      * A fresh random key, independent of the account master key.
      */
     @Throws(CryptoException::class) fun `generate`(): FileKeyHandle {
@@ -22207,8 +21791,6 @@ public interface MasterKeyHandleInterface {
      */
     fun `deriveFileKey`(`fileId`: kotlin.ByteArray): FileKeyHandle
     
-    fun `deriveX25519Private`(): kotlin.ByteArray
-    
     /**
      * Encrypt a file from disk, writing each chunk as a `.enc` file.
      *
@@ -22239,8 +21821,6 @@ public interface MasterKeyHandleInterface {
      * Seal protected metadata for one newly written v2 version.
      */
     fun `encryptNameWithVersion`(`fileId`: kotlin.String, `filename`: kotlin.String, `mimeType`: kotlin.String?, `chunkFormat`: kotlin.UByte, `versionId`: kotlin.ByteArray, `versionCounter`: kotlin.ULong): kotlin.String
-    
-    fun `exportForKeychain`(): kotlin.ByteArray
     
     /**
      * Task 2275 L13: mint a new foreign (F) item id for this master key.
@@ -22691,20 +22271,6 @@ open class MasterKeyHandle: Disposable, AutoCloseable, MasterKeyHandleInterface
     
 
     
-    @Throws(CryptoException::class)override fun `deriveX25519Private`(): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    callWithHandle {
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_derive_x25519_private(
-        it,
-        _status)
-}
-    }
-    )
-    }
-    
-
-    
     /**
      * Encrypt a file from disk, writing each chunk as a `.enc` file.
      *
@@ -22777,20 +22343,6 @@ open class MasterKeyHandle: Disposable, AutoCloseable, MasterKeyHandleInterface
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_encrypt_name_with_version(
         it,
         FfiConverterString.lower(`fileId`),FfiConverterString.lower(`filename`),FfiConverterOptionalString.lower(`mimeType`),FfiConverterUByte.lower(`chunkFormat`),FfiConverterByteArray.lower(`versionId`),FfiConverterULong.lower(`versionCounter`),_status)
-}
-    }
-    )
-    }
-    
-
-    
-    @Throws(CryptoException::class)override fun `exportForKeychain`(): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    callWithHandle {
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_export_for_keychain(
-        it,
-        _status)
 }
     }
     )
@@ -23332,21 +22884,6 @@ open class MasterKeyHandle: Disposable, AutoCloseable, MasterKeyHandleInterface
     companion object {
         
     /**
-     * Compatibility import for apps that still read key bytes in platform code.
-     */
-    @Throws(CryptoException::class) fun `fromKeychainBytes`(`bytes`: kotlin.ByteArray): MasterKeyHandle {
-            return FfiConverterTypeMasterKeyHandle.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_constructor_masterkeyhandle_from_keychain_bytes(
-    
-        FfiConverterByteArray.lower(`bytes`),_status)
-}
-    )
-    }
-    
-
-        
-    /**
      * Reconstruct a MasterKeyHandle from the 12 words of a master key.
      */
     @Throws(CryptoException::class) fun `fromRecoveryPhrase`(`phrase`: kotlin.String): MasterKeyHandle {
@@ -23852,6 +23389,14 @@ public interface NativeClientHandleInterface {
      */
     fun `sendWithToken`(`request`: AuthHttpRequest, `token`: kotlin.String): AuthHttpResponse
     
+    /**
+     * Whether the owner ended this session from another device. Read it at the event `session_expired`
+     * and at `ServiceError.SessionExpired`: when true, sign out and remove what the app keeps of the
+     * account. False again once the next session is adopted or loaded. With `send_with_token` core
+     * holds no session: there the answer itself says it, a 401 with the code `device_revoked`.
+     */
+    fun `sessionRevoked`(): kotlin.Boolean
+    
     fun `settings`(`store`: StoreHandle): SettingsServiceHandle
     
     fun `shares`(): ShareServiceHandle
@@ -24259,6 +23804,25 @@ open class NativeClientHandle: Disposable, AutoCloseable, NativeClientHandleInte
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_send_with_token(
         it,
         FfiConverterTypeAuthHttpRequest.lower(`request`),FfiConverterString.lower(`token`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Whether the owner ended this session from another device. Read it at the event `session_expired`
+     * and at `ServiceError.SessionExpired`: when true, sign out and remove what the app keeps of the
+     * account. False again once the next session is adopted or loaded. With `send_with_token` core
+     * holds no session: there the answer itself says it, a 401 with the code `device_revoked`.
+     */override fun `sessionRevoked`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_session_revoked(
+        it,
+        _status)
 }
     }
     )
@@ -38277,52 +37841,6 @@ public object FfiConverterTypeDownloadOutcomeData: FfiConverterRustBuffer<Downlo
 
 
 
-/**
- * Result of a successful file download + decrypt.
- */
-data class DownloadResultData (
-    var `outputPath`: kotlin.String
-    , 
-    var `plaintextSize`: kotlin.ULong
-    , 
-    var `chunksDecrypted`: kotlin.UInt
-    
-){
-    
-
-    
-
-    
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeDownloadResultData: FfiConverterRustBuffer<DownloadResultData> {
-    override fun read(buf: ByteBuffer): DownloadResultData {
-        return DownloadResultData(
-            FfiConverterString.read(buf),
-            FfiConverterULong.read(buf),
-            FfiConverterUInt.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: DownloadResultData) = (
-            FfiConverterString.allocationSize(value.`outputPath`) +
-            FfiConverterULong.allocationSize(value.`plaintextSize`) +
-            FfiConverterUInt.allocationSize(value.`chunksDecrypted`)
-    )
-
-    override fun write(value: DownloadResultData, buf: ByteBuffer) {
-            FfiConverterString.write(value.`outputPath`, buf)
-            FfiConverterULong.write(value.`plaintextSize`, buf)
-            FfiConverterUInt.write(value.`chunksDecrypted`, buf)
-    }
-}
-
-
-
 data class DuplicateData (
     var `uploadId`: kotlin.Long
     , 
@@ -39530,42 +39048,6 @@ public object FfiConverterTypeLegacyFolderKeyRow: FfiConverterRustBuffer<LegacyF
 
 
 /**
- * Master key bytes returned from `derive_master_key`.
- */
-data class MasterKeyResult (
-    var `key`: kotlin.ByteArray
-    
-){
-    
-
-    
-
-    
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeMasterKeyResult: FfiConverterRustBuffer<MasterKeyResult> {
-    override fun read(buf: ByteBuffer): MasterKeyResult {
-        return MasterKeyResult(
-            FfiConverterByteArray.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: MasterKeyResult) = (
-            FfiConverterByteArray.allocationSize(value.`key`)
-    )
-
-    override fun write(value: MasterKeyResult, buf: ByteBuffer) {
-            FfiConverterByteArray.write(value.`key`, buf)
-    }
-}
-
-
-
-/**
  * Decrypted name metadata (task 1908): `chunk_format` is what every content
  * reader of the file must be given (0 = unrecorded, 2 = v2).
  */
@@ -39787,93 +39269,6 @@ public object FfiConverterTypeObservedNodeDto: FfiConverterRustBuffer<ObservedNo
             FfiConverterUInt.write(value.`idx`, buf)
             FfiConverterFloat.write(value.`brightness`, buf)
             FfiConverterFloat.write(value.`confidence`, buf)
-    }
-}
-
-
-
-/**
- * Result of finishing an OPAQUE client login.
- */
-data class OpaqueLoginFinishResult (
-    var `message`: kotlin.ByteArray
-    , 
-    var `sessionKey`: kotlin.ByteArray
-    , 
-    var `exportKey`: kotlin.ByteArray
-    
-){
-    
-
-    
-
-    
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeOpaqueLoginFinishResult: FfiConverterRustBuffer<OpaqueLoginFinishResult> {
-    override fun read(buf: ByteBuffer): OpaqueLoginFinishResult {
-        return OpaqueLoginFinishResult(
-            FfiConverterByteArray.read(buf),
-            FfiConverterByteArray.read(buf),
-            FfiConverterByteArray.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: OpaqueLoginFinishResult) = (
-            FfiConverterByteArray.allocationSize(value.`message`) +
-            FfiConverterByteArray.allocationSize(value.`sessionKey`) +
-            FfiConverterByteArray.allocationSize(value.`exportKey`)
-    )
-
-    override fun write(value: OpaqueLoginFinishResult, buf: ByteBuffer) {
-            FfiConverterByteArray.write(value.`message`, buf)
-            FfiConverterByteArray.write(value.`sessionKey`, buf)
-            FfiConverterByteArray.write(value.`exportKey`, buf)
-    }
-}
-
-
-
-/**
- * Result of starting an OPAQUE registration or login.
- */
-data class OpaqueStartResult (
-    var `message`: kotlin.ByteArray
-    , 
-    var `state`: kotlin.ByteArray
-    
-){
-    
-
-    
-
-    
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeOpaqueStartResult: FfiConverterRustBuffer<OpaqueStartResult> {
-    override fun read(buf: ByteBuffer): OpaqueStartResult {
-        return OpaqueStartResult(
-            FfiConverterByteArray.read(buf),
-            FfiConverterByteArray.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: OpaqueStartResult) = (
-            FfiConverterByteArray.allocationSize(value.`message`) +
-            FfiConverterByteArray.allocationSize(value.`state`)
-    )
-
-    override fun write(value: OpaqueStartResult, buf: ByteBuffer) {
-            FfiConverterByteArray.write(value.`message`, buf)
-            FfiConverterByteArray.write(value.`state`, buf)
     }
 }
 
@@ -40382,47 +39777,6 @@ public object FfiConverterTypeRecoveryChangesData: FfiConverterRustBuffer<Recove
             FfiConverterOptionalTypeSecretString.write(value.`newAuthenticator`, buf)
             FfiConverterOptionalTypeSecretString.write(value.`authenticatorCode`, buf)
             FfiConverterBoolean.write(value.`removeAuthenticator`, buf)
-    }
-}
-
-
-
-/**
- * Result of generating a master key.
- */
-data class RecoveryPhraseResult (
-    var `phrase`: kotlin.String
-    , 
-    var `masterKey`: kotlin.ByteArray
-    
-){
-    
-
-    
-
-    
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeRecoveryPhraseResult: FfiConverterRustBuffer<RecoveryPhraseResult> {
-    override fun read(buf: ByteBuffer): RecoveryPhraseResult {
-        return RecoveryPhraseResult(
-            FfiConverterString.read(buf),
-            FfiConverterByteArray.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: RecoveryPhraseResult) = (
-            FfiConverterString.allocationSize(value.`phrase`) +
-            FfiConverterByteArray.allocationSize(value.`masterKey`)
-    )
-
-    override fun write(value: RecoveryPhraseResult, buf: ByteBuffer) {
-            FfiConverterString.write(value.`phrase`, buf)
-            FfiConverterByteArray.write(value.`masterKey`, buf)
     }
 }
 
@@ -42320,57 +41674,6 @@ public object FfiConverterTypeUploadReplacementData: FfiConverterRustBuffer<Uplo
             FfiConverterString.write(value.`fileId`, buf)
             FfiConverterInt.write(value.`baseVersionNumber`, buf)
             FfiConverterString.write(value.`currentNameEncrypted`, buf)
-    }
-}
-
-
-
-/**
- * Result of a successful file upload.
- */
-data class UploadResultData (
-    var `fileId`: kotlin.String
-    , 
-    var `uploadSessionId`: kotlin.String
-    , 
-    var `chunksUploaded`: kotlin.UInt
-    , 
-    var `totalBytes`: kotlin.ULong
-    
-){
-    
-
-    
-
-    
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeUploadResultData: FfiConverterRustBuffer<UploadResultData> {
-    override fun read(buf: ByteBuffer): UploadResultData {
-        return UploadResultData(
-            FfiConverterString.read(buf),
-            FfiConverterString.read(buf),
-            FfiConverterUInt.read(buf),
-            FfiConverterULong.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: UploadResultData) = (
-            FfiConverterString.allocationSize(value.`fileId`) +
-            FfiConverterString.allocationSize(value.`uploadSessionId`) +
-            FfiConverterUInt.allocationSize(value.`chunksUploaded`) +
-            FfiConverterULong.allocationSize(value.`totalBytes`)
-    )
-
-    override fun write(value: UploadResultData, buf: ByteBuffer) {
-            FfiConverterString.write(value.`fileId`, buf)
-            FfiConverterString.write(value.`uploadSessionId`, buf)
-            FfiConverterUInt.write(value.`chunksUploaded`, buf)
-            FfiConverterULong.write(value.`totalBytes`, buf)
     }
 }
 
@@ -49930,263 +49233,6 @@ public object FfiConverterTypeThumbnailSizeKind: FfiConverterRustBuffer<Thumbnai
 
 
 
-/**
- * Error from the upload protocol (UniFFI-compatible enum).
- */
-sealed class UploadException: kotlin.Exception() {
-    
-    class Network(
-        
-        val `detail`: kotlin.String
-        ) : UploadException() {
-        override val message
-            get() = "detail=${ `detail` }"
-    }
-    
-    class ServerException(
-        
-        val `status`: kotlin.UShort, 
-        
-        val `detail`: kotlin.String
-        ) : UploadException() {
-        override val message
-            get() = "status=${ `status` }, detail=${ `detail` }"
-    }
-    
-    class ClientException(
-        
-        val `status`: kotlin.UShort, 
-        
-        val `detail`: kotlin.String
-        ) : UploadException() {
-        override val message
-            get() = "status=${ `status` }, detail=${ `detail` }"
-    }
-    
-    class RateLimited(
-        
-        val `retryAfterSecs`: kotlin.ULong
-        ) : UploadException() {
-        override val message
-            get() = "retryAfterSecs=${ `retryAfterSecs` }"
-    }
-    
-    class UploadIo(
-        
-        val `detail`: kotlin.String
-        ) : UploadException() {
-        override val message
-            get() = "detail=${ `detail` }"
-    }
-    
-    class InvalidResponse(
-        
-        val `detail`: kotlin.String
-        ) : UploadException() {
-        override val message
-            get() = "detail=${ `detail` }"
-    }
-    
-    class UploadInvalidInput(
-        
-        val `detail`: kotlin.String
-        ) : UploadException() {
-        override val message
-            get() = "detail=${ `detail` }"
-    }
-    
-    /**
-     * The storage data is valid, but an extension must hand this operation to
-     * the main app instead of treating the file as corrupt.
-     */
-    class TooLargeForContext(
-        
-        val `frameSize`: kotlin.ULong, 
-        
-        val `contextLimit`: kotlin.ULong
-        ) : UploadException() {
-        override val message
-            get() = "frameSize=${ `frameSize` }, contextLimit=${ `contextLimit` }"
-    }
-    
-    class MaxRetriesExhausted(
-        
-        val `attempts`: kotlin.UInt, 
-        
-        val `lastError`: kotlin.String
-        ) : UploadException() {
-        override val message
-            get() = "attempts=${ `attempts` }, lastError=${ `lastError` }"
-    }
-    
-
-    
-
-
-    companion object ErrorHandler : UniffiRustCallStatusErrorHandler<UploadException> {
-        override fun lift(error_buf: RustBuffer.ByValue): UploadException = FfiConverterTypeUploadError.lift(error_buf)
-    }
-
-    
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeUploadError : FfiConverterRustBuffer<UploadException> {
-    override fun read(buf: ByteBuffer): UploadException {
-        
-
-        return when(buf.getInt()) {
-            1 -> UploadException.Network(
-                FfiConverterString.read(buf),
-                )
-            2 -> UploadException.ServerException(
-                FfiConverterUShort.read(buf),
-                FfiConverterString.read(buf),
-                )
-            3 -> UploadException.ClientException(
-                FfiConverterUShort.read(buf),
-                FfiConverterString.read(buf),
-                )
-            4 -> UploadException.RateLimited(
-                FfiConverterULong.read(buf),
-                )
-            5 -> UploadException.UploadIo(
-                FfiConverterString.read(buf),
-                )
-            6 -> UploadException.InvalidResponse(
-                FfiConverterString.read(buf),
-                )
-            7 -> UploadException.UploadInvalidInput(
-                FfiConverterString.read(buf),
-                )
-            8 -> UploadException.TooLargeForContext(
-                FfiConverterULong.read(buf),
-                FfiConverterULong.read(buf),
-                )
-            9 -> UploadException.MaxRetriesExhausted(
-                FfiConverterUInt.read(buf),
-                FfiConverterString.read(buf),
-                )
-            else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
-        }
-    }
-
-    override fun allocationSize(value: UploadException): ULong {
-        return when(value) {
-            is UploadException.Network -> (
-                // Add the size for the Int that specifies the variant plus the size needed for all fields
-                4UL
-                + FfiConverterString.allocationSize(value.`detail`)
-            )
-            is UploadException.ServerException -> (
-                // Add the size for the Int that specifies the variant plus the size needed for all fields
-                4UL
-                + FfiConverterUShort.allocationSize(value.`status`)
-                + FfiConverterString.allocationSize(value.`detail`)
-            )
-            is UploadException.ClientException -> (
-                // Add the size for the Int that specifies the variant plus the size needed for all fields
-                4UL
-                + FfiConverterUShort.allocationSize(value.`status`)
-                + FfiConverterString.allocationSize(value.`detail`)
-            )
-            is UploadException.RateLimited -> (
-                // Add the size for the Int that specifies the variant plus the size needed for all fields
-                4UL
-                + FfiConverterULong.allocationSize(value.`retryAfterSecs`)
-            )
-            is UploadException.UploadIo -> (
-                // Add the size for the Int that specifies the variant plus the size needed for all fields
-                4UL
-                + FfiConverterString.allocationSize(value.`detail`)
-            )
-            is UploadException.InvalidResponse -> (
-                // Add the size for the Int that specifies the variant plus the size needed for all fields
-                4UL
-                + FfiConverterString.allocationSize(value.`detail`)
-            )
-            is UploadException.UploadInvalidInput -> (
-                // Add the size for the Int that specifies the variant plus the size needed for all fields
-                4UL
-                + FfiConverterString.allocationSize(value.`detail`)
-            )
-            is UploadException.TooLargeForContext -> (
-                // Add the size for the Int that specifies the variant plus the size needed for all fields
-                4UL
-                + FfiConverterULong.allocationSize(value.`frameSize`)
-                + FfiConverterULong.allocationSize(value.`contextLimit`)
-            )
-            is UploadException.MaxRetriesExhausted -> (
-                // Add the size for the Int that specifies the variant plus the size needed for all fields
-                4UL
-                + FfiConverterUInt.allocationSize(value.`attempts`)
-                + FfiConverterString.allocationSize(value.`lastError`)
-            )
-        }
-    }
-
-    override fun write(value: UploadException, buf: ByteBuffer) {
-        when(value) {
-            is UploadException.Network -> {
-                buf.putInt(1)
-                FfiConverterString.write(value.`detail`, buf)
-                Unit
-            }
-            is UploadException.ServerException -> {
-                buf.putInt(2)
-                FfiConverterUShort.write(value.`status`, buf)
-                FfiConverterString.write(value.`detail`, buf)
-                Unit
-            }
-            is UploadException.ClientException -> {
-                buf.putInt(3)
-                FfiConverterUShort.write(value.`status`, buf)
-                FfiConverterString.write(value.`detail`, buf)
-                Unit
-            }
-            is UploadException.RateLimited -> {
-                buf.putInt(4)
-                FfiConverterULong.write(value.`retryAfterSecs`, buf)
-                Unit
-            }
-            is UploadException.UploadIo -> {
-                buf.putInt(5)
-                FfiConverterString.write(value.`detail`, buf)
-                Unit
-            }
-            is UploadException.InvalidResponse -> {
-                buf.putInt(6)
-                FfiConverterString.write(value.`detail`, buf)
-                Unit
-            }
-            is UploadException.UploadInvalidInput -> {
-                buf.putInt(7)
-                FfiConverterString.write(value.`detail`, buf)
-                Unit
-            }
-            is UploadException.TooLargeForContext -> {
-                buf.putInt(8)
-                FfiConverterULong.write(value.`frameSize`, buf)
-                FfiConverterULong.write(value.`contextLimit`, buf)
-                Unit
-            }
-            is UploadException.MaxRetriesExhausted -> {
-                buf.putInt(9)
-                FfiConverterUInt.write(value.`attempts`, buf)
-                FfiConverterString.write(value.`lastError`, buf)
-                Unit
-            }
-        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
-    }
-
-}
-
-
-
-
-
 public interface AccountDataPurgerCallback {
     
     fun `purgeAccountData`(): kotlin.Boolean
@@ -50607,100 +49653,6 @@ public object FfiConverterTypeDomainNotifierCallback: FfiConverterCallbackInterf
 
 
 
-/**
- * Callback interface for download progress. Implemented by Swift/Kotlin.
- */
-public interface DownloadProgressCallback {
-    
-    fun `onChunkDecrypted`(`chunkIndex`: kotlin.UInt, `totalChunks`: kotlin.UInt)
-    
-    fun `onComplete`(`outputPath`: kotlin.String)
-    
-    fun `onError`(`error`: kotlin.String)
-    
-    companion object
-}
-
-
-
-// Put the implementation in an object so we don't pollute the top-level namespace
-internal object uniffiCallbackInterfaceDownloadProgressCallback {
-    internal object `onChunkDecrypted`: UniffiCallbackInterfaceDownloadProgressCallbackMethod0 {
-        override fun callback(`uniffiHandle`: Long,`chunkIndex`: Int,`totalChunks`: Int,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
-            val uniffiObj = FfiConverterTypeDownloadProgressCallback.handleMap.get(uniffiHandle)
-            val makeCall = { ->
-                uniffiObj.`onChunkDecrypted`(
-                    FfiConverterUInt.lift(`chunkIndex`),
-                    FfiConverterUInt.lift(`totalChunks`),
-                )
-            }
-            val writeReturn = { _: Unit -> Unit }
-            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
-        }
-    }
-    internal object `onComplete`: UniffiCallbackInterfaceDownloadProgressCallbackMethod1 {
-        override fun callback(`uniffiHandle`: Long,`outputPath`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
-            val uniffiObj = FfiConverterTypeDownloadProgressCallback.handleMap.get(uniffiHandle)
-            val makeCall = { ->
-                uniffiObj.`onComplete`(
-                    FfiConverterString.lift(`outputPath`),
-                )
-            }
-            val writeReturn = { _: Unit -> Unit }
-            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
-        }
-    }
-    internal object `onError`: UniffiCallbackInterfaceDownloadProgressCallbackMethod2 {
-        override fun callback(`uniffiHandle`: Long,`error`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
-            val uniffiObj = FfiConverterTypeDownloadProgressCallback.handleMap.get(uniffiHandle)
-            val makeCall = { ->
-                uniffiObj.`onError`(
-                    FfiConverterString.lift(`error`),
-                )
-            }
-            val writeReturn = { _: Unit -> Unit }
-            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
-        }
-    }
-
-    internal object uniffiFree: UniffiCallbackInterfaceFree {
-        override fun callback(handle: Long) {
-            FfiConverterTypeDownloadProgressCallback.handleMap.remove(handle)
-        }
-    }
-
-    internal object uniffiClone: UniffiCallbackInterfaceClone {
-        override fun callback(handle: Long): Long {
-            return FfiConverterTypeDownloadProgressCallback.handleMap.clone(handle)
-        }
-    }
-
-    internal var vtable = UniffiVTableCallbackInterfaceDownloadProgressCallback.UniffiByValue(
-        uniffiFree,
-        uniffiClone,
-        `onChunkDecrypted`,
-        `onComplete`,
-        `onError`,
-    )
-
-    // Registers the foreign callback with the Rust side.
-    // This method is generated for each callback interface.
-    internal fun register(lib: UniffiLib) {
-        lib.uniffi_beebeeb_uniffi_fn_init_callback_vtable_downloadprogresscallback(vtable)
-    }
-}
-
-/**
- * The ffiConverter which transforms the Callbacks in to handles to pass to Rust.
- *
- * @suppress
- */
-public object FfiConverterTypeDownloadProgressCallback: FfiConverterCallbackInterface<DownloadProgressCallback>()
-
-
-
-
-
 public interface FileProgressCallback {
     
     fun `onProgress`(`chunksCompleted`: kotlin.UInt, `chunksTotal`: kotlin.UInt)
@@ -51083,100 +50035,6 @@ internal object uniffiCallbackInterfaceSecretStoreCallback {
  * @suppress
  */
 public object FfiConverterTypeSecretStoreCallback: FfiConverterCallbackInterface<SecretStoreCallback>()
-
-
-
-
-
-/**
- * Callback interface for upload progress. Implemented by Swift/Kotlin.
- */
-public interface UploadProgressCallback {
-    
-    fun `onChunkUploaded`(`chunkIndex`: kotlin.UInt, `totalChunks`: kotlin.UInt)
-    
-    fun `onComplete`(`fileId`: kotlin.String)
-    
-    fun `onError`(`error`: kotlin.String)
-    
-    companion object
-}
-
-
-
-// Put the implementation in an object so we don't pollute the top-level namespace
-internal object uniffiCallbackInterfaceUploadProgressCallback {
-    internal object `onChunkUploaded`: UniffiCallbackInterfaceUploadProgressCallbackMethod0 {
-        override fun callback(`uniffiHandle`: Long,`chunkIndex`: Int,`totalChunks`: Int,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
-            val uniffiObj = FfiConverterTypeUploadProgressCallback.handleMap.get(uniffiHandle)
-            val makeCall = { ->
-                uniffiObj.`onChunkUploaded`(
-                    FfiConverterUInt.lift(`chunkIndex`),
-                    FfiConverterUInt.lift(`totalChunks`),
-                )
-            }
-            val writeReturn = { _: Unit -> Unit }
-            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
-        }
-    }
-    internal object `onComplete`: UniffiCallbackInterfaceUploadProgressCallbackMethod1 {
-        override fun callback(`uniffiHandle`: Long,`fileId`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
-            val uniffiObj = FfiConverterTypeUploadProgressCallback.handleMap.get(uniffiHandle)
-            val makeCall = { ->
-                uniffiObj.`onComplete`(
-                    FfiConverterString.lift(`fileId`),
-                )
-            }
-            val writeReturn = { _: Unit -> Unit }
-            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
-        }
-    }
-    internal object `onError`: UniffiCallbackInterfaceUploadProgressCallbackMethod2 {
-        override fun callback(`uniffiHandle`: Long,`error`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
-            val uniffiObj = FfiConverterTypeUploadProgressCallback.handleMap.get(uniffiHandle)
-            val makeCall = { ->
-                uniffiObj.`onError`(
-                    FfiConverterString.lift(`error`),
-                )
-            }
-            val writeReturn = { _: Unit -> Unit }
-            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
-        }
-    }
-
-    internal object uniffiFree: UniffiCallbackInterfaceFree {
-        override fun callback(handle: Long) {
-            FfiConverterTypeUploadProgressCallback.handleMap.remove(handle)
-        }
-    }
-
-    internal object uniffiClone: UniffiCallbackInterfaceClone {
-        override fun callback(handle: Long): Long {
-            return FfiConverterTypeUploadProgressCallback.handleMap.clone(handle)
-        }
-    }
-
-    internal var vtable = UniffiVTableCallbackInterfaceUploadProgressCallback.UniffiByValue(
-        uniffiFree,
-        uniffiClone,
-        `onChunkUploaded`,
-        `onComplete`,
-        `onError`,
-    )
-
-    // Registers the foreign callback with the Rust side.
-    // This method is generated for each callback interface.
-    internal fun register(lib: UniffiLib) {
-        lib.uniffi_beebeeb_uniffi_fn_init_callback_vtable_uploadprogresscallback(vtable)
-    }
-}
-
-/**
- * The ffiConverter which transforms the Callbacks in to handles to pass to Rust.
- *
- * @suppress
- */
-public object FfiConverterTypeUploadProgressCallback: FfiConverterCallbackInterface<UploadProgressCallback>()
 
 
 
@@ -52560,38 +51418,6 @@ public object FfiConverterOptionalTypeKeyEntryStatus: FfiConverterRustBuffer<Key
 /**
  * @suppress
  */
-public object FfiConverterOptionalTypeDownloadProgressCallback: FfiConverterRustBuffer<DownloadProgressCallback?> {
-    override fun read(buf: ByteBuffer): DownloadProgressCallback? {
-        if (buf.get().toInt() == 0) {
-            return null
-        }
-        return FfiConverterTypeDownloadProgressCallback.read(buf)
-    }
-
-    override fun allocationSize(value: DownloadProgressCallback?): ULong {
-        if (value == null) {
-            return 1UL
-        } else {
-            return 1UL + FfiConverterTypeDownloadProgressCallback.allocationSize(value)
-        }
-    }
-
-    override fun write(value: DownloadProgressCallback?, buf: ByteBuffer) {
-        if (value == null) {
-            buf.put(0)
-        } else {
-            buf.put(1)
-            FfiConverterTypeDownloadProgressCallback.write(value, buf)
-        }
-    }
-}
-
-
-
-
-/**
- * @suppress
- */
 public object FfiConverterOptionalTypeFileProgressCallback: FfiConverterRustBuffer<FileProgressCallback?> {
     override fun read(buf: ByteBuffer): FileProgressCallback? {
         if (buf.get().toInt() == 0) {
@@ -52646,38 +51472,6 @@ public object FfiConverterOptionalTypeSecretStoreCallback: FfiConverterRustBuffe
         } else {
             buf.put(1)
             FfiConverterTypeSecretStoreCallback.write(value, buf)
-        }
-    }
-}
-
-
-
-
-/**
- * @suppress
- */
-public object FfiConverterOptionalTypeUploadProgressCallback: FfiConverterRustBuffer<UploadProgressCallback?> {
-    override fun read(buf: ByteBuffer): UploadProgressCallback? {
-        if (buf.get().toInt() == 0) {
-            return null
-        }
-        return FfiConverterTypeUploadProgressCallback.read(buf)
-    }
-
-    override fun allocationSize(value: UploadProgressCallback?): ULong {
-        if (value == null) {
-            return 1UL
-        } else {
-            return 1UL + FfiConverterTypeUploadProgressCallback.allocationSize(value)
-        }
-    }
-
-    override fun write(value: UploadProgressCallback?, buf: ByteBuffer) {
-        if (value == null) {
-            buf.put(0)
-        } else {
-            buf.put(1)
-            FfiConverterTypeUploadProgressCallback.write(value, buf)
         }
     }
 }
@@ -53820,34 +52614,6 @@ public object FfiConverterSequenceTypeDirectStorageBucketDto: FfiConverterRustBu
 /**
  * @suppress
  */
-public object FfiConverterSequenceTypeEncryptedChunkData: FfiConverterRustBuffer<List<EncryptedChunkData>> {
-    override fun read(buf: ByteBuffer): List<EncryptedChunkData> {
-        val len = buf.getInt()
-        return List<EncryptedChunkData>(len) {
-            FfiConverterTypeEncryptedChunkData.read(buf)
-        }
-    }
-
-    override fun allocationSize(value: List<EncryptedChunkData>): ULong {
-        val sizeForLength = 4UL
-        val sizeForItems = value.map { FfiConverterTypeEncryptedChunkData.allocationSize(it) }.sum()
-        return sizeForLength + sizeForItems
-    }
-
-    override fun write(value: List<EncryptedChunkData>, buf: ByteBuffer) {
-        buf.putInt(value.size)
-        value.iterator().forEach {
-            FfiConverterTypeEncryptedChunkData.write(it, buf)
-        }
-    }
-}
-
-
-
-
-/**
- * @suppress
- */
 public object FfiConverterSequenceTypeEncryptedChunkInfo: FfiConverterRustBuffer<List<EncryptedChunkInfo>> {
     override fun read(buf: ByteBuffer): List<EncryptedChunkInfo> {
         val len = buf.getInt()
@@ -54643,22 +53409,6 @@ public typealias FfiConverterTypeSecretString = FfiConverterString
     
 
         /**
-         * Compute a recovery check value from a master key. Returns 32-byte check value.
-         * This is stored server-side so we can verify a master key produces the
-         * correct master key.
-         */
-    @Throws(CryptoException::class) fun `computeRecoveryCheck`(`masterKey`: kotlin.ByteArray): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_compute_recovery_check(
-    
-        FfiConverterByteArray.lower(`masterKey`),_status)
-}
-    )
-    }
-    
-
-        /**
          * Encode `payload` into the visualisation frame at `frame_index`.
          */
     @Throws(CryptoException::class) fun `constellationEncode`(`payload`: ConstellationPayloadDto, `frameIndex`: kotlin.UInt): ConstellationFrameDto {
@@ -54693,188 +53443,6 @@ public typealias FfiConverterTypeSecretString = FfiConverterString
     UniffiLib.uniffi_beebeeb_uniffi_fn_func_constellation_verify_code(
     
         FfiConverterTypeConstellationPayloadDto.lower(`payload`),FfiConverterString.lower(`code`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Decrypt a blob produced by `encrypt_blob`.
-         *
-         * Expects `nonce (12 bytes) || ciphertext`. Returns the original plaintext.
-         */
-    @Throws(CryptoException::class) fun `decryptBlob`(`key`: kotlin.ByteArray, `ciphertext`: kotlin.ByteArray): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_decrypt_blob(
-    
-        FfiConverterByteArray.lower(`key`),FfiConverterByteArray.lower(`ciphertext`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Decrypt a ciphertext chunk that was produced by `encrypt_chunk`.
-         */
-    @Throws(CryptoException::class) fun `decryptChunk`(`key`: kotlin.ByteArray, `nonce`: kotlin.ByteArray, `ciphertext`: kotlin.ByteArray): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_decrypt_chunk(
-    
-        FfiConverterByteArray.lower(`key`),FfiConverterByteArray.lower(`nonce`),FfiConverterByteArray.lower(`ciphertext`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Decrypt a metadata blob back to a UTF-8 string.
-         */
-    @Throws(CryptoException::class) fun `decryptMetadata`(`key`: kotlin.ByteArray, `nonce`: kotlin.ByteArray, `ciphertext`: kotlin.ByteArray): kotlin.String {
-            return FfiConverterString.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_decrypt_metadata(
-    
-        FfiConverterByteArray.lower(`key`),FfiConverterByteArray.lower(`nonce`),FfiConverterByteArray.lower(`ciphertext`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Decrypt a `name_encrypted` JSON envelope back to a plaintext filename.
-         * Handles both new format (`{"name":"...","mime_type":"..."}`) and legacy bare strings.
-         */
-    @Throws(CryptoException::class) fun `decryptName`(`masterKey`: kotlin.ByteArray, `fileId`: kotlin.String, `nameEncrypted`: kotlin.String): kotlin.String {
-            return FfiConverterString.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_decrypt_name(
-    
-        FfiConverterByteArray.lower(`masterKey`),FfiConverterString.lower(`fileId`),FfiConverterString.lower(`nameEncrypted`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Decrypt a `name_encrypted` JSON envelope and return both the filename and
-         * the MIME type (if present in the encrypted payload).
-         */
-    @Throws(CryptoException::class) fun `decryptNameWithMime`(`masterKey`: kotlin.ByteArray, `fileId`: kotlin.String, `nameEncrypted`: kotlin.String): DecryptedNameWithMime {
-            return FfiConverterTypeDecryptedNameWithMime.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_decrypt_name_with_mime(
-    
-        FfiConverterByteArray.lower(`masterKey`),FfiConverterString.lower(`fileId`),FfiConverterString.lower(`nameEncrypted`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Derive a per-file encryption key from a master key and file ID via
-         * HKDF-SHA256. Returns the 32-byte file key.
-         */
-    @Throws(CryptoException::class) fun `deriveFileKey`(`masterKey`: kotlin.ByteArray, `fileId`: kotlin.ByteArray): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_derive_file_key(
-    
-        FfiConverterByteArray.lower(`masterKey`),FfiConverterByteArray.lower(`fileId`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Derive a 32-byte master key from a password and salt (>= 16 bytes) via
-         * Argon2id. Returns the key bytes.
-         */
-    @Throws(CryptoException::class) fun `deriveMasterKey`(`password`: kotlin.String, `salt`: kotlin.ByteArray): MasterKeyResult {
-            return FfiConverterTypeMasterKeyResult.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_derive_master_key(
-    
-        FfiConverterString.lower(`password`),FfiConverterByteArray.lower(`salt`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Derive the per-request private-key-wrapping key from the owner's master key.
-         * Returns 32 bytes.
-         */
-    @Throws(CryptoException::class) fun `deriveRequestWrapKey`(`masterKey`: kotlin.ByteArray, `requestId`: kotlin.ByteArray): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_derive_request_wrap_key(
-    
-        FfiConverterByteArray.lower(`masterKey`),FfiConverterByteArray.lower(`requestId`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Derive `length` bytes from a shared secret using HKDF-SHA256.
-         *
-         * Used for SAS word derivation — the word list lookup stays in JS/Swift.
-         * `info` is typically `b"beebeeb-sas-v1"` or similar context string.
-         *
-         * NOTE: this is the SALT-LESS (salt = None) helper. For the Constellation
-         * transfer channel use `transfer_derive_sas_bytes` below, which is SALTED with
-         * the session id — the two are NOT interchangeable.
-         */
-    @Throws(CryptoException::class) fun `deriveSasBytes`(`sharedSecret`: kotlin.ByteArray, `info`: kotlin.ByteArray, `length`: kotlin.UInt): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_derive_sas_bytes(
-    
-        FfiConverterByteArray.lower(`sharedSecret`),FfiConverterByteArray.lower(`info`),FfiConverterUInt.lower(`length`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Derive a share key from a shared secret and file ID. Returns 32-byte share key.
-         */
-    @Throws(CryptoException::class) fun `deriveShareKey`(`sharedSecret`: kotlin.ByteArray, `fileId`: kotlin.ByteArray): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_derive_share_key(
-    
-        FfiConverterByteArray.lower(`sharedSecret`),FfiConverterByteArray.lower(`fileId`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Derive an X25519 secret scalar from a master key. Returns 32 bytes.
-         */
-    @Throws(CryptoException::class) fun `deriveX25519Private`(`masterKey`: kotlin.ByteArray): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_derive_x25519_private(
-    
-        FfiConverterByteArray.lower(`masterKey`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Derive an X25519 public point from a secret scalar. Returns 32 bytes.
-         */
-    @Throws(CryptoException::class) fun `deriveX25519Public`(`privateKey`: kotlin.ByteArray): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_derive_x25519_public(
-    
-        FfiConverterByteArray.lower(`privateKey`),_status)
 }
     )
     }
@@ -55102,90 +53670,6 @@ public typealias FfiConverterTypeSecretString = FfiConverterString
     
 
         /**
-         * Download an encrypted file, decrypt it, and write plaintext to disk.
-         * Blocking — call from Swift `Task { }` or Kotlin `withContext(Dispatchers.IO)`.
-         *
-         * Uses the MasterKeyHandle to derive the per-file key via HKDF, then
-         * fetches `GET /api/v1/files/{file_id}/download`, splits into chunks,
-         * decrypts each with AES-256-GCM, and writes to `output_path`.
-         *
-         * `metadata` (task 1908) is the version's `NameMetadataDto` from
-         * `decrypt_file_metadata`: v2 opens only as the upload its commitment names,
-         * and a record without one opens v1 content only (the ruling of 2026-11-07).
-         */
-    @Throws(UploadException::class) fun `downloadAndDecryptFile`(`apiUrl`: kotlin.String, `token`: kotlin.String, `masterKeyHandle`: MasterKeyHandle, `fileId`: kotlin.String, `metadata`: NameMetadataDto, `outputPath`: kotlin.String, `callback`: DownloadProgressCallback?): DownloadResultData {
-            return FfiConverterTypeDownloadResultData.lift(
-    uniffiRustCallWithError(UploadException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_download_and_decrypt_file(
-    
-        FfiConverterString.lower(`apiUrl`),FfiConverterString.lower(`token`),FfiConverterTypeMasterKeyHandle.lower(`masterKeyHandle`),FfiConverterString.lower(`fileId`),FfiConverterTypeNameMetadataDto.lower(`metadata`),FfiConverterString.lower(`outputPath`),FfiConverterOptionalTypeDownloadProgressCallback.lower(`callback`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Encrypt an arbitrary byte buffer with AES-256-GCM.
-         *
-         * Returns `nonce (12 bytes) || ciphertext`. The key must be exactly 32 bytes.
-         * Used by the search index and anywhere an opaque blob needs authenticated encryption.
-         */
-    @Throws(CryptoException::class) fun `encryptBlob`(`key`: kotlin.ByteArray, `plaintext`: kotlin.ByteArray): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_encrypt_blob(
-    
-        FfiConverterByteArray.lower(`key`),FfiConverterByteArray.lower(`plaintext`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Encrypt a plaintext chunk with AES-256-GCM. Returns the encrypted data
-         * containing cipher suite, nonce, and ciphertext.
-         */
-    @Throws(CryptoException::class) fun `encryptChunk`(`key`: kotlin.ByteArray, `plaintext`: kotlin.ByteArray): EncryptedData {
-            return FfiConverterTypeEncryptedData.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_encrypt_chunk(
-    
-        FfiConverterByteArray.lower(`key`),FfiConverterByteArray.lower(`plaintext`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Encrypt a UTF-8 metadata string (filename, path, etc.) with AES-256-GCM.
-         */
-    @Throws(CryptoException::class) fun `encryptMetadata`(`key`: kotlin.ByteArray, `metadata`: kotlin.String): EncryptedData {
-            return FfiConverterTypeEncryptedData.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_encrypt_metadata(
-    
-        FfiConverterByteArray.lower(`key`),FfiConverterString.lower(`metadata`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Encrypt a filename + optional MIME type into the canonical JSON envelope.
-         * The result is a JSON string containing cipher_suite, nonce, and ciphertext.
-         */
-    @Throws(CryptoException::class) fun `encryptName`(`masterKey`: kotlin.ByteArray, `fileId`: kotlin.String, `filename`: kotlin.String, `mimeType`: kotlin.String?): kotlin.String {
-            return FfiConverterString.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_encrypt_name(
-    
-        FfiConverterByteArray.lower(`masterKey`),FfiConverterString.lower(`fileId`),FfiConverterString.lower(`filename`),FfiConverterOptionalString.lower(`mimeType`),_status)
-}
-    )
-    }
-    
-
-        /**
          * Evaluate a password against the server's `policy.password.min_length`
          * (clamped up to the core floor of 12).
          */ fun `evaluatePassword`(`password`: kotlin.String, `minLength`: kotlin.UInt): PasswordEvaluationDto {
@@ -55214,23 +53698,6 @@ public typealias FfiConverterTypeSecretString = FfiConverterString
     
 
         /**
-         * A shared folder's key id (task 2133): a one-way id of the folder's 32-byte
-         * key, for a server to compare folder keys without learning them (HKDF-SHA256,
-         * info `beebeeb/folder-key-id/v1`). Returns 32 bytes; not secret, and never a
-         * key. Wipes the copy of the key this function owns.
-         */
-    @Throws(CryptoException::class) fun `folderKeyId`(`folderKey`: kotlin.ByteArray): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_folder_key_id(
-    
-        FfiConverterByteArray.lower(`folderKey`),_status)
-}
-    )
-    }
-    
-
-        /**
          * Generate a recovery kit PDF with a title, master key words, and metadata.
          *
          * Returns the raw PDF bytes (valid PDF 1.4).
@@ -55241,21 +53708,6 @@ public typealias FfiConverterTypeSecretString = FfiConverterString
     UniffiLib.uniffi_beebeeb_uniffi_fn_func_generate_recovery_pdf(
     
         FfiConverterString.lower(`title`),FfiConverterSequenceString.lower(`words`),FfiConverterSequenceString.lower(`metadataKeys`),FfiConverterSequenceString.lower(`metadataValues`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Generate a new master key (12 BIP39 words) and the corresponding derived
-         * key. The phrase IS the master secret.
-         */
-    @Throws(CryptoException::class) fun `generateRecoveryPhrase`(): RecoveryPhraseResult {
-            return FfiConverterTypeRecoveryPhraseResult.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_generate_recovery_phrase(
-    
-        _status)
 }
     )
     }
@@ -55341,91 +53793,6 @@ public typealias FfiConverterTypeSecretString = FfiConverterString
     UniffiLib.uniffi_beebeeb_uniffi_fn_func_is_previewable_by_extension(
     
         FfiConverterString.lower(`filename`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Finish OPAQUE client login. Returns the finalization message, the session
-         * key, and the export key (used to derive the master key envelope).
-         *
-         * Normal login accepts only the current KSF version (1). A server-supplied
-         * legacy or unknown version is rejected; legacy accounts require the explicit
-         * migration path in core.
-         */
-    @Throws(CryptoException::class) fun `opaqueLoginFinish`(`clientState`: kotlin.ByteArray, `password`: kotlin.ByteArray, `serverResponse`: kotlin.ByteArray, `ksfVersion`: kotlin.UInt): OpaqueLoginFinishResult {
-            return FfiConverterTypeOpaqueLoginFinishResult.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_opaque_login_finish(
-    
-        FfiConverterByteArray.lower(`clientState`),FfiConverterByteArray.lower(`password`),FfiConverterByteArray.lower(`serverResponse`),FfiConverterUInt.lower(`ksfVersion`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Start OPAQUE client login. Returns the login message and client state.
-         */
-    @Throws(CryptoException::class) fun `opaqueLoginStart`(`password`: kotlin.ByteArray): OpaqueStartResult {
-            return FfiConverterTypeOpaqueStartResult.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_opaque_login_start(
-    
-        FfiConverterByteArray.lower(`password`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Finish OPAQUE client registration. Takes the client state from the start
-         * step, the password, and the server's response. Returns the registration
-         * upload bytes to send to the server.
-         */
-    @Throws(CryptoException::class) fun `opaqueRegistrationFinish`(`clientState`: kotlin.ByteArray, `password`: kotlin.ByteArray, `serverResponse`: kotlin.ByteArray): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_opaque_registration_finish(
-    
-        FfiConverterByteArray.lower(`clientState`),FfiConverterByteArray.lower(`password`),FfiConverterByteArray.lower(`serverResponse`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Start OPAQUE client registration. Returns the registration message and
-         * client state (both needed for the finish step).
-         */
-    @Throws(CryptoException::class) fun `opaqueRegistrationStart`(`password`: kotlin.ByteArray): OpaqueStartResult {
-            return FfiConverterTypeOpaqueStartResult.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_opaque_registration_start(
-    
-        FfiConverterByteArray.lower(`password`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Open a sealed request upload (owner decrypt path). Returns the 32-byte
-         * content key.
-         *
-         * **DECRYPT-ONLY.** This is a request row's content key `C`, and the
-         * anonymous uploader holds it. Use it to read the row's content; never seal a
-         * name, note or thumbnail under this key. For a request row the owner's rename
-         * goes through `seal_request_rename` / `sealRequestRename` (the §15
-         * string-derived key), never `C`.
-         */
-    @Throws(CryptoException::class) fun `openRequestUpload`(`rPriv`: kotlin.ByteArray, `ePub`: kotlin.ByteArray, `fileId`: kotlin.ByteArray, `wrappedKey`: kotlin.ByteArray): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_open_request_upload(
-    
-        FfiConverterByteArray.lower(`rPriv`),FfiConverterByteArray.lower(`ePub`),FfiConverterByteArray.lower(`fileId`),FfiConverterByteArray.lower(`wrappedKey`),_status)
 }
     )
     }
@@ -55544,41 +53911,12 @@ public typealias FfiConverterTypeSecretString = FfiConverterString
     }
     
 
-        /**
-         * Recover the derived key from the 12 words of a master key.
-         * Returns the 32-byte master key.
-         */
-    @Throws(CryptoException::class) fun `recoverFromPhrase`(`phrase`: kotlin.String): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_recover_from_phrase(
-    
-        FfiConverterString.lower(`phrase`),_status)
-}
-    )
-    }
-    
-
     @Throws(ThumbnailException::class) fun `resizeForThumbnail`(`rgba`: kotlin.ByteArray, `srcWidth`: kotlin.UInt, `srcHeight`: kotlin.UInt, `maxDimension`: kotlin.UInt): ResizeResult {
             return FfiConverterTypeResizeResult.lift(
     uniffiRustCallWithError(ThumbnailException) { _status ->
     UniffiLib.uniffi_beebeeb_uniffi_fn_func_resize_for_thumbnail(
     
         FfiConverterByteArray.lower(`rgba`),FfiConverterUInt.lower(`srcWidth`),FfiConverterUInt.lower(`srcHeight`),FfiConverterUInt.lower(`maxDimension`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Seal a content key to a request's public key (anonymous uploader path).
-         */
-    @Throws(CryptoException::class) fun `sealToRequest`(`rPub`: kotlin.ByteArray, `fileId`: kotlin.ByteArray, `contentKey`: kotlin.ByteArray): SealedRequestUpload {
-            return FfiConverterTypeSealedRequestUpload.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_seal_to_request(
-    
-        FfiConverterByteArray.lower(`rPub`),FfiConverterByteArray.lower(`fileId`),FfiConverterByteArray.lower(`contentKey`),_status)
 }
     )
     }
@@ -55636,118 +53974,6 @@ public typealias FfiConverterTypeSecretString = FfiConverterString
     UniffiLib.uniffi_beebeeb_uniffi_fn_func_storage_format_si(
     
         FfiConverterLong.lower(`bytes`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Derive the 32-byte AES-256 transfer key from a shared secret + session id.
-         *
-         * `HKDF-SHA256(ikm = shared_secret, salt = session_id, info = "beebeeb-transfer-v1")`.
-         * SALTED with `session_id`. `shared_secret` must be 32 bytes, `session_id` 16.
-         */
-    @Throws(CryptoException::class) fun `transferDeriveKey`(`sharedSecret`: kotlin.ByteArray, `sessionId`: kotlin.ByteArray): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_transfer_derive_key(
-    
-        FfiConverterByteArray.lower(`sharedSecret`),FfiConverterByteArray.lower(`sessionId`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Derive the 4-byte SAS material from a shared secret + session id.
-         *
-         * `HKDF-SHA256(ikm = shared_secret, salt = session_id, info = "beebeeb-sas-v1")`.
-         * SALTED with `session_id` — distinct from the salt-less `derive_sas_bytes`.
-         * Both devices computing the same 4 bytes (4 SAS words) is the MITM check.
-         */
-    @Throws(CryptoException::class) fun `transferDeriveSasBytes`(`sharedSecret`: kotlin.ByteArray, `sessionId`: kotlin.ByteArray): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_transfer_derive_sas_bytes(
-    
-        FfiConverterByteArray.lower(`sharedSecret`),FfiConverterByteArray.lower(`sessionId`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Map 4 SAS bytes to the 4 canonical transfer words.
-         *
-         * Keeps the 256-word transfer wordlist single-sourced in core so Swift/Kotlin
-         * and web render identical words for the same SAS bytes. Input must be 4 bytes.
-         */
-    @Throws(CryptoException::class) fun `transferSasToWords`(`sasBytes`: kotlin.ByteArray): List<kotlin.String> {
-            return FfiConverterSequenceString.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_transfer_sas_to_words(
-    
-        FfiConverterByteArray.lower(`sasBytes`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Unwrap a request's X25519 private key. Returns 32 bytes.
-         */
-    @Throws(CryptoException::class) fun `unwrapRequestPrivate`(`masterKey`: kotlin.ByteArray, `requestId`: kotlin.ByteArray, `wrapped`: kotlin.ByteArray, `nonce`: kotlin.ByteArray): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_unwrap_request_private(
-    
-        FfiConverterByteArray.lower(`masterKey`),FfiConverterByteArray.lower(`requestId`),FfiConverterByteArray.lower(`wrapped`),FfiConverterByteArray.lower(`nonce`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Upload encrypted chunk files to the server. Blocking — call from Swift's
-         * `Task { }` or Kotlin's `withContext(Dispatchers.IO) { }`.
-         *
-         * Creates a tokio runtime internally and blocks until complete.
-         */
-    @Throws(UploadException::class) fun `uploadEncryptedFile`(`apiUrl`: kotlin.String, `token`: kotlin.String, `fileId`: kotlin.String, `nameEncrypted`: kotlin.String, `parentId`: kotlin.String?, `mimeType`: kotlin.String?, `isMedia`: kotlin.Boolean, `chunkPaths`: List<kotlin.String>, `originalSize`: kotlin.ULong, `createdAt`: kotlin.String?, `callback`: UploadProgressCallback?): UploadResultData {
-            return FfiConverterTypeUploadResultData.lift(
-    uniffiRustCallWithError(UploadException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_upload_encrypted_file(
-    
-        FfiConverterString.lower(`apiUrl`),FfiConverterString.lower(`token`),FfiConverterString.lower(`fileId`),FfiConverterString.lower(`nameEncrypted`),FfiConverterOptionalString.lower(`parentId`),FfiConverterOptionalString.lower(`mimeType`),FfiConverterBoolean.lower(`isMedia`),FfiConverterSequenceString.lower(`chunkPaths`),FfiConverterULong.lower(`originalSize`),FfiConverterOptionalString.lower(`createdAt`),FfiConverterOptionalTypeUploadProgressCallback.lower(`callback`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Wrap a request's X25519 private key under the owner's master key.
-         */
-    @Throws(CryptoException::class) fun `wrapRequestPrivate`(`masterKey`: kotlin.ByteArray, `requestId`: kotlin.ByteArray, `rPriv`: kotlin.ByteArray): WrappedRequestPrivate {
-            return FfiConverterTypeWrappedRequestPrivate.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_wrap_request_private(
-    
-        FfiConverterByteArray.lower(`masterKey`),FfiConverterByteArray.lower(`requestId`),FfiConverterByteArray.lower(`rPriv`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Compute an X25519 shared secret from my secret scalar and their public point.
-         * Returns 32-byte shared secret.
-         */
-    @Throws(CryptoException::class) fun `x25519SharedSecret`(`myPrivate`: kotlin.ByteArray, `theirPublic`: kotlin.ByteArray): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_x25519_shared_secret(
-    
-        FfiConverterByteArray.lower(`myPrivate`),FfiConverterByteArray.lower(`theirPublic`),_status)
 }
     )
     }
@@ -56230,81 +54456,6 @@ public typealias FfiConverterTypeSecretString = FfiConverterString
     UniffiLib.uniffi_beebeeb_uniffi_fn_func_backup_stop_words(
     
         FfiConverterString.lower(`reason`),FfiConverterString.lower(`device`),FfiConverterString.lower(`folder`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Decrypt a sequence of encrypted chunks and write the plaintext to a file.
-         *
-         * Chunks are decrypted sequentially and written in order; peak memory is
-         * bounded by the size of the largest single chunk's plaintext, not the
-         * total file size. The output file is created (truncating any existing
-         * file) before the first chunk.
-         *
-         * On `Err`, the output file may exist on disk in a partially-written
-         * state — the caller is responsible for deleting it so a downstream
-         * cache layer does not treat the partial file as complete.
-         *
-         * Returns the total number of plaintext bytes written.
-         *
-         * **Task 1908:** `file_id` (the id the file was uploaded under) and
-         * `metadata` (the version's `NameMetadataDto` from `decrypt_file_metadata`)
-         * are required: the chunks are opened as one file's ordered stream — v2
-         * frames are bound to (file id, upload, index, last) and open only as the
-         * upload the record's commitment names; a record without one opens v1 content
-         * only (the ruling of 2026-11-07). Reordered, spliced, duplicated, dropped or
-         * truncated v2 chunks fail. The output is atomic (core `.tmp` + rename).
-         */
-    @Throws(CryptoException::class) fun `decryptChunksToFile`(`key`: kotlin.ByteArray, `fileId`: kotlin.String, `metadata`: NameMetadataDto, `chunks`: List<EncryptedChunkData>, `outputPath`: kotlin.String): kotlin.ULong {
-            return FfiConverterULong.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_decrypt_chunks_to_file(
-    
-        FfiConverterByteArray.lower(`key`),FfiConverterString.lower(`fileId`),FfiConverterTypeNameMetadataDto.lower(`metadata`),FfiConverterSequenceTypeEncryptedChunkData.lower(`chunks`),FfiConverterString.lower(`outputPath`),_status)
-}
-    )
-    }
-    
-
-        /**
-         * Decrypt a contiguous encrypted body into a file.
-         *
-         * `body` is the wire format produced by stacking encrypted chunks back
-         * to back: each chunk is `nonce (12 bytes) || ciphertext (chunk_size +
-         * 16 byte AES-GCM tag)`. All chunks but the last produce `chunk_size`
-         * bytes of plaintext; the final chunk is whatever remains.
-         *
-         * Compared to `decrypt_chunks_to_file`, this variant lets the caller
-         * hand over the full encrypted blob without pre-slicing — Rust performs
-         * the chunk boundaries internally. Saves N small `ByteArray` allocations
-         * + per-chunk marshalling overhead across the FFI for files with many
-         * chunks (a 100 MB / 1 MB-chunk file is one allocation here vs. 200
-         * across the bridge with the pre-sliced variant).
-         *
-         * Streams chunk-by-chunk — peak memory is one plaintext chunk, not the
-         * full file. Returns the total number of plaintext bytes written.
-         *
-         * **Atomic output:** core writes plaintext to a sibling `.tmp` and renames it
-         * to `output_path` only on full success; on any error the `.tmp` is removed and
-         * `output_path` is never created/overwritten. Callers no longer need to clean
-         * up a partial file on `Err`, and an existence-based cache cannot serve a
-         * truncated decrypt.
-         *
-         * **Task 1908:** `file_id` (the id the file was uploaded under) is required —
-         * it is bound into every v2 frame together with the upload's version id, the
-         * chunk index and the last-chunk flag — and so is `metadata`, the version's
-         * `NameMetadataDto` from `decrypt_file_metadata`: v2 opens only as the upload
-         * its commitment names, and a record without one opens v1 content only (the
-         * ruling of 2026-11-07). A reordered/spliced/truncated v2 body fails.
-         */
-    @Throws(CryptoException::class) fun `decryptContiguousToFile`(`fileKey`: kotlin.ByteArray, `fileId`: kotlin.String, `metadata`: NameMetadataDto, `body`: kotlin.ByteArray, `chunkSize`: kotlin.ULong, `outputPath`: kotlin.String): kotlin.ULong {
-            return FfiConverterULong.lift(
-    uniffiRustCallWithError(CryptoException) { _status ->
-    UniffiLib.uniffi_beebeeb_uniffi_fn_func_decrypt_contiguous_to_file(
-    
-        FfiConverterByteArray.lower(`fileKey`),FfiConverterString.lower(`fileId`),FfiConverterTypeNameMetadataDto.lower(`metadata`),FfiConverterByteArray.lower(`body`),FfiConverterULong.lower(`chunkSize`),FfiConverterString.lower(`outputPath`),_status)
 }
     )
     }
