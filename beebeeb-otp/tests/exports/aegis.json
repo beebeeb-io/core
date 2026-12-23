@@ -1,0 +1,37 @@
+{
+    "version": 1,
+    "header": {
+        "slots": null,
+        "params": null
+    },
+    "db": {
+        "version": 3,
+        "entries": [
+            {
+                "type": "totp",
+                "uuid": "3ae6f1ad-2e65-4ed2-a953-1ec0dff2386d",
+                "name": "anna@example.com",
+                "issuer": "GitHub",
+                "note": "work",
+                "favorite": true,
+                "icon": null,
+                "info": {
+                    "secret": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+                    "algo": "SHA1",
+                    "digits": 6,
+                    "period": 30
+                },
+                "groups": [
+                    "9f1f0f3c-7f0c-4c5c-8a4c-0d8f1d0f6a11"
+                ]
+            }
+        ],
+        "groups": [
+            {
+                "uuid": "9f1f0f3c-7f0c-4c5c-8a4c-0d8f1d0f6a11",
+                "name": "Work"
+            }
+        ],
+        "icons_optimized": true
+    }
+}

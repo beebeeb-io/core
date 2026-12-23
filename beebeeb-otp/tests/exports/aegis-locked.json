@@ -1,0 +1,27 @@
+{
+    "version": 1,
+    "header": {
+        "slots": [
+            {
+                "type": 1,
+                "uuid": "a1a6bd8f-1b0a-4c0e-9f4c-6f6f2f0f7c55",
+                "key": "70154328a50aec4594075c795aa46fb1f41d29060a2e9e33776dbc679f626b86",
+                "key_params": {
+                    "nonce": "8c512ed67d79dd376c3d1efc",
+                    "tag": "d7db65b4bbc7f1c16e035a1b2685a3a0"
+                },
+                "n": 32768,
+                "r": 8,
+                "p": 1,
+                "salt": "9fcfe06b2679637793364167bdf5b2ac0e314387e5f87d38192b874fafcc6631",
+                "repaired": true,
+                "is_backup": false
+            }
+        ],
+        "params": {
+            "nonce": "e1d6880829dcaf479e5e5c2a",
+            "tag": "cd39d5ba1d4ae60f514c529ae5581a1b"
+        }
+    },
+    "db": "FKdnp7tnLpMfgODfVTKa/hqsJ/F6oi4dPqBOACGC3nmP7xc8Qd6aNsx2HSOorWlWjRFeAms9FY6tUIpmNT8hsxru0oHrkc2EwP66TOZ3R75GVf2ZtG9B9V/cE7hk3VcYmDN9AZI1/1LrPsvmPktXCQNkp1DFJ53lPu3LPSlSc9El4edlxgBA37KNjQsWy+odxHzMswn+JBE0zN/o3voBZgyZnbd4IbGPDHF23XBh0WOJ1tr8XNOGQWyKVOkLtQBte+8HWvGcEyqLkIwfg3X7OcIFInbJ3MV7LOJ9s8qlQ4FsZ7XbM85wk6WgJdREhwQ2RLwQqfGma9qqeJugMQRSKVyR+E2zKichv/Eoj6pQAfp9rysqDr0yDSzjDfDqcmxsi2x29LANs2Uc7W/7qAkY0/Uc0qbjHt2H1YRRP+ZgHuYJptoEzaEqOdRkRSxgCscm17CtZlHIiRD9j0MZ2256r4GUZZRVeEPv7QRJE1eJabkgSurs6cbEdiVKctn9ltuyPaEeYtu7QZMTLHfTxuS4PLtyZRxjlupO4g=="
+}
