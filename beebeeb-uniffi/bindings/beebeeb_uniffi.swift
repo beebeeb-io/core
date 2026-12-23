@@ -9159,7 +9159,8 @@ public func FfiConverterTypeKeyEntryFlowHandle_lower(_ value: KeyEntryFlowHandle
 
 
 /**
- * One side of one transfer, with a key pair of its own.
+ * One side of one transfer, with a key pair of its own. It is for sending a file from one device to
+ * another, not for account keys.
  */
 public protocol LinkingSessionProtocol: AnyObject, Sendable {
     
@@ -9181,7 +9182,8 @@ public protocol LinkingSessionProtocol: AnyObject, Sendable {
     
 }
 /**
- * One side of one transfer, with a key pair of its own.
+ * One side of one transfer, with a key pair of its own. It is for sending a file from one device to
+ * another, not for account keys.
  */
 open class LinkingSession: LinkingSessionProtocol, @unchecked Sendable {
     fileprivate let handle: UInt64
@@ -20925,7 +20927,7 @@ public struct CreatedLinkData: Equatable, Hashable {
     public var display: SecretString
     /**
      * A folder link: how many items in the folder are not shared, because this device does not show
-     * them there yet.
+     * them there yet or because they came through a file request.
      */
     public var leftOut: UInt32
 
@@ -20934,7 +20936,7 @@ public struct CreatedLinkData: Equatable, Hashable {
     public init(shareId: String, link: SecretString, display: SecretString, 
         /**
          * A folder link: how many items in the folder are not shared, because this device does not show
-         * them there yet.
+         * them there yet or because they came through a file request.
          */leftOut: UInt32) {
         self.shareId = shareId
         self.link = link

@@ -21045,7 +21045,8 @@ public object FfiConverterTypeKeyEntryFlowHandle: FfiConverter<KeyEntryFlowHandl
 
 
 /**
- * One side of one transfer, with a key pair of its own.
+ * One side of one transfer, with a key pair of its own. It is for sending a file from one device to
+ * another, not for account keys.
  */
 public interface LinkingSessionInterface {
     
@@ -21069,7 +21070,8 @@ public interface LinkingSessionInterface {
 }
 
 /**
- * One side of one transfer, with a key pair of its own.
+ * One side of one transfer, with a key pair of its own. It is for sending a file from one device to
+ * another, not for account keys.
  */
 open class LinkingSession: Disposable, AutoCloseable, LinkingSessionInterface
 {
@@ -36906,7 +36908,7 @@ data class CreatedLinkData (
     , 
     /**
      * A folder link: how many items in the folder are not shared, because this device does not show
-     * them there yet.
+     * them there yet or because they came through a file request.
      */
     var `leftOut`: kotlin.UInt
     
