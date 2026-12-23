@@ -65,7 +65,10 @@ the backup manifest, purge account directories, then remove session state in the
 whole-device form also enforces the last-device confirmation input.
 
 `NativeClientHandle.device_revoked()` says, when the event `session_expired` comes, whether somebody signed this device
-out (what belongs to the account leaves it) or the session just ended (keep everything and ask to sign in).
+out (what belongs to the account leaves it) or the session just ended (keep everything and ask to sign in). When it is
+true, the app deletes its own data and then calls `NativeClientHandle.leave_revoked_device()`, which sends nothing, needs no
+`ServiceCoordinatorHandle` and removes the session of this app and, with the last app on the device, the account key and the
+owner. After an error it is called again.
 
 Account replacement first calls `NativeClientHandle.prepare_account_replacement`, which requires the
 last-device warning confirmation and the same cancellation and purge callbacks. It returns a one-shot
