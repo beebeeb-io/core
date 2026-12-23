@@ -142,6 +142,8 @@ pub struct Client {
     /// The host's statement that this device is a Mac without Touch ID
     /// ([`Client::set_app_lock_device`]): what an absent app lock entry reads as follows it.
     mac_without_touch_id: std::sync::atomic::AtomicBool,
+    /// [`Client::session_revoked`]. Written under `authentication`.
+    session_revoked: std::sync::atomic::AtomicBool,
     events: EngineEvents,
     /// The two-level lock of this app process. Taken alone, or after `authentication` by the
     /// steps that change the session and the lock as one ([`Client::with_session`]); never
@@ -189,6 +191,8 @@ pub enum ClientError {
 
 /// The onboarding document version core reads.
 const ONBOARDING_SCHEMA: u32 = 1;
+/// The code of a 401 for a session its owner ended from another device.
+const DEVICE_REVOKED: &str = "device_revoked";
 const BREACH_RANGE_PATH: &str = "/api/v1/auth/pwned-range/";
 
 /// The sign-up calls whose answer depends on the onboarding headers.
@@ -223,6 +227,7 @@ impl Client {
             device_sign_outs: AtomicU64::new(0),
             password_change_in_flight: std::sync::atomic::AtomicBool::new(false),
             mac_without_touch_id: std::sync::atomic::AtomicBool::new(false),
+            session_revoked: std::sync::atomic::AtomicBool::new(false),
             lock: Mutex::new(LockCell {
                 flow: LockFlow::at_start(StartFacts {
                     session_stored: false,
@@ -320,6 +325,7 @@ impl Client {
             }
             let before = flow.clone();
             let generation = self.advance_generation();
+            self.session_revoked.store(false, Ordering::Release);
             *authentication = Some(Authentication {
                 token: Zeroizing::new(token),
                 expected_user,
@@ -533,8 +539,13 @@ impl Client {
                 return Err(ClientError::Api(ApiError::Server(error)));
             }
             // Some routes answer 401 to a wrong code: only the session's own refusal ends it.
-            if error.status == 401 && !step_up && (error.is_code("unauthorized") || error.is_code("session_expired")) {
-                self.session_expired(generation);
+            // `device_revoked` is only ever said of a dead session, also on a step-up route. Not the
+            // session's: `session_too_old_for_confirmation`, `passphrase_required`, `invalid_token`,
+            // `invalid_or_expired_impersonation_token` and any code not known here.
+            let revoked = error.is_code(DEVICE_REVOKED);
+            let refused = error.is_code("unauthorized") || error.is_code("session_expired");
+            if error.status == 401 && (revoked || (refused && !step_up)) {
+                self.session_expired(generation, revoked);
             }
         }
         // The one answer that is text, not JSON.
@@ -581,6 +592,7 @@ impl Client {
 
     fn put_session(&self, authentication: &mut Option<Authentication>, session: &Session) -> u64 {
         let generation = self.advance_generation();
+        self.session_revoked.store(false, Ordering::Release);
         let key_bytes = Zeroizing::new(*session.master_key().to_bytes());
         *authentication = Some(Authentication {
             token: Zeroizing::new(session.token().to_owned()),
@@ -795,7 +807,9 @@ impl Client {
     /// This closes the vault in this process only. The store is not at hand here, so the
     /// host records it with `Client::session_ended` (core's own lock calls do it themselves);
     /// until then a restart starts screen-locked and closes again at the first refusal.
-    pub(crate) fn session_expired(&self, generation: u64) {
+    ///
+    /// `revoked`: the owner ended it from another device ([`Self::session_revoked`]).
+    pub(crate) fn session_expired(&self, generation: u64, revoked: bool) {
         // A password change ends the old session at the server before its answer is back: a
         // refusal that arrives while the change is finishing is expected and says nothing new.
         // The change installs the new session or fails; if the session really is gone, the
@@ -804,10 +818,13 @@ impl Client {
             return;
         }
         let dropped = self.with_session(|authentication, flow| {
-            let current = matches!(flow.state(), LockState::Open | LockState::ScreenLocked)
-                && authentication
-                    .as_ref()
-                    .is_some_and(|authentication| authentication.generation == generation);
+            let held = authentication
+                .as_ref()
+                .is_some_and(|authentication| authentication.generation == generation);
+            if held && revoked {
+                self.session_revoked.store(true, Ordering::Release);
+            }
+            let current = held && matches!(flow.state(), LockState::Open | LockState::ScreenLocked);
             if current {
                 *authentication = None;
                 self.advance_generation();
@@ -819,6 +836,14 @@ impl Client {
             self.events.emit(EngineEvent::WorkStopped);
         }
         self.events.emit(EngineEvent::SessionExpired);
+    }
+
+    /// Whether the session this client last held was ended by its owner from another device: a sign
+    /// out there, a password change or a recovery. Read it at `SessionExpired`, the event or the
+    /// error: when true the host signs out and removes what it keeps of the account, not only the
+    /// session. False for a session that ended any other way, and again once the next is installed.
+    pub fn session_revoked(&self) -> bool {
+        self.session_revoked.load(Ordering::Acquire)
     }
 
     /// Invalidate in-flight work while retaining the current credentials long
@@ -1022,7 +1047,7 @@ impl Client {
             Err(ApiError::Server(error))
                 if error.status == 401 && carried_session_authentication && !endpoint.is_step_up() =>
             {
-                self.session_expired(captured_generation);
+                self.session_expired(captured_generation, error.is_code(DEVICE_REVOKED));
                 Err(ClientError::Api(ApiError::Server(error)))
             }
             result => result.map(|parsed| (parsed, headers)).map_err(ClientError::Api),
@@ -1070,7 +1095,7 @@ impl Client {
                 return Err(ClientError::Api(ApiError::Server(error)));
             }
             if error.status == 401 && carried_session_authentication {
-                self.session_expired(generation);
+                self.session_expired(generation, error.is_code(DEVICE_REVOKED));
                 return Err(ClientError::Api(ApiError::Server(error)));
             }
         }
@@ -1137,7 +1162,7 @@ impl Client {
                 Err(ClientError::Api(ApiError::Server(error)))
             }
             Err(ApiError::Server(error)) if error.status == 401 => {
-                self.session_expired(captured_generation);
+                self.session_expired(captured_generation, error.is_code(DEVICE_REVOKED));
                 Err(ClientError::Api(ApiError::Server(error)))
             }
             result => result.map_err(ClientError::Api),
@@ -1182,7 +1207,7 @@ impl Client {
                 Err(ClientError::Api(ApiError::Server(error)))
             }
             Err(ApiError::Server(error)) if error.status == 401 => {
-                self.session_expired(captured_generation);
+                self.session_expired(captured_generation, error.is_code(DEVICE_REVOKED));
                 Err(ClientError::Api(ApiError::Server(error)))
             }
             result => result.map_err(ClientError::Api),
@@ -1222,7 +1247,7 @@ impl Client {
                     Err(ClientError::Api(ApiError::Server(error)))
                 }
                 Err(ApiError::Server(error)) if error.status == 401 && carried_session_authentication => {
-                    self.session_expired(captured_generation);
+                    self.session_expired(captured_generation, error.is_code(DEVICE_REVOKED));
                     Err(ClientError::Api(ApiError::Server(error)))
                 }
                 Err(error) => Err(ClientError::Api(error)),

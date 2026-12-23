@@ -528,7 +528,7 @@ async fn a_refusal_of_the_old_session_while_a_password_change_finishes_does_not_
     let (client, store) = open_app(&server);
     let refused = client.clone();
     let racing = RacingStore::new(store.clone(), Write::Get("session.owner"), move || {
-        refused.session_expired(refused.generation());
+        refused.session_expired(refused.generation(), false);
     });
 
     client
@@ -540,7 +540,7 @@ async fn a_refusal_of_the_old_session_while_a_password_change_finishes_does_not_
     assert!(client.held_key().unwrap().is_current(&client));
 
     // Once the change is over, a refusal of the session closes the vault as before.
-    client.session_expired(client.generation());
+    client.session_expired(client.generation(), false);
     assert_eq!(client.lock_state(), LockState::VaultClosed);
     assert!(client.held_key().is_err());
 }

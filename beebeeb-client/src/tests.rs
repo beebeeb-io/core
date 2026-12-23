@@ -123,6 +123,34 @@ async fn session_expiry_emits_event_without_accepting_the_answer() {
 }
 
 #[tokio::test]
+async fn the_request_door_ends_a_revoked_session_and_not_one_a_code_was_wrong_on() {
+    use beebeeb_core::auth_flow::HttpRequest;
+    let confirm = "/api/v1/auth/confirm-opaque-finish";
+    for (code, path, ends, revoked) in [
+        ("device_revoked", "/api/v1/files", true, true),
+        ("device_revoked", confirm, true, true),
+        ("unauthorized", "/api/v1/files", true, false),
+        ("unauthorized", confirm, false, false),
+        ("session_too_old_for_confirmation", confirm, false, false),
+        ("passphrase_required", "/api/v1/files", false, false),
+    ] {
+        let body = serde_json::json!({ "error": code }).to_string().into_bytes();
+        let client = Client::new(ClientConfig::for_tests(), Arc::new(ScriptedTransport::json(401, body))).unwrap();
+        let session = Session::from_parts_for_test("https://api.example", "token", "account-a", [7; 32], 1).unwrap();
+        client.set_session(&session).unwrap();
+        let mut events = client.events().subscribe();
+
+        let request = HttpRequest::session_post(path.to_owned(), serde_json::json!({}));
+        assert_eq!(client.send_flow(request, None).await.unwrap().status, 401);
+        let expired = std::iter::from_fn(|| events.try_recv().ok()).any(|event| event == EngineEvent::SessionExpired);
+        assert_eq!((expired, client.session_revoked()), (ends, revoked), "{code} on {path}");
+
+        client.set_session(&session).unwrap();
+        assert!(!client.session_revoked());
+    }
+}
+
+#[tokio::test]
 async fn sign_out_stops_in_flight_work() {
     let transport = Arc::new(ScriptedTransport::paused_json(200, br#"{"files":[]}"#.to_vec()));
     let client = Arc::new(Client::new(ClientConfig::for_tests(), transport.clone()).unwrap());

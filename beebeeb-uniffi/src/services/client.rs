@@ -352,6 +352,14 @@ impl NativeClientHandle {
         Ok(())
     }
 
+    /// Whether the owner ended this session from another device. Read it at the event `session_expired`
+    /// and at `ServiceError.SessionExpired`: when true, sign out and remove what the app keeps of the
+    /// account. False again once the next session is adopted or loaded. With `send_with_token` core
+    /// holds no session: there the answer itself says it, a 401 with the code `device_revoked`.
+    pub fn session_revoked(&self) -> bool {
+        self.client.session_revoked()
+    }
+
     /// Core's request door (`Client::send_flow`) for the step flows' requests.
     pub fn send(&self, request: AuthHttpRequest) -> Result<AuthHttpResponse, ServiceError> {
         let (flow, confirm_token) = flow_request(request)?;

@@ -530,7 +530,8 @@ check record and wrong-try rule `beebeeb_core::screen_lock`, and the service on 
 - **An ended session.** A 401 to the session's credentials drops the key in the same call when the app
   held it (`Open`, `ScreenLocked` become `VaultClosed`; generation advances; `WorkStopped`, then
   `SessionExpired`). `Client::session_ended(store)` records it: the record and the count are deleted
-  and the closed mark is written. A host that installs sessions itself with `set_session` and never
+  and the closed mark is written. `Client::session_revoked` is true when the server's code was
+  `device_revoked`, until the next session is installed. A host that installs sessions itself with `set_session` and never
   runs a sign-in or the lock start through core stays `SignedOut` and keeps the old behaviour.
 - **`Session::load_for_user` is a restore path** and answers `SecretError::VaultClosed` while the mark
   is set or cannot be read; `Client::set_session` is refused while the vault is closed. Core's own

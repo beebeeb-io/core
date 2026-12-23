@@ -63,7 +63,9 @@ host sends only sync, backup and the file provider through the work's calls (`en
 `configure_saved`, the file provider's own), never something a person starts from the window. A
 host never works around a refusal, and asks `Client::check_call` before a path core cannot see (a read
 of the local store or the search index that would show a name). After
-`SessionExpired` a host calls `Client::session_ended`. Both levels are locks on the app, not
+`SessionExpired` a host calls `Client::session_ended`; when `Client::session_revoked` is true the owner
+ended the session from another device, and the host signs out and removes what it keeps of the account.
+Both levels are locks on the app, not
 encryption of the device: copy says "locked" and "sync is paused", never "encrypted while locked",
 and never that the password protects the files or the key. The host's `SecretStore` must be
 this-device-only and non-roaming. The password path (`ClientConfig::lock_password_path`) stays off
