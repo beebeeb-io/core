@@ -12,6 +12,7 @@ crate-type = ["cdylib"]
 beebeeb-account = { path = "../beebeeb-account" }
 beebeeb-api = { path = "../beebeeb-api" }
 beebeeb-core = { path = "../beebeeb-core", default-features = false }
+beebeeb-records = { path = "../beebeeb-records" }
 beebeeb-types = { path = "../beebeeb-types" }
 wasm-bindgen = "0.2"
 serde-wasm-bindgen = "0.6"
