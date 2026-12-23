@@ -1,7 +1,10 @@
 use super::lock::*;
 use super::*;
-use crate::auth::account_signin::{AccountSigninError, ClientInfo, EndReason, SignInStep, SignedIn};
+use crate::auth::account_signin::{
+    AccountApprovalProgress, AccountSigninError, ClientInfo, DenyReason, EndReason, SignInStep, SignedIn,
+};
 use crate::test_support::{Route, RoutedTransport, json_answer};
+use beebeeb_core::auth_flow::AuthFlowError;
 
 fn info() -> ClientInfo {
     ClientInfo {
@@ -10,6 +13,7 @@ fn info() -> ClientInfo {
         device_kind: "desktop".into(),
         version: "1.0.0".into(),
         redirect_uri: None,
+        account_origin: Some("http://localhost:5176".into()),
     }
 }
 
@@ -206,4 +210,64 @@ async fn a_refusal_in_the_browser_is_heard_from_the_server() {
     );
     let step = client.account_signin_finish_redirect(&mut run, &callback).await.unwrap();
     assert!(matches!(step, SignInStep::Ended(EndReason::Denied)), "{step:?}");
+}
+
+#[tokio::test]
+async fn an_approval_without_an_answer_drops_the_key_and_a_refusal_is_sent_until_it_is_stored() {
+    let form = Arc::new(Mutex::new(String::new()));
+    let route: Route = Arc::new(move |request| {
+        if request.path() == "/oauth/device_authorization" {
+            *form.lock().unwrap() = String::from_utf8(request.body().to_vec()).unwrap();
+            return Some(Ok(json_answer(200, &[], STARTED.to_vec())));
+        }
+        if !request.path().ends_with("/lookup") {
+            return None;
+        }
+        let form = form.lock().unwrap();
+        let field = |name: &str| form.split('&').find_map(|pair| pair.strip_prefix(name)).unwrap();
+        let found = serde_json::json!({
+            "request_id": "req-1",
+            "handoff": "key",
+            "handoff_id": field("handoff_id="),
+            "handoff_key": field("handoff_key="),
+            "device_name": "Laptop",
+        });
+        Some(Ok(json_answer(200, &[], serde_json::to_vec(&found).unwrap())))
+    });
+    let answers = ScriptedTransport::json(503, b"{}".to_vec());
+    answers.fail_next(TransportError::Network);
+    answers.push_json(200, br#"{"denied":true}"#.to_vec());
+    let client = Client::new(
+        ClientConfig::for_tests(),
+        Arc::new(RoutedTransport::new(route, answers.clone())),
+    )
+    .unwrap();
+    client.set_session(&session("account-a", "token", 1)).unwrap();
+    let device = ClientInfo {
+        device_name: "Laptop".into(),
+        ..info()
+    };
+    let (_, shown) = client.account_signin_start(device).await.unwrap();
+    let (mut run, progress) = client.account_approval_from_scan(&shown.qr_text).await.unwrap();
+    assert!(matches!(progress, AccountApprovalProgress::Review(_)), "{progress:?}");
+
+    let unsent = client.account_approval_approve(&mut run).await.unwrap_err();
+    assert!(matches!(unsent, AccountSigninError::Client(_)), "{unsent:?}");
+    // Back at the review: the key is gone, and the person can still refuse.
+    let error = client.account_approval_deny(&mut run, DenyReason::Refused).await.unwrap_err();
+    assert!(
+        matches!(error, AccountSigninError::Flow(AuthFlowError::Server { status: 503 })),
+        "{error:?}"
+    );
+    let ended = client.account_approval_deny(&mut run, DenyReason::Refused).await.unwrap();
+    assert!(
+        matches!(ended, AccountApprovalProgress::Ended(EndReason::Denied)),
+        "{ended:?}"
+    );
+    let paths: Vec<_> = answers.requests().iter().map(|r| r.path().to_owned()).collect();
+    let base = "/api/v1/auth/signin-requests/req-1";
+    assert_eq!(
+        paths,
+        [format!("{base}/proof/start"), format!("{base}/deny"), format!("{base}/deny")]
+    );
 }

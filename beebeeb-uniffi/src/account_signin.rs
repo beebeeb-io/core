@@ -10,7 +10,7 @@
 //! signed-in request. Only it removes the local account. The new device's requests carry no
 //! session, so no answer to them says that.
 //! Never log a code, QR text, token, key or callback address.
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use beebeeb_core::auth_flow::account_signin::{
     self as asi, DenyReason, EndReason, FORM_CONTENT_TYPE, form_body, is_form_request,
@@ -146,7 +146,8 @@ pub enum AccountSignInStepFfi {
     Done {
         signed_in: AccountSignedIn,
     },
-    /// `reason`: `denied`, `wrong_code` (start a fresh code at once), `expired` or `failed`.
+    /// `reason`: `denied`, `wrong_code` (start a fresh code at once), `product_off` (the account
+    /// does not have this app's product), `expired` or `failed`.
     Ended {
         reason: String,
     },
@@ -179,14 +180,17 @@ impl AccountSignInFlow {
 #[uniffi::export]
 impl AccountSignInFlow {
     /// `client_id` is one the server knows (`drive-ios`, `drive-desktop`, …). `redirect_uri`, for a
-    /// client on the same device as the account page, makes the flow offer the redirect.
-    #[uniffi::constructor]
+    /// client on the same device as the account page, makes the flow offer the redirect. `account_origin`
+    /// is where that page is (`https://host[:port]`, `http` only on this device itself); without it the
+    /// public one. It is a setting of the app, and `on_started` gives an `authorize_url` on no other page.
+    #[uniffi::constructor(default(account_origin = None))]
     pub fn new(
         client_id: String,
         device_name: String,
         device_kind: String,
         version: String,
         redirect_uri: Option<String>,
+        account_origin: Option<String>,
     ) -> Result<Arc<Self>, AccountSigninFfiError> {
         let (flow, first) = asi::SignIn::start(asi::ClientInfo {
             client_id,
@@ -194,6 +198,7 @@ impl AccountSignInFlow {
             device_kind,
             version,
             redirect_uri,
+            account_origin,
         })?;
         Ok(Self::new_with(flow, Some(first)))
     }
@@ -337,6 +342,8 @@ pub enum AccountApprovalStepFfi {
     Approved {
         redirect_to: Option<String>,
     },
+    /// `reason`: `denied`, `wrong_code`, `product_off` (the account does not have the product of the
+    /// app that asks), `expired` or `failed`. Then `denied_redirect_to()`.
     Ended {
         reason: String,
     },
@@ -406,6 +413,8 @@ impl AccountApprovalFlow {
     }
 
     /// From a typed code: only the first 4 of 12 characters (all 8 of a Station code) reach the server.
+    /// `invalid_input` for 8 that no Station code has. After 8 characters that were sent and not found
+    /// (`request_not_found`) the device that asks has to show a new code.
     #[uniffi::constructor]
     pub fn from_typed(typed: String) -> Result<Arc<Self>, AccountSigninFfiError> {
         Ok(Self::new_with(asi::Approval::from_typed(&typed)?))
@@ -427,7 +436,8 @@ impl AccountApprovalFlow {
             .ok_or_else(wrong_state)
     }
 
-    /// The answer to the last request this flow handed out.
+    /// The answer to the last request this flow handed out. An error after `deny` means that the
+    /// refusal may not be stored: `deny` again.
     pub fn on_response(&self, response: AuthHttpResponse) -> Result<AccountApprovalStepFfi, AccountSigninFfiError> {
         let response = answer(response)?;
         self.with_approval(|approval| approval.on_response(response)).map(step)
@@ -437,7 +447,8 @@ impl AccountApprovalFlow {
         self.with_approval(|approval| approval.poll()).map(out)
     }
 
-    /// Approve with the account key (after `Review` and the device's own user check).
+    /// Approve with the account key (after `Review` and the device's own user check). This object
+    /// holds a copy of the key until the answer to this request is in: `cancel()` when none comes.
     pub fn approve(
         &self,
         master_key: Arc<MasterKeyHandle>,
@@ -447,6 +458,13 @@ impl AccountApprovalFlow {
             .with_key(|key| self.with_approval(|approval| approval.approve(key, &account_id)))
             .map_err(|_| wrong_state())??;
         Ok(out(request))
+    }
+
+    /// Wipes the copy of the account key at once and goes back to the review (`approve` or `deny`
+    /// again). Call it when the request of `approve` could not be sent or got no answer, and when the
+    /// person leaves the screen or the app is locked. Without a key in hand it changes nothing.
+    pub fn cancel(&self) {
+        self.approval.lock().unwrap_or_else(PoisonError::into_inner).cancel();
     }
 
     /// Approve a Station request (no key moves) with an `X-Confirm-Token` of purpose `device_approval`.
@@ -459,12 +477,13 @@ impl AccountApprovalFlow {
             .map(out)
     }
 
+    /// Refuse. May be called again until its answer is in.
     pub fn deny(&self, reason: AccountDenyReason) -> Result<AccountSigninRequest, AccountSigninFfiError> {
         self.with_approval(|approval| approval.deny(reason.into())).map(out)
     }
 
-    /// After `Ended` on a denial: where to send the browser, when the approval began at an authorize
-    /// address with a return address.
+    /// After `Ended` on a denial or `product_off`: where to send the browser, when the approval began
+    /// at an authorize address with a return address.
     pub fn denied_redirect_to(&self) -> Option<String> {
         self.with_approval(|approval| Ok(approval.denied_redirect_to().map(str::to_owned)))
             .ok()
@@ -500,15 +519,19 @@ mod tests {
             .map(|(_, value)| value.to_owned())
     }
 
-    fn started() -> (Arc<AccountSignInFlow>, String) {
-        let flow = AccountSignInFlow::new(
+    fn sign_in(account_origin: Option<&str>) -> Result<Arc<AccountSignInFlow>, AccountSigninFfiError> {
+        AccountSignInFlow::new(
             "drive-android".into(),
             "Anna's phone".into(),
             "android".into(),
             "1.0.0".into(),
             Some("beebeeb-drive://signin".into()),
+            account_origin.map(str::to_owned),
         )
-        .unwrap();
+    }
+
+    fn started() -> (Arc<AccountSignInFlow>, String) {
+        let flow = sign_in(Some("https://account.example")).unwrap();
         let first = flow.start().unwrap();
         assert_eq!(first.path, "/oauth/device_authorization");
         assert_eq!(first.content_type, FORM_CONTENT_TYPE);
@@ -531,6 +554,24 @@ mod tests {
         );
         assert_eq!(shown.expires_in, 600);
         (flow, handoff_id)
+    }
+
+    #[test]
+    fn only_the_apps_own_account_page_is_opened() {
+        assert_eq!(code_of(sign_in(Some("account.example"))), "invalid_input");
+        for (account_origin, opened) in [(None, false), (Some("https://account.example"), true)] {
+            let flow = sign_in(account_origin).unwrap();
+            let form = flow.start().unwrap().form_body.unwrap();
+            let handoff_id = field(&form, "handoff_id").unwrap();
+            let answer = serde_json::json!({
+                "device_code": "dc-1",
+                "user_code": "K7QM",
+                "verification_uri": "https://account.example/device",
+                "authorization_uri": format!("https://account.example/authorize?request={handoff_id}"),
+            });
+            let code = code_of(flow.on_started(response(200, answer.to_string())));
+            assert_eq!(code, if opened { "ok" } else { "protocol" });
+        }
     }
 
     #[test]
@@ -561,6 +602,47 @@ mod tests {
         let ended = flow.on_token(response(400, refused.into())).unwrap();
         assert!(matches!(ended, AccountSignInStepFfi::Ended { reason } if reason == "denied"));
         assert_eq!(code_of(flow.poll()), "wrong_state");
+    }
+
+    #[test]
+    fn a_product_that_is_off_is_not_a_refusal() {
+        let (flow, _) = started();
+        let off = r#"{"error":"access_denied","reason":"product_off"}"#;
+        let ended = flow.on_token(response(400, off.into())).unwrap();
+        assert!(matches!(ended, AccountSignInStepFfi::Ended { reason } if reason == "product_off"));
+    }
+
+    #[test]
+    fn cancel_takes_an_approval_without_an_answer_back_to_the_review() {
+        let device =
+            AccountSignInFlow::new("drive-ios".into(), "Phone".into(), "ios".into(), "1".into(), None, None).unwrap();
+        let form = device.start().unwrap().form_body.unwrap();
+        let answer = serde_json::json!({
+            "device_code": "dc-1",
+            "user_code": "K7QM",
+            "verification_uri": "https://account.example/device",
+        });
+        let shown = device.on_started(response(200, answer.to_string())).unwrap();
+        let found = serde_json::json!({
+            "request_id": "req-1",
+            "handoff": "key",
+            "handoff_id": field(&form, "handoff_id"),
+            "handoff_key": field(&form, "handoff_key"),
+            "device_name": "Phone",
+        });
+        let approval = AccountApprovalFlow::from_scan(shown.qr_text).unwrap();
+        let review = approval.on_response(response(200, found.to_string())).unwrap();
+        assert!(matches!(review, AccountApprovalStepFfi::Review { .. }));
+
+        let key = MasterKeyHandle::new(beebeeb_core::kdf::MasterKey::from_bytes([7; 32]));
+        approval.approve(key.clone(), "account-1".into()).unwrap();
+        assert_eq!(code_of(approval.approve(key.clone(), "account-1".into())), "wrong_state");
+        approval.cancel();
+        assert_eq!(code_of(approval.approve(key, "account-1".into())), "ok");
+        approval.cancel();
+        assert_eq!(code_of(approval.deny(AccountDenyReason::Refused)), "ok");
+        assert_eq!(code_of(approval.on_response(response(503, String::new()))), "server");
+        assert_eq!(code_of(approval.deny(AccountDenyReason::Refused)), "ok");
     }
 
     #[test]

@@ -23,6 +23,7 @@ class Relay {
   constructor() {
     this.reqs = [];
     this.seen = [];
+    this.productOff = false;
   }
   device(req) {
     const f = formFields(req);
@@ -78,6 +79,11 @@ class Relay {
       return [200, JSON.stringify(answer)];
     }
     assert.equal(action, 'approve');
+    if (this.productOff) {
+      r.state = 'denied';
+      r.reason = 'product_off';
+      return [403, JSON.stringify({ error: 'product_off', redirect_to: r.redirect_uri + '?error=access_denied&state=' + r.handoff_id })];
+    }
     assert.equal(req.body.proof.length, 43, 'a 32-byte key proof');
     r.state = 'approved';
     r.via = req.body.via;
@@ -90,8 +96,8 @@ class Relay {
   }
 }
 
-function startDevice(relay, redirect) {
-  const flow = new wasm.WasmSignIn('pass-extension', ' Firefox on Mac ', 'browser', '1.0.0', redirect);
+function startDevice(relay, redirect, accountOrigin = PAGE) {
+  const flow = new wasm.WasmSignIn('pass-extension', ' Firefox on Mac ', 'browser', '1.0.0', redirect, accountOrigin);
   const req = flow.start();
   const fields = formFields(req);
   assert.equal(fields.scope, 'account:session');
@@ -166,6 +172,12 @@ nodeTest('redirect: approved on the page, collected only with the callback', () 
   key.free();
 });
 
+nodeTest('redirect: only the page the app names is opened', () => {
+  assert.throws(() => startDevice(new Relay(), REDIRECT, 'https://account.example.test'), /protocol/);
+  assert.throws(() => startDevice(new Relay(), REDIRECT, null), /protocol/, 'none: the public page');
+  assert.throws(() => startDevice(new Relay(), REDIRECT, PAGE + '/authorize'), /invalid_input/);
+});
+
 nodeTest('redirect: a refusal goes back to the app, and the server confirms it', () => {
   const relay = new Relay();
   const { flow, shown } = startDevice(relay, REDIRECT);
@@ -182,6 +194,45 @@ nodeTest('redirect: a refusal goes back to the app, and the server confirms it',
   const req = flow.finishRedirect(ended.redirectTo);
   assert.deepEqual(flow.onToken(...relay.device(req)), { kind: 'ended', reason: 'denied' });
   assert.throws(() => flow.poll(), /wrong_state/);
+});
+
+nodeTest('redirect: a product that is off goes back to the app as its own reason', () => {
+  const relay = new Relay();
+  relay.productOff = true;
+  const { flow, shown } = startDevice(relay, REDIRECT);
+  const key = wasm.WasmAccountKey.fromPhrase(PHRASE_TEST);
+  const approval = wasm.WasmApproval.fromAuthorizeUrl(shown.authorizeUrl);
+  const ended = runApprover(relay, approval, approval.start(), key);
+  const back = REDIRECT + '?error=access_denied&state=' + relay.reqs[0].handoff_id;
+  assert.deepEqual(ended, { kind: 'ended', reason: 'product_off', redirectTo: back });
+  const req = flow.finishRedirect(ended.redirectTo);
+  assert.deepEqual(flow.onToken(...relay.device(req)), { kind: 'ended', reason: 'product_off' });
+  key.free();
+});
+
+nodeTest('approve: the copy of the key goes with cancel() and with the ten minutes', () => {
+  const relay = new Relay();
+  const { shown } = startDevice(relay);
+  const key = wasm.WasmAccountKey.fromPhrase(PHRASE_TEST);
+  const approval = wasm.WasmApproval.fromScan(shown.qrText);
+  approval.onResponse(...relay.approver(approval.start()));
+  approval.approve(key, ACCOUNT_ID);
+  assert.throws(() => approval.deny('refused'), /wrong_state/);
+  approval.cancel();
+  const request = approval.approve(key, ACCOUNT_ID);
+  const now = Date.now;
+  Date.now = () => now() + 11 * 60 * 1000;
+  try {
+    assert.throws(() => approval.onResponse(...relay.approver(request)), /account_key_expired/);
+    assert.throws(() => approval.approve(key, ACCOUNT_ID), /account_key_expired/);
+  } finally {
+    Date.now = now;
+  }
+  const refusal = approval.deny('refused');
+  assert.throws(() => approval.onResponse(503, '{}'), /server/);
+  assert.deepEqual(approval.deny('refused'), refusal, 'a refusal that was not stored is sent again');
+  assert.deepEqual(approval.onResponse(...relay.approver(refusal)), { kind: 'ended', reason: 'denied' });
+  key.free();
 });
 
 nodeTest('scan: a refusal on another device sends no browser anywhere', () => {
@@ -235,8 +286,9 @@ nodeTest('bad input throws core codes', () => {
   assert.throws(() => wasm.WasmApproval.fromScan('beebeeb-link:v2:AAAA'), /invalid_input/);
   assert.throws(() => wasm.WasmApproval.fromAuthorizeUrl(PAGE + '/authorize?request=AAAA'), /invalid_input/);
   assert.throws(() => new wasm.WasmSignIn('', 'Laptop', 'browser', '1', undefined), /invalid_input/);
-  const station = wasm.WasmApproval.fromTyped('abcd efgh');
-  assert.deepEqual(station.start().body, { user_code: 'ABCD-EFGH' });
+  assert.throws(() => wasm.WasmApproval.fromTyped('EFGH-JKLM'), /invalid_input/, 'no Station code');
+  const station = wasm.WasmApproval.fromTyped('bcdf gh29');
+  assert.deepEqual(station.start().body, { user_code: 'BCDF-GH29' });
   assert.throws(() => station.deny('maybe'), /invalid_input/);
   for (const cls of [wasm.WasmSignIn, wasm.WasmApproval]) {
     for (const name of Object.getOwnPropertyNames(cls.prototype).filter((n) => !n.startsWith('__'))) {

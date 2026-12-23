@@ -300,43 +300,43 @@ impl NewDeviceLink {
         private: Zeroizing<[u8; 32]>,
         scan_secret: Zeroizing<[u8; 32]>,
     ) -> Result<Self, CoreError> {
-        let secret = StaticSecret::from(*private);
-        let public = PublicKey::from(&secret).to_bytes();
-        Ok(Self {
+        let typed_code = generate_typed_code()?;
+        Ok(Self::from_parts(
             session_id,
-            public,
             device_name,
-            secrets: DeviceLinkSecrets {
-                private: *private,
-                typed_code: generate_typed_code()?,
-                scan_secret: *scan_secret,
-            },
-        })
+            &private,
+            typed_code,
+            &scan_secret,
+        ))
     }
 
     /// The secrets a suspended sign-in carries across a page reload (`auth_flow::account_signin`'s
     /// `suspend`, which seals them): private key, typed code, scan secret.
-    pub(crate) fn secret_parts(&self) -> ([u8; 32], &str, [u8; 32]) {
-        (self.secrets.private, &self.secrets.typed_code, self.secrets.scan_secret)
+    pub(crate) fn secret_parts(&self) -> (&[u8; 32], &str, &[u8; 32]) {
+        (
+            &self.secrets.private,
+            &self.secrets.typed_code,
+            &self.secrets.scan_secret,
+        )
     }
 
     /// The inverse of [`Self::secret_parts`] (the public key is derived again).
     pub(crate) fn from_parts(
         session_id: [u8; 16],
         device_name: String,
-        private: [u8; 32],
+        private: &[u8; 32],
         typed_code: String,
-        scan_secret: [u8; 32],
+        scan_secret: &[u8; 32],
     ) -> Self {
-        let public = PublicKey::from(&StaticSecret::from(private)).to_bytes();
+        let public = PublicKey::from(&StaticSecret::from(*private)).to_bytes();
         Self {
             session_id,
             public,
             device_name,
             secrets: DeviceLinkSecrets {
-                private,
+                private: *private,
                 typed_code,
-                scan_secret,
+                scan_secret: *scan_secret,
             },
         }
     }

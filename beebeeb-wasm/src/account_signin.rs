@@ -18,9 +18,10 @@ use serde::Serialize;
 use serde_json::json;
 use wasm_bindgen::prelude::*;
 
-use crate::account_key::WasmAccountKey;
+use crate::account_key::{ACCOUNT_KEY_EXPIRED, WasmAccountKey, key_too_old};
 
-#[derive(Debug, Serialize)]
+/// No `Debug`: `form`, `body` and `confirm_token` hold codes and tokens as they are.
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RequestJs {
     method: &'static str,
@@ -80,9 +81,13 @@ fn resp(status: u16, body: &str, retry_after_secs: Option<u32>) -> HttpResponse 
     HttpResponse::from_text(status, body, retry_after_secs.map(u64::from))
 }
 
-/// The new device's side. `new WasmSignIn(clientId, deviceName, deviceKind, version, redirectUri?)`,
-/// `start()`, `onStarted(...)` (what to show), then `poll()` / `onToken(...)` until
+/// The new device's side. `new WasmSignIn(clientId, deviceName, deviceKind, version, redirectUri?,
+/// accountOrigin?)`, `start()`, `onStarted(...)` (what to show), then `poll()` / `onToken(...)` until
 /// `{kind: "done"}` or `{kind: "ended", reason}`; with a redirect, `finishRedirect(callbackUrl)`.
+///
+/// `accountOrigin` is where the account page is (`https://host[:port]`, `http` only on this device
+/// itself); without it the public one. It is a setting of the app, and `onStarted` gives an
+/// `authorizeUrl` on no other page.
 #[wasm_bindgen]
 pub struct WasmSignIn {
     flow: SignIn,
@@ -99,6 +104,7 @@ impl WasmSignIn {
         device_kind: &str,
         version: &str,
         redirect_uri: Option<String>,
+        account_origin: Option<String>,
     ) -> Result<WasmSignIn, JsError> {
         let (flow, first) = SignIn::start(ClientInfo {
             client_id: client_id.to_owned(),
@@ -106,6 +112,7 @@ impl WasmSignIn {
             device_kind: device_kind.to_owned(),
             version: version.to_owned(),
             redirect_uri,
+            account_origin,
         })
         .map_err(err)?;
         Ok(Self {
@@ -172,7 +179,8 @@ impl WasmSignIn {
     }
 
     /// `{kind: "waiting", secs}`, `{kind: "done", sessionToken?, sessionId, accountId, email}` (then
-    /// `takeAccountKey()`) or `{kind: "ended", reason}` (`denied`, `wrong_code`, `expired`, `failed`).
+    /// `takeAccountKey()`) or `{kind: "ended", reason}` (`denied`, `wrong_code`, `product_off`,
+    /// `expired`, `failed`).
     #[wasm_bindgen(js_name = onToken)]
     pub fn on_token(&mut self, status: u16, body: &str, retry_after_secs: Option<u32>) -> Result<JsValue, JsError> {
         match self.flow.on_token(resp(status, body, retry_after_secs)) {
@@ -204,10 +212,27 @@ impl WasmSignIn {
 
 /// The approver's side. `WasmApproval.fromScan(text)`, `fromTyped(code)` or
 /// `fromAuthorizeUrl(url)`, then `start()` and `onResponse(...)` until `approved` or `ended`.
+///
+/// Between `approve()` and its answer it holds a copy of the account key, for no longer than the
+/// `WasmAccountKey` it came from: the first call after those ten minutes wipes it. `cancel()`
+/// wipes it at once.
 #[wasm_bindgen]
 pub struct WasmApproval {
     flow: Approval,
     first: Option<HttpRequest>,
+    /// When the key that `flow` holds a copy of was opened.
+    key_opened_at_ms: Option<f64>,
+}
+
+impl WasmApproval {
+    /// Wipes the copy of a key that is past its ten minutes, and says so.
+    fn drop_old_key(&mut self) -> bool {
+        let old = self.key_opened_at_ms.is_some_and(key_too_old);
+        if old {
+            self.cancel();
+        }
+        old
+    }
 }
 
 fn approval(made: Result<(Approval, HttpRequest), AuthFlowError>) -> Result<WasmApproval, JsError> {
@@ -215,6 +240,7 @@ fn approval(made: Result<(Approval, HttpRequest), AuthFlowError>) -> Result<Wasm
     Ok(WasmApproval {
         flow,
         first: Some(first),
+        key_opened_at_ms: None,
     })
 }
 
@@ -226,7 +252,9 @@ impl WasmApproval {
         approval(Approval::from_scan(scanned))
     }
 
-    /// A typed code: 12 characters (only 4 are sent) or a Station code of 8.
+    /// A typed code: 12 characters (only 4 are sent) or a Station code of 8. Throws `invalid_input`
+    /// for 8 that no Station code has. After 8 characters that were sent and not found
+    /// (`request_not_found`) the device that asks has to show a new code.
     #[wasm_bindgen(js_name = fromTyped)]
     pub fn from_typed(typed: &str) -> Result<WasmApproval, JsError> {
         approval(Approval::from_typed(typed))
@@ -245,10 +273,17 @@ impl WasmApproval {
 
     /// `{kind: "send", request}`, `{kind: "wait_for_device", secs}` (then `poll()`),
     /// `{kind: "review", facts}`, `{kind: "approved", redirectTo?}` or
-    /// `{kind: "ended", reason, redirectTo?}`. After a denial `redirectTo` takes the browser back
-    /// to the app that asked.
+    /// `{kind: "ended", reason, redirectTo?}`. After a denial, and after `product_off` (the account
+    /// does not have the app's product), `redirectTo` takes the browser back to the app that asked.
+    /// Throws `account_key_expired` when the key of `approve` is past its ten minutes: open it and
+    /// approve again. An error after `deny` means that the refusal may not be stored: `deny` again.
     #[wasm_bindgen(js_name = onResponse)]
     pub fn on_response(&mut self, status: u16, body: &str, retry_after_secs: Option<u32>) -> Result<JsValue, JsError> {
+        if self.drop_old_key() {
+            return Err(JsError::new(ACCOUNT_KEY_EXPIRED));
+        }
+        // Any answer uses the key up.
+        self.key_opened_at_ms = None;
         match self
             .flow
             .on_response(resp(status, body, retry_after_secs))
@@ -275,12 +310,14 @@ impl WasmApproval {
     }
 
     /// Look again for the new device's answer (after `wait_for_device`).
-    pub fn poll(&self) -> Result<JsValue, JsError> {
+    pub fn poll(&mut self) -> Result<JsValue, JsError> {
+        self.drop_old_key();
         out(&self.flow.poll().map_err(err)?)
     }
 
     /// The facts of the request, once looked up (`undefined` before).
-    pub fn facts(&self) -> Result<JsValue, JsError> {
+    pub fn facts(&mut self) -> Result<JsValue, JsError> {
+        self.drop_old_key();
         match self.flow.facts() {
             Some(facts) => to_js(facts),
             None => Ok(JsValue::UNDEFINED),
@@ -288,10 +325,22 @@ impl WasmApproval {
     }
 
     /// Approve with the account key (after the review and the device's own user check). The key
-    /// stays in the handle; free it once approved.
+    /// stays in the handle; free it once approved. This object holds a copy until the answer to
+    /// this request is in: `cancel()` when none comes.
     pub fn approve(&mut self, key: &mut WasmAccountKey, account_id: &str) -> Result<JsValue, JsError> {
+        self.drop_old_key();
         let master_key = key.master_key()?;
-        out(&self.flow.approve(master_key, account_id).map_err(err)?)
+        let request = self.flow.approve(master_key, account_id).map_err(err)?;
+        self.key_opened_at_ms = Some(key.opened_at_ms());
+        out(&request)
+    }
+
+    /// Wipe the copy of the account key at once and go back to the review (`approve` or `deny`
+    /// again). Call it when the request of `approve` could not be sent or got no answer, and when
+    /// the person leaves or hides the page or signs out. Without a key in hand it changes nothing.
+    pub fn cancel(&mut self) {
+        self.key_opened_at_ms = None;
+        self.flow.cancel();
     }
 
     /// Approve a Station request (no key moves) with an `X-Confirm-Token` of purpose
@@ -304,8 +353,10 @@ impl WasmApproval {
             .map_err(err)?)
     }
 
-    /// Deny: `"refused"` (the person said no) or `"wrong_code"`.
+    /// Deny: `"refused"` (the person said no) or `"wrong_code"`. May be called again until its
+    /// answer is in.
     pub fn deny(&mut self, reason: &str) -> Result<JsValue, JsError> {
+        self.drop_old_key();
         let reason = match reason {
             "refused" => DenyReason::Refused,
             "wrong_code" => DenyReason::WrongCode,
@@ -318,6 +369,7 @@ impl WasmApproval {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::account_key::{ACCOUNT_KEY_MAX_AGE_MS, now_ms};
 
     #[test]
     fn oauth_requests_go_as_forms_and_approver_requests_as_json() {
@@ -327,6 +379,7 @@ mod tests {
             device_kind: "browser".into(),
             version: "1".into(),
             redirect_uri: None,
+            account_origin: None,
         })
         .unwrap();
         let js = request_js(&first);
@@ -341,5 +394,59 @@ mod tests {
         assert!(js.form.is_none());
         assert_eq!(js.body.unwrap()["user_code"], "K7QM");
         assert!(js.needs_session);
+    }
+
+    /// An approval that sent its proof request and holds the key copy.
+    fn holding_the_key() -> WasmApproval {
+        let (mut device, first) = SignIn::start(ClientInfo {
+            client_id: "pass-web".into(),
+            device_name: "Laptop".into(),
+            device_kind: "browser".into(),
+            version: "1".into(),
+            redirect_uri: None,
+            account_origin: None,
+        })
+        .unwrap();
+        let asked = first.body.as_ref().unwrap();
+        let found = json!({
+            "request_id": "req-1",
+            "handoff": "key",
+            "handoff_id": asked["handoff_id"],
+            "handoff_key": asked["handoff_key"],
+            "device_name": "Laptop",
+        });
+        let started = json!({ "device_code": "dc-1", "user_code": "K7QM", "verification_uri": "http://localhost/device" });
+        let shown = device.on_started(HttpResponse::new(200, started)).unwrap();
+        let (mut flow, _) = Approval::from_scan(&shown.qr_text).unwrap();
+        let step = flow.on_response(HttpResponse::new(200, found)).unwrap();
+        assert!(matches!(step, ApprovalStep::Review(_)), "{step:?}");
+        flow.approve(&MasterKey::from_bytes([7; 32]), "account-1").unwrap();
+        WasmApproval {
+            flow,
+            first: None,
+            key_opened_at_ms: Some(now_ms()),
+        }
+    }
+
+    #[test]
+    fn the_copy_of_the_key_lives_no_longer_than_the_key() {
+        let mut approval = holding_the_key();
+        assert!(!approval.drop_old_key());
+        assert!(approval.flow.deny(DenyReason::Refused).is_err(), "the approval is under way");
+        for opened_at in [now_ms() - ACCOUNT_KEY_MAX_AGE_MS - 1.0, now_ms() + 60_000.0] {
+            let mut approval = holding_the_key();
+            approval.key_opened_at_ms = Some(opened_at);
+            assert!(approval.drop_old_key());
+            assert!(!approval.drop_old_key(), "wiped once");
+            assert!(approval.flow.deny(DenyReason::Refused).is_ok(), "back at the review");
+        }
+    }
+
+    #[test]
+    fn cancel_wipes_the_copy_at_once() {
+        let mut approval = holding_the_key();
+        approval.cancel();
+        assert!(approval.key_opened_at_ms.is_none());
+        assert!(approval.flow.deny(DenyReason::Refused).is_ok(), "back at the review");
     }
 }

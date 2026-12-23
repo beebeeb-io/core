@@ -207,7 +207,8 @@ impl NewDeviceLink {
         bytes.extend_from_slice(&fingerprint(&self.public));
         bytes.extend_from_slice(&self.secrets.scan_secret);
         bytes.extend_from_slice(self.device_name.as_bytes());
-        format!("{QR_V3_PAYLOAD_PREFIX}{}", URL_SAFE_NO_PAD.encode(&*bytes))
+        let body = Zeroizing::new(URL_SAFE_NO_PAD.encode(&*bytes));
+        format!("{QR_V3_PAYLOAD_PREFIX}{}", body.as_str())
     }
 
     /// Scan and redirect paths: consume the link and open what the approver
@@ -224,8 +225,7 @@ impl NewDeviceLink {
         if !shared.was_contributory() {
             return Err(CoreError::Decryption);
         }
-        let scan_secret = Zeroizing::new(self.secrets.scan_secret);
-        let key = scan_seal_key(shared.as_bytes(), &scan_secret).map_err(|_| CoreError::Decryption)?;
+        let key = scan_seal_key(shared.as_bytes(), &self.secrets.scan_secret).map_err(|_| CoreError::Decryption)?;
         let aad = scan_seal_aad(&sealed.session_id, &sealed.recipient_public, &sealed.approver_public);
         open_master_key(&key, &sealed.nonce, &sealed.ciphertext, &aad)
     }

@@ -28,9 +28,11 @@
 //! [`form_body`]); the redirect comes back as `<redirect_uri>?code=…&state=<handoff_id>`, or with
 //! `error=access_denied` instead of the code when the person refused; the key proof binds `request_id` and `account_id` as the UTF-8 bytes of the id strings.
 //!
-//! Secrets (QR text, typed code, device code, PKCE verifier, session token, master key) are
-//! wiped on drop and redacted in `Debug`. Never log a code, QR text, token, key or callback
-//! address.
+//! What the flow itself holds and hands over of the secrets (QR text, typed code, device code, PKCE
+//! verifier, session token, master key) is wiped on drop and redacted in `Debug`. The body of an
+//! [`HttpRequest`] or [`HttpResponse`] is plain JSON and is not wiped, and some carry a device code, a
+//! PKCE verifier or a session token: the caller sends a request and hands an answer over at once, and
+//! keeps no copy of either. Never log a body, a code, QR text, token, key or callback address.
 use std::fmt;
 
 use rand::RngCore;
@@ -43,6 +45,7 @@ use crate::device_link::{NewDeviceLink, PakeSealedAccountKeyMaterial, SealedAcco
 use crate::kdf::MasterKey;
 
 mod approval;
+mod page;
 pub(crate) mod suspend;
 mod wire;
 
@@ -50,6 +53,7 @@ mod wire;
 mod tests;
 
 pub use approval::{Approval, ApprovalStep, DenyReason, Measured, RequestFacts};
+pub use page::ACCOUNT_PAGE_ORIGIN;
 pub use wire::{FORM_CONTENT_TYPE, form_body, is_form_request};
 
 /// `POST` (form): a new request.
@@ -83,7 +87,10 @@ pub(crate) fn random<const N: usize>() -> Result<Zeroizing<[u8; N]>, AuthFlowErr
 
 /// Who is signing in. `device_name` is what the device calls itself (canonicalised before it is
 /// sent or put in the QR); `redirect_uri` is set by a client on the same device as the account
-/// page (a registered address), and makes the flow offer the redirect.
+/// page (a registered address), and makes the flow offer the redirect. `account_origin` is where
+/// that page is (`None`: [`ACCOUNT_PAGE_ORIGIN`]), as `https://host` or `https://host:port`, and
+/// `http` only for `localhost`, `127.0.0.1` and `[::1]`. It is the app's own setting, never something
+/// the server said: only this origin is opened with the QR text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClientInfo {
     pub client_id: String,
@@ -91,11 +98,13 @@ pub struct ClientInfo {
     pub device_kind: String,
     pub version: String,
     pub redirect_uri: Option<String>,
+    pub account_origin: Option<String>,
 }
 
 /// What the new device shows. `qr_text` is the QR (never sent to the server); `typed_code` is
 /// the 12 characters to type elsewhere (`ABCD-EFGH-JKLM`); `authorize_url`, with a redirect
-/// address, is the page to open on this device. None of them may be logged.
+/// address, is the page to open on this device, checked against `ClientInfo::account_origin`: open
+/// it as it is. None of them may be logged.
 pub struct Shown {
     pub qr_text: Zeroizing<String>,
     pub typed_code: Zeroizing<String>,
@@ -123,6 +132,8 @@ pub enum EndReason {
     Denied,
     /// The typed code did not match: start a fresh code at once.
     WrongCode,
+    /// The account does not have the product of the app that asks.
+    ProductOff,
     /// The request expired or is gone.
     Expired,
     /// Anything else: a key that did not open, a refused proof, an answer out of shape.
@@ -134,6 +145,7 @@ impl EndReason {
         match self {
             Self::Denied => "denied",
             Self::WrongCode => "wrong_code",
+            Self::ProductOff => "product_off",
             Self::Expired => "expired",
             Self::Failed => "failed",
         }
@@ -172,6 +184,7 @@ pub enum SignInStep {
 /// The new device's side. One request, one use.
 pub struct SignIn {
     client_id: String,
+    account_origin: String,
     redirect_uri: Option<String>,
     pkce_verifier: Option<Zeroizing<String>>,
     handoff_id: [u8; 16],
@@ -203,6 +216,7 @@ impl SignIn {
         if info.client_id.trim().is_empty() {
             return Err(AuthFlowError::InvalidInput("client id"));
         }
+        let account_origin = page::origin(info.account_origin)?;
         let handoff_id = *random::<16>()?;
         let link = NewDeviceLink::generate(handoff_id, &info.device_name)
             .map_err(|_| AuthFlowError::InvalidInput("device name"))?;
@@ -230,6 +244,7 @@ impl SignIn {
         };
         let flow = Self {
             client_id: info.client_id,
+            account_origin,
             redirect_uri: info.redirect_uri,
             pkce_verifier,
             handoff_id,
@@ -245,7 +260,8 @@ impl SignIn {
         Ok((flow, req))
     }
 
-    /// The server's answer to [`Self::start`]: what to show.
+    /// The server's answer to [`Self::start`]: what to show. An authorize address on another page
+    /// than the app's account page is refused (`Protocol`).
     pub fn on_started(&mut self, resp: HttpResponse) -> Result<Shown, AuthFlowError> {
         if self.finished || self.device_code.is_some() {
             return Err(AuthFlowError::WrongState);
@@ -279,6 +295,9 @@ impl SignIn {
         let authorize_url = match self.redirect_uri {
             Some(_) => {
                 let page = resp.str_field("authorization_uri")?;
+                if !page::is_authorize_page(&self.account_origin, page) {
+                    return Err(AuthFlowError::Protocol("authorization uri"));
+                }
                 let parts = wire::split_url(page).ok_or(AuthFlowError::Protocol("authorization uri"))?;
                 let handoff = wire::enc(&self.handoff_id);
                 if parts.fragment.is_some() || parts.param("request") != Some(handoff.as_str()) {
@@ -399,6 +418,7 @@ impl SignIn {
                 let reason = match resp.body.get("reason").and_then(Value::as_str) {
                     None | Some("refused") => EndReason::Denied,
                     Some("wrong_code") => EndReason::WrongCode,
+                    Some("product_off") => EndReason::ProductOff,
                     Some(_) => EndReason::Failed,
                 };
                 end(self, reason)

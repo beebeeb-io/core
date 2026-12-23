@@ -16,11 +16,16 @@ use crate::device_link::NewDeviceLink;
 
 pub(crate) const SUSPEND_AAD: &[u8] = b"beebeeb.account-signin.suspend.v1";
 const NONCE_LEN: usize = 12;
+const TAG_LEN: usize = 16;
 const MAX_BLOB: usize = 4096;
+/// The longest state whose blob is not over [`MAX_BLOB`].
+const MAX_PLAIN: usize = MAX_BLOB / 4 * 3 - NONCE_LEN - TAG_LEN;
 
+/// Its secrets are wiped on drop.
 #[derive(Serialize, Deserialize)]
 struct Saved {
     client_id: String,
+    account_origin: String,
     redirect_uri: String,
     pkce_verifier: String,
     handoff_id: String,
@@ -46,6 +51,13 @@ fn refused() -> AuthFlowError {
     AuthFlowError::InvalidInput("suspended sign-in")
 }
 
+fn secret32(field: &str) -> Result<Zeroizing<[u8; 32]>, AuthFlowError> {
+    let bytes = wire::dec(field).filter(|b| b.len() == 32).ok_or_else(refused)?;
+    let mut secret = Zeroizing::new([0u8; 32]);
+    secret.copy_from_slice(&bytes);
+    Ok(secret)
+}
+
 impl SignIn {
     /// Seal this sign-in for the trip. Only a redirect sign-in that was started (`on_started` done) and
     /// has not taken its callback can be suspended; the flow itself stays usable.
@@ -62,30 +74,31 @@ impl SignIn {
             return Err(AuthFlowError::WrongState);
         }
         let (private, typed_code, scan_secret) = link.secret_parts();
-        let mut private = Zeroizing::new(private);
-        let mut scan_secret = Zeroizing::new(scan_secret);
         let saved = Saved {
             client_id: self.client_id.clone(),
+            account_origin: self.account_origin.clone(),
             redirect_uri: uri.clone(),
             pkce_verifier: verifier.as_str().to_owned(),
             handoff_id: wire::enc(&self.handoff_id),
             device_name: link.device_name().to_owned(),
-            private: wire::enc(&*private),
+            private: wire::enc(private),
             typed_code: typed_code.to_owned(),
-            scan_secret: wire::enc(&*scan_secret),
+            scan_secret: wire::enc(scan_secret),
             device_code: device_code.as_str().to_owned(),
             interval: self.interval,
         };
-        private.zeroize();
-        scan_secret.zeroize();
-        let plain = Zeroizing::new(serde_json::to_vec(&saved).map_err(|_| AuthFlowError::Protocol("suspend"))?);
+        // A buffer that never grows: growing would leave the old one behind.
+        let mut plain = Zeroizing::new(vec![0u8; MAX_PLAIN]);
+        let mut free: &mut [u8] = &mut plain;
+        serde_json::to_writer(&mut free, &saved).map_err(|_| AuthFlowError::Protocol("suspend"))?;
+        let len = MAX_PLAIN - free.len();
         let mut nonce = [0u8; NONCE_LEN];
         rand::rngs::OsRng
             .try_fill_bytes(&mut nonce)
             .map_err(|_| AuthFlowError::Protocol("os randomness unavailable"))?;
         let cipher = Aes256Gcm::new_from_slice(seal_key).map_err(|_| AuthFlowError::Protocol("suspend"))?;
         let sealed = cipher
-            .encrypt(Nonce::from_slice(&nonce), Payload { msg: &plain, aad: SUSPEND_AAD })
+            .encrypt(Nonce::from_slice(&nonce), Payload { msg: &plain[..len], aad: SUSPEND_AAD })
             .map_err(|_| AuthFlowError::Protocol("suspend"))?;
         let mut blob = nonce.to_vec();
         blob.extend_from_slice(&sealed);
@@ -111,20 +124,21 @@ impl SignIn {
         );
         let saved: Saved = serde_json::from_slice(&plain).map_err(|_| refused())?;
         let handoff_id = wire::dec_array::<16>(&saved.handoff_id).ok_or_else(refused)?;
-        let private = Zeroizing::new(wire::dec_array::<32>(&saved.private).ok_or_else(refused)?);
-        let scan_secret = Zeroizing::new(wire::dec_array::<32>(&saved.scan_secret).ok_or_else(refused)?);
+        let private = secret32(&saved.private)?;
+        let scan_secret = secret32(&saved.scan_secret)?;
         if saved.redirect_uri.is_empty() || saved.pkce_verifier.is_empty() || saved.device_code.is_empty() {
             return Err(refused());
         }
         let link = NewDeviceLink::from_parts(
             handoff_id,
             saved.device_name.clone(),
-            *private,
+            &private,
             saved.typed_code.clone(),
-            *scan_secret,
+            &scan_secret,
         );
         Ok(SignIn {
             client_id: saved.client_id.clone(),
+            account_origin: saved.account_origin.clone(),
             redirect_uri: Some(saved.redirect_uri.clone()),
             pkce_verifier: Some(Zeroizing::new(saved.pkce_verifier.clone())),
             handoff_id,
