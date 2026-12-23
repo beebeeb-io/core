@@ -288,8 +288,8 @@ have not seen for their own and lose it. So the id is kept where no backup and n
   are equal and the options too, except the counter of a Hotp code: that is not compared and the higher one stays. `AlreadyHere` in `add` uses the
   same rule.
 - In `import` the names do not count, because people change them: a code here with the same key and options answers for a row, but for one row only.
-  A key that stands in the export under two names gives two rows. The codes of a backup file are matched by id first, then by name, then by key. An
-  import never lowers a counter.
+  A key that stands in the export under two names gives two rows. The codes of a backup file are matched by id first, then by name, then by key, and
+  one on the list goes before one in the Trash. An import never lowers a counter.
 - Of such a pair both phones choose the same one. The other one is deleted on the account only once the one that stays is there, so there is no moment
   in which the account has neither. The same goes for a group that both phones made; its codes come along.
   The one that stays decides the place in the list and, when it has one, the group; a text that was left empty when one of the two was made gives
