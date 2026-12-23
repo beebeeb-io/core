@@ -147,6 +147,12 @@ impl RowFacts {
         self.request.is_none() && self.parent_id.is_none()
     }
 
+    /// Whether the content is under the key a file request's sender made.
+    #[cfg(feature = "uploads")]
+    pub(crate) fn is_request(&self) -> bool {
+        self.request.is_some()
+    }
+
     /// `None` for a row under the account's own key.
     pub(crate) fn read(id: &str, parent_id: Option<&str>, is_folder: bool, fields: &ExtraFields) -> Option<Self> {
         let text = |name: &str| {

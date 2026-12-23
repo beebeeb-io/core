@@ -40,7 +40,8 @@ pub(crate) enum Leaving<'a> {
     Trash,
 }
 
-fn owner_copy(master: &MasterKey, row: &FileEntry) -> Option<FileKey> {
+/// The key of a row somebody else added, from the owner's own copy of it.
+pub(crate) fn owner_copy(master: &MasterKey, row: &FileEntry) -> Option<FileKey> {
     let sealed = row.extra.get("owner_wrapped_file_key").and_then(Value::as_str)?;
     unwrap_owner_file_key(master, &row.id, &STANDARD.decode(sealed).ok()?).ok()
 }

@@ -11,6 +11,9 @@
 //! has no key there yet, made by another app or an older version, gets it in the same call, when it
 //! was on that way as the person added the item and this device still shows it there. Without a
 //! shared folder shown nothing is kept and nothing is sent.
+//!
+//! An item somebody else added elsewhere and that is moved in goes by the owner's own copy of its key.
+//! A file that came through a file request has no key to send, and nothing waits for it.
 
 use std::collections::HashSet;
 
@@ -34,7 +37,10 @@ use serde_json::Value;
 
 use super::run::{RUN_LEASE_MS, later, passing, wait_ms};
 use super::*;
-use crate::row_keys::{RowFacts, RowKeyError, is_foreign, not_shared};
+use crate::{
+    owner_keys::owner_copy,
+    row_keys::{RowFacts, RowKeyError, is_foreign, not_shared},
+};
 
 #[cfg(test)]
 mod tests;
@@ -190,6 +196,29 @@ fn own_key(master: &MasterKey, row: &FileEntry) -> Option<ResolvedOwnedKey> {
     resolve_owned_key(master, &row.id, kind, None, None, name, None)
         .ok()
         .filter(|row| matches!(row.origin, KeyOrigin::Derived | KeyOrigin::DerivedBinary))
+}
+
+/// What a row has for the members of a shared folder.
+enum RowKey {
+    /// The account's own key, or its copy of the key of who added the item.
+    Known(FileKey),
+    /// None that this account can read now.
+    Missing,
+    /// Its content is under the key of a file request's sender: it never has one.
+    Never,
+}
+
+fn row_key(master: &MasterKey, row: &FileEntry) -> RowKey {
+    let facts = RowFacts::read(&row.id, None, row.is_folder, &row.extra);
+    if facts.is_some_and(|facts| facts.is_request()) {
+        return RowKey::Never;
+    }
+    let key = if is_foreign(&row.id) {
+        owner_copy(master, row)
+    } else {
+        own_key(master, row).map(|own| own.key)
+    };
+    key.map_or(RowKey::Missing, RowKey::Known)
 }
 
 impl Client {
@@ -404,15 +433,9 @@ impl UploadService {
         if !self.open_way(&root, pending, &mut keys).await? {
             return Err(unread());
         }
-        // An item under another key than the account's own waits until the folder holds one for it, so
-        // it stays in the count.
-        let mut complete = root.seal(&item, &mut keys)?
-            || self
-                .client
-                .child_wrap(generation, &root.id, &item.id)
-                .await
-                .map_err(client_error)?
-                .is_some();
+        // An item whose key this account cannot read waits until the folder holds one for it, so it
+        // stays in the count.
+        let mut complete = root.seal(&item, &mut keys)? || self.has_key(&root, &item.id).await?;
         if !pending.shown.is_empty()
             && !self
                 .send_tree(&root, item.id, &pending.shown, &mut keys, &mut complete)
@@ -470,9 +493,15 @@ impl UploadService {
         }))
     }
 
+    /// Whether the shared folder holds a key for the item.
+    async fn has_key(&self, root: &SharedRoot<'_>, item_id: &str) -> Result<bool, ClientError> {
+        let wrap = self.client.child_wrap(root.generation, &root.id, item_id).await;
+        Ok(wrap.map_err(client_error)?.is_some())
+    }
+
     /// The keys of everything below `folder_id` that is one of `shown`, sent as they fill a call;
-    /// what is left over stays in `keys`. One of them that this device does not show there now is
-    /// left out, and `complete` says so: it waits for the next sync. `false` once the shared folder
+    /// what is left over stays in `keys`. `complete` says when one of them still waits: this device
+    /// does not show it there now, or nobody has sent its key yet. `false` once the shared folder
     /// takes none.
     async fn send_tree(
         &self,
@@ -484,6 +513,7 @@ impl UploadService {
     ) -> Result<bool, ClientError> {
         let mut seen = HashSet::from([folder_id.clone()]);
         let mut folders = vec![folder_id];
+        let mut missing = Vec::new();
         while let Some(folder) = folders.pop() {
             let mut cursor: Option<String> = None;
             loop {
@@ -497,7 +527,9 @@ impl UploadService {
                         *complete = false;
                         continue;
                     }
-                    root.seal(row, keys)?;
+                    if !root.seal(row, keys)? {
+                        missing.push(row.id.clone());
+                    }
                     if row.is_folder && seen.insert(row.id.clone()) {
                         folders.push(row.id.clone());
                     }
@@ -514,6 +546,12 @@ impl UploadService {
                     Some(next) if !page.files.is_empty() && cursor.as_ref() != Some(&next) => cursor = Some(next),
                     _ => break,
                 }
+            }
+        }
+        for id in &missing {
+            if !self.has_key(root, id).await? {
+                *complete = false;
+                break;
             }
         }
         Ok(true)
@@ -683,21 +721,17 @@ impl UploadService {
 }
 
 impl SharedRoot<'_> {
-    /// Adds the key of a row to `keys`, sealed for the members. `false` for a row with another key
-    /// than the account's: that one keeps what the folder has for it.
+    /// Adds the key of a row to `keys`, sealed for the members. `false` for a row whose key this
+    /// account cannot read: that one keeps what the folder has for it.
     fn seal(&self, row: &FileEntry, keys: &mut Vec<shared_folders::ItemKey>) -> Result<bool, ClientError> {
-        let Some(own) = own_key(self.master, row) else {
-            return Ok(false);
+        let key = match row_key(self.master, row) {
+            RowKey::Known(key) => key,
+            RowKey::Missing => return Ok(false),
+            RowKey::Never => return Ok(true),
         };
-        let encrypted_file_key = seal_folder_child(
-            FolderWrapFormat::L7,
-            &self.key,
-            &self.id,
-            &row.id,
-            row.is_folder,
-            &own.key,
-        )
-        .map_err(|_| unread())?;
+        let encrypted_file_key =
+            seal_folder_child(FolderWrapFormat::L7, &self.key, &self.id, &row.id, row.is_folder, &key)
+                .map_err(|_| unread())?;
         keys.push(shared_folders::ItemKey {
             file_id: row.id.clone(),
             encrypted_file_key,
