@@ -44,6 +44,11 @@ thiserror = { workspace = true }
 tokio = { version = "1", features = ["rt"] }
 zeroize = { version = "1", features = ["derive"] }
 
+# Android has no OpenSSL of its own for `native-tls` to link, so it is built from
+# source there. Set OPENSSL_NO_VENDOR=1 to link one of your own instead.
+[target.'cfg(target_os = "android")'.dependencies]
+openssl = { version = "0.10", features = ["vendored"] }
+
 [build-dependencies]
 uniffi = { version = "0.31.1", features = ["build"] }
 
