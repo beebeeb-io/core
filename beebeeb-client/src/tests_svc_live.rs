@@ -272,6 +272,31 @@ async fn what_waited_while_the_caller_was_away_is_read_first() {
     assert_eq!(end.reason, LiveEndReason::Silent);
 }
 
+#[tokio::test(start_paused = true)]
+async fn the_time_the_device_slept_is_silence_too() {
+    let night = Duration::from_secs(8 * 60 * 60);
+    let (_client, line, mut live) = connected().await;
+    live.sleep_for_test(night);
+    let speaking = tokio::spawn({
+        let line = line.clone();
+        async move {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            line.say_text(r#"{"type":"wake","data":{"seq":3}}"#);
+        }
+    });
+    assert_eq!(live.next().await.unwrap().kind, "wake", "what waited is read first");
+    speaking.await.unwrap();
+
+    // It was heard, so it is alive for as long as ever.
+    let waiting = tokio::time::timeout(Duration::from_secs(60), live.next()).await;
+    assert!(waiting.is_err());
+
+    live.sleep_for_test(night);
+    let began = Instant::now();
+    assert_eq!(live.next().await.unwrap_err(), ended(LiveEndReason::Silent, None));
+    assert_eq!(began.elapsed().as_secs(), 5);
+}
+
 #[tokio::test]
 async fn a_change_of_session_ends_it_and_hands_out_nothing_more() {
     let (client, line, mut live) = connected().await;

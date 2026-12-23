@@ -7,7 +7,7 @@
 //! - Nothing runs beside it: no task, no timer. Dropping a [`ProductLive`] closes the connection, and
 //!   [`ProductLive::close`] says goodbye first.
 //! - It answers the server's pings while `next` is waited for. When nothing at all came for 75 seconds (9 minutes when
-//!   idle), it is dead and ends.
+//!   idle), it is dead and ends. The time the device slept counts.
 //! - It belongs to the session it opened on. A switch of account, a new session, a sign-out or a closed vault ends it.
 //! - Coming back is for the caller, who knows when the network or the window came back. After connecting it reads once:
 //!   signals other than `wake` are not kept.
@@ -19,7 +19,7 @@ use std::{
         Arc,
         atomic::{AtomicU64, Ordering},
     },
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 use beebeeb_api::{Answer, ApiError, Header, Method};
@@ -49,6 +49,8 @@ const SILENCE: Duration = Duration::from_secs(75);
 const SILENCE_IDLE: Duration = Duration::from_secs(9 * 60);
 /// What waited while the caller was away is read before a socket counts as dead.
 const CATCHING_UP: Duration = Duration::from_secs(5);
+/// How often a wait looks whether the device slept meanwhile.
+const LOOK_AGAIN: Duration = Duration::from_secs(15);
 const ACK_WAIT: Duration = Duration::from_secs(20);
 const CLOSE_WAIT: Duration = Duration::from_secs(2);
 /// A frame has numbers and ids only.
@@ -191,9 +193,11 @@ pub struct ProductLive {
     socket: Option<Box<dyn LiveSocket>>,
     end: Option<LiveEnd>,
     silence: Duration,
-    /// When it counts as dead, unless something comes.
+    /// When it counts as dead, unless something comes. This clock stands still while the device sleeps.
     dead_at: Instant,
-    /// Whether `dead_at` was put off once already because the caller had been away.
+    /// When something came last, on the clock that goes on while the device sleeps.
+    heard_at: SystemTime,
+    /// Whether `dead_at` was set by [`Self::catch_up`] since something came.
     put_off: bool,
     account: broadcast::Receiver<EngineEvent>,
     generation: Arc<AtomicU64>,
@@ -212,25 +216,30 @@ impl ProductLive {
     /// The next signal, or why there are no more; after the end the same [`LiveEnd`] every time. Waiting for it may be
     /// given up at any point, no frame is lost by that. A frame without a type is passed over.
     pub async fn next(&mut self) -> Result<LiveFrame, LiveEnd> {
-        if !self.put_off && self.dead_at < Instant::now() + CATCHING_UP {
-            self.dead_at = Instant::now() + CATCHING_UP;
-            self.put_off = true;
+        if self.dead_at < Instant::now() + CATCHING_UP {
+            self.catch_up();
         }
         loop {
             self.check_standing()?;
+            // A clock that was set back says nothing here; one that jumped ahead costs one reconnect.
+            if self.heard_at.elapsed().is_ok_and(|silent| silent > self.silence) {
+                self.catch_up();
+            }
             let Some(socket) = self.socket.as_mut() else {
                 return Err(self.ended(LiveEnd::here(LiveEndReason::Broken)));
             };
+            let until = self.dead_at.min(Instant::now() + LOOK_AGAIN);
             // The account first: once it moved, nothing of the old one is handed out any more.
             let came = tokio::select! {
                 biased;
                 event = self.account.recv() => Err(event),
-                came = timeout_at(self.dead_at, socket.next()) => Ok(came),
+                came = timeout_at(until, socket.next()) => Ok(came),
             };
             match came {
                 // Every client is gone, and so is the session.
                 Err(Err(RecvError::Closed)) => return Err(self.ended(LiveEnd::here(LiveEndReason::SessionChanged))),
                 Err(_) => continue,
+                Ok(Err(_)) if until < self.dead_at => continue,
                 Ok(Err(_)) => return Err(self.ended(LiveEnd::here(LiveEndReason::Silent))),
                 Ok(Ok(Err(_))) => return Err(self.ended(LiveEnd::here(LiveEndReason::Broken))),
                 Ok(Ok(Ok(LiveEvent::Closed(code)))) => {
@@ -285,7 +294,23 @@ impl ProductLive {
 
     fn heard(&mut self) {
         self.dead_at = Instant::now() + self.silence;
+        self.heard_at = SystemTime::now();
         self.put_off = false;
+    }
+
+    /// The caller or the device was away: what waited meanwhile has a moment to be read, and then it is dead. Once, until
+    /// something comes.
+    fn catch_up(&mut self) {
+        if !self.put_off {
+            self.dead_at = Instant::now() + CATCHING_UP;
+            self.put_off = true;
+        }
+    }
+
+    /// As if the device had slept for so long just now.
+    #[cfg(test)]
+    pub(crate) fn sleep_for_test(&mut self, slept: Duration) {
+        self.heard_at -= slept;
     }
 
     /// Writes the end down and drops the connection.
@@ -334,6 +359,7 @@ impl Client {
                     end: None,
                     silence,
                     dead_at: Instant::now() + silence,
+                    heard_at: SystemTime::now(),
                     put_off: false,
                     account: account_events,
                     generation,
