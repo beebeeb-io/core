@@ -20,7 +20,7 @@ transaction. The rules are here, once, for iPhone, Mac, Android and web.
    | `sync` | bytes that belong to this crate; empty for a new row. Store what you are given, never change it. |
 
 2. **State**: one blob per account and product; absent before the first run.
-3. Nothing else. There is no "changed" flag: this crate compares `body` with what the account has. So keep the exact bytes of `body` until a
+3. Nothing else for this crate. There is no "changed" flag: this crate compares `body` with what the account has. So keep the exact bytes of `body` until a
    person changes something. Do not write them again in another order, or two versions of the app keep sending each other the same record.
 
 A local edit is: write the new `body`. A local delete is: set `body` to `NULL` (keep the row and its `sync`). A new record is: a new row with
@@ -36,7 +36,7 @@ loop:
   Store(ids)      -> one local transaction:
                         state = read the state; rows = read the rows (ids = nil: all rows)
                         commit = run.commit(state, rows)
-                        write commit.put, delete commit.remove, write commit.state
+                        write commit.put, delete commit.remove, take commit.gone out of the rows (see below), write commit.state
                      after the transaction succeeded: run.stored()
                      (when it failed: ask next() again, the same step comes back; or drop the run)
   Wait(seconds)   -> wait, then next()
@@ -44,8 +44,13 @@ loop:
 ```
 
 A run can be dropped at any moment, also by a crash: nothing is lost, the next one goes on. Rows that `ids` names and that do not exist are
-left out of `rows`. `commit` throws `Superseded` when the stored state is no longer the one of this run (another process ran, sync was turned
+left out of `rows`. The first step is always a `Store` of all rows. `commit` throws `Superseded` when the stored state is no longer the one of this run (another process ran, sync was turned
 off, another account signed in): roll the transaction back, drop the run, start a new one if still wanted.
+
+`commit.gone` are records that were deleted on the account and not on this device, with their last body. A delete carries no proof, so nothing goes
+for good on the word of the server: the product keeps such a body for 30 days in the Trash of this device and does not send it, unless it was in the
+Trash already or is of a kind that costs nothing to make again. Restoring it makes a new record with a new id. `commit.remove` is what the person
+deleted here, or asked to remove here too.
 
 Start a run when the app opens, when the network returns, after a local change, and when `records.changed` arrives with a revision for
 which `records_behind(state, revision)` is true.
@@ -57,7 +62,7 @@ In the generated `beebeeb_uniffi`. Swift and Kotlin names are the usual camelCas
 
 ```rust
 object RecordsRun {
-    new(account_id: String, product: String, device_id: String /* a random UUID, kept on this device */,
+    new(account_id: String, product: String, device_id: String /* a random UUID; see "The device id" */,
         master_key: Arc<MasterKeyHandle>, merger: Box<dyn RecordsMerger>, state: Option<Vec<u8>>) -> Result<Arc<RecordsRun>, RecordsFfiError>
     fn next() -> RecordsStep                                            // the same step again until it is answered
     fn answer(response: AuthHttpResponse) -> Result<(), RecordsFfiError>
@@ -80,11 +85,12 @@ enum RecordsStep {
     Done { report: RecordsReport },
 }
 struct RecordRow { id: String, body: Option<Vec<u8>>, sync: Vec<u8> }
-struct RecordsCommit { state: Option<Vec<u8>> /* nil: remove the state */, put: Vec<RecordRow>, remove: Vec<String> }
+struct RecordsCommit { state: Option<Vec<u8>> /* nil: remove the state */, put: Vec<RecordRow>, remove: Vec<String>,
+                       gone: Vec<RecordRow> /* deleted on the account, not here: the last body, an empty sync */ }
 
 struct RecordsReport {
     outcome: RecordsOutcome,
-    added: u32, changed: u32, removed: u32,  // on this device
+    added: u32, changed: u32, removed: u32,  // on this device; removed counts what came in `gone`
     merged: u32,                             // changed on both sides
     sent: u32,                               // changes and deletes the account took
     waiting: u32,                            // changes of this device the account does not have yet
@@ -97,10 +103,11 @@ enum RecordsOutcome {
     Refused { code: String },                // may not even read
     SignedOut,
     EmptiedElsewhere { missing: u32 },       // another device emptied the account; ask, then records_answer_emptied. Nothing was sent
+    Emptied,                                 // this device emptied the account to stop using it and the answer got lost: records_start_over. Nothing was sent
     LimitReached,                            // the account is full; what is waiting stays here
     KeyChanged,                              // nothing on the account opens with this key; see "A new master key". Nothing was sent
     Offline,                                 // tried several times
-    Trouble { code: String },
+    Trouble { code: String },                // "server", "resync", "rate_limited", "too_much", "invalid", "bad_request", "old_key"
 }
 
 fn records_new_id() -> String
@@ -114,15 +121,18 @@ fn records_answer_emptied(state: Option<Vec<u8>>, rows: Vec<RecordRow>, send_aga
 // Sync off on this device, or the same rows for another account: forgets the account, keeps every body. The state goes.
 fn records_start_over(rows: Vec<RecordRow>) -> RecordsCommit
 
-// Remove everything of this product from the account. The token comes from the step-up.
-fn records_wipe_request(product: String, confirm_token: String) -> Result<AuthHttpRequest, RecordsFfiError>
+// Remove everything of this product from the account, as the last complete run saw it. The token comes from the step-up. Store `state` first, then
+// send `request`. "bad_state": no complete run yet, so run once first. `send_again` is the same here and in records_after_wipe.
+fn records_wipe_request(product: String, state: Option<Vec<u8>>, send_again: bool, confirm_token: String) -> Result<RecordsWipe, RecordsFfiError>
+struct RecordsWipe { request: AuthHttpRequest, state: Vec<u8> }
 // After its answer. send_again true: everything of this device goes up again with the next run. false: as records_start_over.
+// "resync_required": the account changed since that run and nothing was removed. See "Emptying the account".
 fn records_after_wipe(account_id: String, product: String, master_key: Arc<MasterKeyHandle>, state: Option<Vec<u8>>,
                       rows: Vec<RecordRow>, response: AuthHttpResponse, send_again: bool) -> Result<RecordsCommit, RecordsFfiError>
 
 enum RecordsFfiError { Records { code: String } }
-    // "bad_input", "bad_state" (state or sync bytes are damaged), "other_account", "superseded", "wrong_order", "unauthorized",
-    // "refused", "rate_limited", "offline", "trouble". Never anything secret.
+    // "bad_input", "bad_state" (state or sync bytes are damaged: records_start_over, then run), "other_account", "superseded", "wrong_order",
+    // "resync_required", "unauthorized", "refused", "rate_limited", "trouble". Never anything secret.
 ```
 
 ## TypeScript
@@ -130,9 +140,10 @@ enum RecordsFfiError { Records { code: String } }
 ```ts
 type RecordRow = { id: string; body: Uint8Array | null; sync: Uint8Array };
 type RecordsRequest = { method: string; path: string; body?: string; needsSession: boolean; confirmToken?: string };
-type RecordsCommit = { state: Uint8Array | null; put: RecordRow[]; remove: string[] };
+type RecordsCommit = { state: Uint8Array | null; put: RecordRow[]; remove: string[]; gone: RecordRow[] };
+type RecordsWipe = { request: RecordsRequest; state: Uint8Array };
 type RecordsOutcome =
-  | { kind: 'upToDate' | 'signedOut' | 'limitReached' | 'keyChanged' | 'offline' }
+  | { kind: 'upToDate' | 'signedOut' | 'emptied' | 'limitReached' | 'keyChanged' | 'offline' }
   | { kind: 'readOnly' | 'refused' | 'trouble'; code: string }
   | { kind: 'emptiedElsewhere'; missing: number };
 type RecordsReport = { outcome: RecordsOutcome; added: number; changed: number; removed: number; merged: number; sent: number;
@@ -157,7 +168,7 @@ function recordsRowWaiting(row: RecordRow): boolean;
 function recordsBehind(state: Uint8Array | null, revision: number): boolean;
 function recordsAnswerEmptied(state: Uint8Array | null, rows: RecordRow[], sendAgain: boolean): RecordsCommit;
 function recordsStartOver(rows: RecordRow[]): RecordsCommit;
-function recordsWipeRequest(product: string, confirmToken: string): RecordsRequest;
+function recordsWipeRequest(product: string, state: Uint8Array | null, sendAgain: boolean, confirmToken: string): RecordsWipe;
 function recordsAfterWipe(accountId: string, product: string, masterKey: Uint8Array, state: Uint8Array | null, rows: RecordRow[],
                           status: number, body: string, sendAgain: boolean): RecordsCommit;
 ```
@@ -167,7 +178,7 @@ Errors are thrown as an `Error` whose message is the code. A merge function that
 ## Rust (a product crate that drives the run itself)
 
 ```rust
-use beebeeb_records::{Run, RunConfig, Step, Row, Commit, Merge, Request, Answer, Report, Outcome, RecordsError, Product, RecordsKey};
+use beebeeb_records::{Run, RunConfig, Step, Row, Commit, Merge, Request, Answer, Report, Outcome, Wipe, RecordsError, Product, RecordsKey};
 
 let product = Product::new("twofa")?;
 let key = RecordsKey::derive(&master_key, &product)?;                              // &beebeeb_core::kdf::MasterKey; wiped on drop
@@ -182,7 +193,8 @@ run.stored() -> Result<(), RecordsError>
 struct Request { method: &'static str, path: String, body_json: Option<String>, confirm_token: Option<String> }   // path starts with /api/v1
 struct Answer  { status: u16, body_json: String, retry_after_secs: Option<u64> }
 struct Row     { id: Uuid, body: Option<Vec<u8>>, sync: Vec<u8> }                                                  // body is wiped on drop
-struct Commit  { state: Option<Vec<u8>>, put: Vec<Row>, remove: Vec<Uuid> }
+struct Commit  { state: Option<Vec<u8>>, put: Vec<Row>, remove: Vec<Uuid>, gone: Vec<Row> }
+struct Wipe    { request: Request, state: Vec<u8> }
 
 trait Merge { fn merge(&self, id: Uuid, base: Option<&[u8]>, mine: &[u8], theirs: &[u8]) -> Option<Vec<u8>>; }
 
@@ -190,7 +202,7 @@ fn new_id() -> Uuid;                       const MAX_BODY_BYTES: usize;
 fn row_waiting(&Row) -> bool;              fn behind(Option<&[u8]>, i64) -> bool;
 fn answer_emptied(Option<&[u8]>, Vec<Row>, send_again: bool) -> Result<Commit, RecordsError>;
 fn start_over(Vec<Row>) -> Commit;
-fn wipe_request(&Product, confirm_token: String) -> Request;
+fn wipe_request(&Product, Option<&[u8]>, send_again: bool, confirm_token: String) -> Result<Wipe, RecordsError>;
 fn after_wipe(account_id: &str, &Product, &RecordsKey, Option<&[u8]>, Vec<Row>, &Answer, send_again: bool) -> Result<Commit, RecordsError>;
 ```
 
@@ -201,20 +213,43 @@ fn after_wipe(account_id: &str, &Product, &RecordsKey, Option<&[u8]>, Vec<Row>, 
 - **Only one side changed**: that change stands. **Both**: `merge`. The result is sent; nobody is asked.
 - **Deleted here, changed there**: the change wins, the record is back here. **Deleted there, changed here**: the change wins and is sent again.
 - **An answer got lost**: the record on the account that this device wrote itself is recognised and never merged with its own next edit.
-- **Away for longer than 30 days** (`410`): everything is read again. What the account no longer has and was not changed here goes away here;
+- **Deleted there, not changed here**: it comes in `gone`, never away without a word.
+- **Away for longer than 30 days** (`410`): everything is read again. What the account no longer has and was not changed here comes in `gone`;
   what was changed here is sent as new.
-- **The account was emptied from another device**: nothing is removed here before the person answered.
-- **The server lost a part of its past** (its counter is lower than what this device saw): what is missing there is sent again.
+- **The account was emptied from another device** and is still empty: nothing is sent, nothing is removed, also no new record, before the person
+  answered (`EmptiedElsewhere`). When there are records again that open with this key, nobody is asked: both sides are joined.
+- **The database of the server was put back to an earlier moment** (another `store`, or a counter below what this device saw): nothing was deleted;
+  what is missing there is sent again.
 - **The server hands out an older edit than this device has seen**: this device keeps its own and sends it again.
 - **A record does not open**: the copy here stays, nothing of it is sent over the one on the account, and the report counts it.
+- **The merge says it cannot**: both sides stay as they are, the row waits, and every run tries it once more.
 - **The account is full, or a record is too large**: it waits here; deletes always go first.
+- **Read only**: deletes still go, changes wait.
+- **No internet, a server that fails**: the run asks for a `Wait` and tries the same request again, four times; then `Offline` or `Trouble`.
+
+## The device id
+
+A random UUID, made on this device and kept outside every backup and every move to another phone. No id beside the rows (a phone that was put back
+from a copy): make a new one. Two devices with the same id take each other's edits for their own and lose them.
+
+## Emptying the account
+
+1. A run that ended (any outcome in which the account was read to the end, `KeyChanged` and `EmptiedElsewhere` too).
+2. `records_wipe_request`, store its `state`, send its `request`, `records_after_wipe`.
+3. `resync_required`: another device was first. Start a run. To stop using the account: do step 2 again, the same token still works. For a new key:
+   only when the outcome is `KeyChanged` again.
+4. No answer: send the same request again. When the app was closed in between, the next run finds out: with `send_again` it goes on and sends, without
+   it the outcome is `Emptied` when it was done. When it was not done, the run goes on as if nothing was asked.
 
 ## A new master key
 
-After an account recovery with a new master key, no old record opens: `KeyChanged`. Ask the person to prove who they are, send
-`records_wipe_request`, and call `records_after_wipe(…, send_again: true)`: everything this device has goes up again under the new key.
-Another device then gets `EmptiedElsewhere` only for records that did not come back. A record that was on no device any more is gone with the
-old key. When only some records do not open, the outcome is not `KeyChanged` and nothing should be wiped.
+After an account recovery with a new master key, no old record opens: `KeyChanged`. Ask the person to prove who they are and empty the account with
+`send_again: true`: everything this device has goes up again under the new key. Other devices join in without a question once there are records that
+open. A record that was on no device any more is gone with the old key. When only some records do not open, the outcome is not `KeyChanged` and
+nothing should be wiped.
+
+A device that still has the old key gets `Trouble { "old_key" }`: this key opened the account before and opens nothing now. Sign in again; never empty
+the account on it.
 
 ## Another account
 
