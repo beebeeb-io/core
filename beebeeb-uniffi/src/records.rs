@@ -79,6 +79,16 @@ pub struct RecordsCommit {
     pub state: Option<Vec<u8>>,
     pub put: Vec<RecordRow>,
     pub remove: Vec<String>,
+    /// Deleted on the account and not here, with the last body and an empty `sync`. Take them out of the rows; the
+    /// product keeps them in the Trash of this device for a while.
+    pub gone: Vec<RecordRow>,
+}
+
+/// Emptying the account: store `state` first, then send `request`.
+#[derive(uniffi::Record)]
+pub struct RecordsWipe {
+    pub request: AuthHttpRequest,
+    pub state: Vec<u8>,
 }
 
 #[derive(uniffi::Enum)]
@@ -102,7 +112,7 @@ pub enum RecordsStep {
 #[derive(uniffi::Record)]
 pub struct RecordsReport {
     pub outcome: RecordsOutcome,
-    /// On this device.
+    /// On this device. `removed` counts what came in `RecordsCommit.gone`.
     pub added: u32,
     pub changed: u32,
     pub removed: u32,
@@ -134,6 +144,8 @@ pub enum RecordsOutcome {
     EmptiedElsewhere {
         missing: u32,
     },
+    /// This device emptied the account to stop using it and the answer got lost: `records_start_over`. Nothing was sent.
+    Emptied,
     /// The account is full; what is waiting stays here.
     LimitReached,
     /// Nothing on the account opens with this key. Nothing was sent.
@@ -184,6 +196,7 @@ fn commit_out(commit: Commit) -> RecordsCommit {
         state: commit.state,
         put: commit.put.into_iter().map(row_out).collect(),
         remove: commit.remove.iter().map(Uuid::to_string).collect(),
+        gone: commit.gone.into_iter().map(row_out).collect(),
     }
 }
 
@@ -212,6 +225,7 @@ fn outcome_out(outcome: records::Outcome) -> RecordsOutcome {
         records::Outcome::Refused { code } => RecordsOutcome::Refused { code },
         records::Outcome::SignedOut => RecordsOutcome::SignedOut,
         records::Outcome::EmptiedElsewhere { missing } => RecordsOutcome::EmptiedElsewhere { missing },
+        records::Outcome::Emptied => RecordsOutcome::Emptied,
         records::Outcome::LimitReached => RecordsOutcome::LimitReached,
         records::Outcome::KeyChanged => RecordsOutcome::KeyChanged,
         records::Outcome::Offline => RecordsOutcome::Offline,
@@ -449,17 +463,26 @@ pub fn records_start_over(rows: Vec<RecordRow>) -> RecordsCommit {
     ))
 }
 
-/// Remove everything of this product from the account. The token comes from the step-up.
+/// Remove everything of this product from the account, as the last complete run saw it. The token comes from the
+/// step-up. Store the state first, then send the request. `bad_state`: no complete run yet. `send_again` is the same here
+/// and in `records_after_wipe`.
 #[uniffi::export]
-pub fn records_wipe_request(product: String, confirm_token: String) -> Result<AuthHttpRequest, RecordsFfiError> {
-    Ok(request_out(records::wipe_request(
-        &Product::new(&product)?,
-        confirm_token,
-    )))
+pub fn records_wipe_request(
+    product: String,
+    state: Option<Vec<u8>>,
+    send_again: bool,
+    confirm_token: String,
+) -> Result<RecordsWipe, RecordsFfiError> {
+    let wipe = records::wipe_request(&Product::new(&product)?, state.as_deref(), send_again, confirm_token)?;
+    Ok(RecordsWipe {
+        request: request_out(wipe.request),
+        state: wipe.state,
+    })
 }
 
 /// After the answer to `records_wipe_request`, over all rows. `send_again`: everything of this device goes up again
-/// with the next run; otherwise as `records_start_over`.
+/// with the next run; otherwise as `records_start_over`. `resync_required`: another device was first and nothing was
+/// removed; start a run.
 #[uniffi::export]
 pub fn records_after_wipe(
     account_id: String,

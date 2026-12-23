@@ -14,7 +14,7 @@ const run = (merge = () => null) => new wasm.RecordsRun(ACCOUNT, 'twofa', wasm.r
 test('a run starts with a step and gives it again until it is answered', () => {
   const r = run();
   const step = r.next();
-  assert.ok(step.kind === 'send' || step.kind === 'store', step.kind);
+  assert.deepEqual(step, { kind: 'store', ids: null });
   assert.deepEqual(r.next(), step);
   assert.throws(() => r.stored(), code('wrong_order'));
   r.free();
@@ -53,14 +53,26 @@ test('starting over keeps every body and gives no state', () => {
     assert.ok(row.sync instanceof Uint8Array);
   }
   assert.deepEqual(out.remove, []);
+  assert.deepEqual(out.gone, []);
 });
 
-test('the wipe request carries the session and the token', () => {
-  const request = wasm.recordsWipeRequest('twofa', 'a-token');
-  assert.equal(request.needsSession, true);
-  assert.equal(request.confirmToken, 'a-token');
-  assert.ok(request.path.startsWith('/api/v1/'));
-  assert.ok(request.body === undefined || typeof request.body === 'string');
+test('the first commit gives a state, and then the run asks the account', () => {
+  const r = run();
+  const id = wasm.recordsNewId();
+  const out = r.commit(null, [{ id, body: new Uint8Array([1]), sync: none }]);
+  assert.ok(Array.isArray(out.put) && Array.isArray(out.remove) && Array.isArray(out.gone));
+  r.stored();
+  const step = r.next();
+  assert.equal(step.kind, 'send');
+  assert.equal(step.request.needsSession, true);
+  assert.equal('confirmToken' in step.request, false);
+  assert.ok(step.request.path.startsWith('/api/v1/'));
+  assert.ok(step.request.body === undefined || typeof step.request.body === 'string');
+  r.free();
+});
+
+test('an account that was never read to the end is not emptied', () => {
+  assert.throws(() => wasm.recordsWipeRequest('twofa', null, true, 'a-token'), code('bad_state'));
 });
 
 test('a revision that a number cannot hold exactly is refused', () => {

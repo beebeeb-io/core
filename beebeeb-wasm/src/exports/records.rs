@@ -23,11 +23,14 @@ export type RecordRow = { id: string; body: Uint8Array | null; sync: Uint8Array 
 /** `body` is JSON text. Send it with the session, and `confirmToken` as `X-Confirm-Token`. */
 export type RecordsRequest = { method: string; path: string; body?: string; needsSession: boolean; confirmToken?: string };
 
-/** Write all of it in one transaction. `state` `null`: remove the state. */
-export type RecordsCommit = { state: Uint8Array | null; put: RecordRow[]; remove: string[] };
+/** Write all of it in one transaction. `state` `null`: remove the state. `gone`: deleted on the account and not here, with the last body; take them out of the rows and keep them in the Trash of this device for a while. */
+export type RecordsCommit = { state: Uint8Array | null; put: RecordRow[]; remove: string[]; gone: RecordRow[] };
+
+/** Emptying the account: store `state` first, then send `request`. */
+export type RecordsWipe = { request: RecordsRequest; state: Uint8Array };
 
 export type RecordsOutcome =
-    | { kind: "upToDate" | "signedOut" | "limitReached" | "keyChanged" | "offline" }
+    | { kind: "upToDate" | "signedOut" | "emptied" | "limitReached" | "keyChanged" | "offline" }
     | { kind: "readOnly" | "refused" | "trouble"; code: string }
     | { kind: "emptiedElsewhere"; missing: number };
 
@@ -86,6 +89,7 @@ enum OutcomeJs {
     Refused { code: String },
     SignedOut,
     EmptiedElsewhere { missing: u32 },
+    Emptied,
     LimitReached,
     KeyChanged,
     Offline,
@@ -100,6 +104,7 @@ impl From<records::Outcome> for OutcomeJs {
             records::Outcome::Refused { code } => Self::Refused { code },
             records::Outcome::SignedOut => Self::SignedOut,
             records::Outcome::EmptiedElsewhere { missing } => Self::EmptiedElsewhere { missing },
+            records::Outcome::Emptied => Self::Emptied,
             records::Outcome::LimitReached => Self::LimitReached,
             records::Outcome::KeyChanged => Self::KeyChanged,
             records::Outcome::Offline => Self::Offline,
@@ -219,19 +224,24 @@ fn row_out(row: &Row) -> Result<JsValue, JsError> {
     Ok(out.into())
 }
 
-fn commit_out(commit: records::Commit) -> Result<JsValue, JsError> {
-    let put = Array::new();
-    for row in &commit.put {
-        put.push(&row_out(row)?);
+fn rows_out(rows: &[Row]) -> Result<JsValue, JsError> {
+    let out = Array::new();
+    for row in rows {
+        out.push(&row_out(row)?);
     }
+    Ok(out.into())
+}
+
+fn commit_out(commit: records::Commit) -> Result<JsValue, JsError> {
     let remove = Array::new();
     for id in &commit.remove {
         remove.push(&JsValue::from_str(&id.to_string()));
     }
     let out = Object::new();
     crate::set(&out, "state", bytes_out(commit.state.as_deref()))?;
-    crate::set(&out, "put", put.into())?;
+    crate::set(&out, "put", rows_out(&commit.put)?)?;
     crate::set(&out, "remove", remove.into())?;
+    crate::set(&out, "gone", rows_out(&commit.gone)?)?;
     Ok(out.into())
 }
 
@@ -390,15 +400,27 @@ pub fn records_start_over(
     commit_out(records::start_over(rows_in(&rows)?))
 }
 
-/// Remove everything of this product from the account. The token comes from the step-up.
-#[wasm_bindgen(js_name = recordsWipeRequest, unchecked_return_type = "RecordsRequest")]
-pub fn records_wipe_request(product: &str, confirm_token: String) -> Result<JsValue, JsError> {
+/// Remove everything of this product from the account, as the last complete run saw it. The token comes from the step-up.
+/// Store the state first, then send the request. `bad_state`: no complete run yet. `sendAgain` is the same here and in
+/// `recordsAfterWipe`.
+#[wasm_bindgen(js_name = recordsWipeRequest, unchecked_return_type = "RecordsWipe")]
+pub fn records_wipe_request(
+    product: &str,
+    state: Option<Vec<u8>>,
+    send_again: bool,
+    confirm_token: String,
+) -> Result<JsValue, JsError> {
     let product = Product::new(product).map_err(err)?;
-    to_js(&RecordsRequestJs::from(records::wipe_request(&product, confirm_token)))
+    let wipe = records::wipe_request(&product, state.as_deref(), send_again, confirm_token).map_err(err)?;
+    let out = Object::new();
+    crate::set(&out, "request", to_js(&RecordsRequestJs::from(wipe.request))?)?;
+    crate::set(&out, "state", bytes_out(Some(&wipe.state)))?;
+    Ok(out.into())
 }
 
 /// After the answer to `recordsWipeRequest`, over all rows. `sendAgain`: everything of this device goes up again with
-/// the next run; otherwise as `recordsStartOver`.
+/// the next run; otherwise as `recordsStartOver`. `resync_required`: another device was first and nothing was removed;
+/// start a run.
 #[wasm_bindgen(js_name = recordsAfterWipe, unchecked_return_type = "RecordsCommit")]
 #[allow(clippy::too_many_arguments)]
 pub fn records_after_wipe(

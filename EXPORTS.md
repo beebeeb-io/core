@@ -884,7 +884,7 @@ hyphenated UUID and any other spelling is `bad_input`: an app looks its row up b
 | `RecordsRun::next`, `answer(AuthHttpResponse)`, `failed`, `commit(state, rows)`, `stored` | `next()`, `answer(status, body, retryAfterSecs?)`, `failed()`, `commit(state, rows)`, `stored()`, `free()` | The steps `send`, `store`, `wait`, `done` and what the app says about them. |
 | `records_new_id`, `records_max_body_bytes`, `records_row_waiting`, `records_behind` | `recordsNewId`, `recordsMaxBodyBytes`, `recordsRowWaiting`, `recordsBehind` | A new id, the longest body, "the account does not have this row yet", "this revision is new here". |
 | `records_answer_emptied`, `records_start_over` | `recordsAnswerEmptied`, `recordsStartOver` | The answer after another device emptied the account; forget the account and keep the bodies. |
-| `records_wipe_request`, `records_after_wipe` | `recordsWipeRequest`, `recordsAfterWipe` | Remove a product from the account (needs a step-up token) and what follows. |
+| `records_wipe_request`, `records_after_wipe` | `recordsWipeRequest`, `recordsAfterWipe` | Remove a product from the account (needs a step-up token) and what follows. The request comes with a state to store first (`RecordsWipe`). |
 
 - **The merge function** runs inside `commit`. In Swift and Kotlin `RecordsMerger.merge` may throw, and in Kotlin also an exception
   that is not declared; an implementation that does not throw needs no `throws`. A throw, `nil` / `null` and (web) anything that is no
