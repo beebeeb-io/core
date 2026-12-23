@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Thumbnails: no answer, a 408, a 429 or a 5xx puts a job off for a while without a counted try (a server that keeps answering so counts again after twenty waits). `run_next_own` answers `ThumbnailServiceError::Waiting` (uniffi `ServiceError.RetryAfter`) while the thumbnails that are left were put off: keep their sources and ask again later; `None` still means that none is left.
 - Thumbnails: a queued fetch of a size a person asked for makes room in a full cache, the oldest first; the first sync still stops at the limit.
 - Thumbnails: the screen lock is asked again just before a readable thumbnail is stored; on a locked screen nothing is stored and the call answers `ScreenLocked`. `run_next` fetches none then and still makes and sends those of the device's own uploads.
+- `Client::restore_version` leaves other versions whose metadata does not open out of the count of the highest version counter; the current version and the highest counter this device remembers always count.
 
 ### Added (key entry)
 

@@ -865,7 +865,10 @@ impl Client {
 
     /// Restore historical content while publishing fresh authenticated current
     /// metadata. The restored chunks keep their original frame-zero version id,
-    /// while the counter advances beyond every version this device can see.
+    /// while the counter advances beyond every version this device can see. An
+    /// earlier version whose metadata does not open is left out of that count:
+    /// the current version and the highest one this device remembers always
+    /// count, so the counter never goes below either.
     #[cfg(feature = "store")]
     pub async fn restore_version(
         &self,
@@ -914,7 +917,9 @@ impl Client {
             .iter()
             .filter_map(|version| version.version_metadata_encrypted.as_deref())
         {
-            if let Some(commitment) = decrypt_file_metadata(session.master_key(), file_id, encrypted)?.version {
+            if let Ok(metadata) = decrypt_file_metadata(session.master_key(), file_id, encrypted)
+                && let Some(commitment) = metadata.version
+            {
                 highest = Some(highest.map_or(commitment.counter, |value| value.max(commitment.counter)));
             }
         }
