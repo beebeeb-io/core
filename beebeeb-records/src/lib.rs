@@ -2,7 +2,8 @@
 //!
 //! Owns: the key, the envelope and its padding (`seal`), what a device remembers per record and per account (`local`),
 //! the one rule that decides what a record becomes when both sides have something to say (`reconcile`), and the order
-//! of asking, storing and sending (`run`).
+//! of asking, storing and sending (`run`, with `table` for one local transaction and `wire` for the JSON), and what
+//! happens outside a run (`after`).
 //!
 //! Must not: use the network, a file, a database or a clock, know what a product puts in a record, name a product, or
 //! put a record id, a body, a key or a ciphertext in an error or in `Debug` output. The functions and the promises to
@@ -13,6 +14,7 @@ mod local;
 mod reconcile;
 mod run;
 mod seal;
+mod table;
 mod wire;
 
 #[cfg(test)]
@@ -20,11 +22,12 @@ mod engine_tests;
 #[cfg(test)]
 mod vector_tests;
 
-pub use after::{after_wipe, answer_emptied, behind, start_over, wipe_request};
+pub use after::{Wipe, after_wipe, answer_emptied, behind, start_over, wipe_request};
 pub use local::{Row, row_waiting};
 pub use reconcile::Merge;
-pub use run::{Commit, Outcome, Report, Run, RunConfig, Step};
+pub use run::{Outcome, Report, Run, RunConfig, Step};
 pub use seal::{Edit, MAX_BODY_BYTES, OpenError, Product, RecordsKey, open, seal};
+pub use table::Commit;
 pub use wire::{Answer, Request};
 
 /// A random id for a new record.
@@ -50,6 +53,9 @@ pub enum RecordsError {
     /// A call that does not fit the step the run is at.
     #[error("wrong_order")]
     WrongOrder,
+    /// The account changed since it was last read and nothing was removed: start a run, then decide again.
+    #[error("resync_required")]
+    ResyncRequired,
     /// The session is over.
     #[error("unauthorized")]
     Unauthorized,
@@ -71,6 +77,7 @@ impl RecordsError {
             Self::OtherAccount => "other_account",
             Self::Superseded => "superseded",
             Self::WrongOrder => "wrong_order",
+            Self::ResyncRequired => "resync_required",
             Self::Unauthorized => "unauthorized",
             Self::Refused => "refused",
             Self::RateLimited => "rate_limited",
