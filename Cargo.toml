@@ -14,6 +14,7 @@ members = [
     "beebeeb-store",
     "beebeeb-account",
     "beebeeb-otp",
+    "beebeeb-records",
 ]
 
 [workspace.package]

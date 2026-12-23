@@ -31,6 +31,7 @@ beebeeb-core = { path = "../beebeeb-core", default-features = false }
 beebeeb-account = { path = "../beebeeb-account" }
 beebeeb-api = { path = "../beebeeb-api" }
 beebeeb-client = { path = "../beebeeb-client" }
+beebeeb-records = { path = "../beebeeb-records" }
 beebeeb-store = { path = "../beebeeb-store" }
 beebeeb-types = { path = "../beebeeb-types" }
 beebeeb-upload = { path = "../beebeeb-upload", optional = true }

@@ -22,6 +22,7 @@ desktop), to WebAssembly (web), and to native mobile bindings (iOS, Android).
 | `beebeeb-api` | I/O-free typed API descriptors, bounded answers, and account-flow types. |
 | `beebeeb-client` | Native transport, sessions, and authentication, file, sync, transfer, sharing, local-data, backup, and platform services. |
 | `beebeeb-store` | Native SQLite state, transfer queues, and cache metadata. |
+| `beebeeb-records` | Small encrypted records that stay the same on every device: sealing and a sync engine without network or storage. |
 | `beebeeb-transfer` | Transport-independent upload and download drivers. |
 | `beebeeb-sync` | Legacy desktop sync prototype; do not use it for a new product. |
 | `beebeeb-upload` | Legacy token-based upload client retained for compatibility. |
