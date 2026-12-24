@@ -380,7 +380,7 @@ impl AuthFlowError {
         }
         match resp.status {
             429 => Self::RateLimited {
-                retry_after_secs: resp.retry_after_secs.unwrap_or(30),
+                retry_after_secs: resp.retry_after().unwrap_or(30),
             },
             401 => Self::InvalidCredentials,
             status => Self::Server { status },
