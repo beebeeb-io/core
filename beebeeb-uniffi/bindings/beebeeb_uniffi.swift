@@ -537,6 +537,22 @@ fileprivate struct FfiConverterFloat: FfiConverterPrimitive {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterDouble: FfiConverterPrimitive {
+    typealias FfiType = Double
+    typealias SwiftType = Double
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Double {
+        return try lift(readDouble(&buf))
+    }
+
+    public static func write(_ value: Double, into buf: inout [UInt8]) {
+        writeDouble(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterBool : FfiConverter {
     typealias FfiType = Int8
     typealias SwiftType = Bool
@@ -4533,7 +4549,20 @@ public func FfiConverterTypeConstellationDecoderHandle_lower(_ value: Constellat
 
 public protocol ContactServiceHandleProtocol: AnyObject, Sendable {
     
-    func accept(contactId: String, observedAt: Int64) throws 
+    /**
+     * For one contact by id, as `observe` has it; an invite compares the address too, so its warning
+     * is answered with `accept_sender`. `public_key` is the key the warning showed: what the server
+     * answers later is not accepted unseen.
+     */
+    func accept(contactId: String, publicKey: Data, observedAt: Int64) throws 
+    
+    /**
+     * The person accepts the new key of an address: of who shares something with them, after
+     * `ShareRefused` with `peer_key_changed` (`ShareInviteData.email` and `sender_public_key`), or of
+     * who they invite, after `InviteAnswer.ContactKeyChanged` (its `public_key`). A key that is not
+     * the contact's by now is refused.
+     */
+    func acceptSender(email: String, publicKey: Data, observedAt: Int64) throws 
     
     func observe(contactId: String, observedAt: Int64) throws  -> String
     
@@ -4591,10 +4620,32 @@ open class ContactServiceHandle: ContactServiceHandleProtocol, @unchecked Sendab
     
 
     
-open func accept(contactId: String, observedAt: Int64)throws   {try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    /**
+     * For one contact by id, as `observe` has it; an invite compares the address too, so its warning
+     * is answered with `accept_sender`. `public_key` is the key the warning showed: what the server
+     * answers later is not accepted unseen.
+     */
+open func accept(contactId: String, publicKey: Data, observedAt: Int64)throws   {try rustCallWithError(FfiConverterTypeServiceError_lift) {
     uniffi_beebeeb_uniffi_fn_method_contactservicehandle_accept(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(contactId),
+        FfiConverterData.lower(publicKey),
+        FfiConverterInt64.lower(observedAt),$0
+    )
+}
+}
+    
+    /**
+     * The person accepts the new key of an address: of who shares something with them, after
+     * `ShareRefused` with `peer_key_changed` (`ShareInviteData.email` and `sender_public_key`), or of
+     * who they invite, after `InviteAnswer.ContactKeyChanged` (its `public_key`). A key that is not
+     * the contact's by now is refused.
+     */
+open func acceptSender(email: String, publicKey: Data, observedAt: Int64)throws   {try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_contactservicehandle_accept_sender(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(email),
+        FfiConverterData.lower(publicKey),
         FfiConverterInt64.lower(observedAt),$0
     )
 }
@@ -6904,13 +6955,162 @@ public func FfiConverterTypeDirectStorageBodyHandle_lower(_ value: DirectStorage
 
 
 
+public protocol DownloadEventStreamHandleProtocol: AnyObject, Sendable {
+    
+    func next(timeoutMs: UInt64) throws  -> DownloadEventData?
+    
+}
+open class DownloadEventStreamHandle: DownloadEventStreamHandleProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_beebeeb_uniffi_fn_clone_downloadeventstreamhandle(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_beebeeb_uniffi_fn_free_downloadeventstreamhandle(handle, $0) }
+    }
+
+    
+
+    
+open func next(timeoutMs: UInt64)throws  -> DownloadEventData?  {
+    return try  FfiConverterOptionTypeDownloadEventData.lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_downloadeventstreamhandle_next(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt64.lower(timeoutMs),$0
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDownloadEventStreamHandle: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = DownloadEventStreamHandle
+
+    public static func lift(_ handle: UInt64) throws -> DownloadEventStreamHandle {
+        return DownloadEventStreamHandle(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: DownloadEventStreamHandle) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DownloadEventStreamHandle {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: DownloadEventStreamHandle, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDownloadEventStreamHandle_lift(_ handle: UInt64) throws -> DownloadEventStreamHandle {
+    return try FfiConverterTypeDownloadEventStreamHandle.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDownloadEventStreamHandle_lower(_ value: DownloadEventStreamHandle) -> UInt64 {
+    return FfiConverterTypeDownloadEventStreamHandle.lower(value)
+}
+
+
+
+
+
+
 public protocol DownloadServiceHandleProtocol: AnyObject, Sendable {
+    
+    /**
+     * Opens a sealed file the app keeps itself, an offline copy or an earlier version it fetched,
+     * with the key its row has: the account's, or that of a file request or a shared folder.
+     * `output_path` is written only once the whole file checked out; without one it is only
+     * checked. `name_encrypted` is the sealed name of that version; without one only a file of
+     * the first format under the account's key opens. A file of one chunk takes any
+     * `chunk_size_bytes` of at least its size. No request is sent for a file that opens with what
+     * this device has.
+     *
+     * `expected_size` is the size of the opened file where the app knows it: a copy that was cut
+     * off is refused. `shared_with_me` as in `DownloadData`.
+     */
+    func openSealedFile(fileId: String, nameEncrypted: String?, chunkSizeBytes: UInt64, sealedPath: String, outputPath: String?, expectedSize: UInt64?, sharedWithMe: Bool) throws 
     
     func cancel(fileId: String) throws 
     
     func clearCache() throws 
     
+    func events()  -> DownloadEventStreamHandle
+    
     func `open`(file: DownloadData) throws  -> DownloadOutcomeData
+    
+    /**
+     * A reader of one file for a player: it keeps what it has opened, so frame 0 is not fetched
+     * again for every span.
+     */
+    func rangeReader(file: DownloadData) throws  -> RangeReaderHandle
+    
+    /**
+     * The plaintext bytes from `start` up to `end`, for one read ([`Self::range_reader`] for more).
+     */
+    func readRange(file: DownloadData, start: UInt64, end: UInt64) throws  -> Data
+    
+    /**
+     * Downloads into `directory/name`, never into the preview cache.
+     */
+    func saveTo(file: DownloadData, directory: String, name: String) throws  -> DownloadOutcomeData
     
 }
 open class DownloadServiceHandle: DownloadServiceHandleProtocol, @unchecked Sendable {
@@ -6966,6 +7166,32 @@ open class DownloadServiceHandle: DownloadServiceHandleProtocol, @unchecked Send
     
 
     
+    /**
+     * Opens a sealed file the app keeps itself, an offline copy or an earlier version it fetched,
+     * with the key its row has: the account's, or that of a file request or a shared folder.
+     * `output_path` is written only once the whole file checked out; without one it is only
+     * checked. `name_encrypted` is the sealed name of that version; without one only a file of
+     * the first format under the account's key opens. A file of one chunk takes any
+     * `chunk_size_bytes` of at least its size. No request is sent for a file that opens with what
+     * this device has.
+     *
+     * `expected_size` is the size of the opened file where the app knows it: a copy that was cut
+     * off is refused. `shared_with_me` as in `DownloadData`.
+     */
+open func openSealedFile(fileId: String, nameEncrypted: String?, chunkSizeBytes: UInt64, sealedPath: String, outputPath: String?, expectedSize: UInt64? = nil, sharedWithMe: Bool = false)throws   {try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_downloadservicehandle_open_sealed_file(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(fileId),
+        FfiConverterOptionString.lower(nameEncrypted),
+        FfiConverterUInt64.lower(chunkSizeBytes),
+        FfiConverterString.lower(sealedPath),
+        FfiConverterOptionString.lower(outputPath),
+        FfiConverterOptionUInt64.lower(expectedSize),
+        FfiConverterBool.lower(sharedWithMe),$0
+    )
+}
+}
+    
 open func cancel(fileId: String)throws   {try rustCallWithError(FfiConverterTypeServiceError_lift) {
     uniffi_beebeeb_uniffi_fn_method_downloadservicehandle_cancel(
             self.uniffiCloneHandle(),
@@ -6981,11 +7207,60 @@ open func clearCache()throws   {try rustCallWithError(FfiConverterTypeServiceErr
 }
 }
     
+open func events() -> DownloadEventStreamHandle  {
+    return try!  FfiConverterTypeDownloadEventStreamHandle_lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_method_downloadservicehandle_events(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
 open func `open`(file: DownloadData)throws  -> DownloadOutcomeData  {
     return try  FfiConverterTypeDownloadOutcomeData_lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
     uniffi_beebeeb_uniffi_fn_method_downloadservicehandle_open(
             self.uniffiCloneHandle(),
         FfiConverterTypeDownloadData_lower(file),$0
+    )
+})
+}
+    
+    /**
+     * A reader of one file for a player: it keeps what it has opened, so frame 0 is not fetched
+     * again for every span.
+     */
+open func rangeReader(file: DownloadData)throws  -> RangeReaderHandle  {
+    return try  FfiConverterTypeRangeReaderHandle_lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_downloadservicehandle_range_reader(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeDownloadData_lower(file),$0
+    )
+})
+}
+    
+    /**
+     * The plaintext bytes from `start` up to `end`, for one read ([`Self::range_reader`] for more).
+     */
+open func readRange(file: DownloadData, start: UInt64, end: UInt64)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_downloadservicehandle_read_range(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeDownloadData_lower(file),
+        FfiConverterUInt64.lower(start),
+        FfiConverterUInt64.lower(end),$0
+    )
+})
+}
+    
+    /**
+     * Downloads into `directory/name`, never into the preview cache.
+     */
+open func saveTo(file: DownloadData, directory: String, name: String)throws  -> DownloadOutcomeData  {
+    return try  FfiConverterTypeDownloadOutcomeData_lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_downloadservicehandle_save_to(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeDownloadData_lower(file),
+        FfiConverterString.lower(directory),
+        FfiConverterString.lower(name),$0
     )
 })
 }
@@ -7540,6 +7815,12 @@ public protocol FileKeyHandleProtocol: AnyObject, Sendable {
     func openLegacyChildKey(frame: Data) throws  -> FileKeyHandle?
     
     /**
+     * Open a `preview_sealed` text and return the BlurHash. An error means it
+     * is not this file's preview: show none.
+     */
+    func openPhotoPreview(fileId: String, previewSealed: String) throws  -> String
+    
+    /**
      * L16b: seal a guest's display name under the folder key, bound to the
      * shared root. Seals core's `kdf::sanitize_actor_name(name)`: NFC; the
      * display controls of its strip table removed (ZWNJ, ZWJ, variation
@@ -7550,6 +7831,15 @@ public protocol FileKeyHandleProtocol: AnyObject, Sendable {
      * `ciphertext`.
      */
     func sealFolderActorName(sharedFolderId: String, name: String) throws  -> String
+    
+    /**
+     * Seal this file's BlurHash into the text for `preview_sealed`: always 124
+     * base64url characters. This is the key the thumbnail is sealed with;
+     * `file_id` is the server's id in lowercase text (Swift's `uuidString` is
+     * uppercase and is refused). `InvalidInput` when `blurhash` is not a
+     * BlurHash of at most 64 characters: upload the thumbnail without a preview.
+     */
+    func sealPhotoPreview(fileId: String, blurhash: String) throws  -> String
     
     func unwrapFolderChild(sharedFolderId: String, itemId: String, kind: UInt8, nonce: Data, ciphertext: Data) throws  -> FileKeyHandle
     
@@ -7960,6 +8250,20 @@ open func openLegacyChildKey(frame: Data)throws  -> FileKeyHandle?  {
 }
     
     /**
+     * Open a `preview_sealed` text and return the BlurHash. An error means it
+     * is not this file's preview: show none.
+     */
+open func openPhotoPreview(fileId: String, previewSealed: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_filekeyhandle_open_photo_preview(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(fileId),
+        FfiConverterString.lower(previewSealed),$0
+    )
+})
+}
+    
+    /**
      * L16b: seal a guest's display name under the folder key, bound to the
      * shared root. Seals core's `kdf::sanitize_actor_name(name)`: NFC; the
      * display controls of its strip table removed (ZWNJ, ZWJ, variation
@@ -7975,6 +8279,23 @@ open func sealFolderActorName(sharedFolderId: String, name: String)throws  -> St
             self.uniffiCloneHandle(),
         FfiConverterString.lower(sharedFolderId),
         FfiConverterString.lower(name),$0
+    )
+})
+}
+    
+    /**
+     * Seal this file's BlurHash into the text for `preview_sealed`: always 124
+     * base64url characters. This is the key the thumbnail is sealed with;
+     * `file_id` is the server's id in lowercase text (Swift's `uuidString` is
+     * uppercase and is refused). `InvalidInput` when `blurhash` is not a
+     * BlurHash of at most 64 characters: upload the thumbnail without a preview.
+     */
+open func sealPhotoPreview(fileId: String, blurhash: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_filekeyhandle_seal_photo_preview(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(fileId),
+        FfiConverterString.lower(blurhash),$0
     )
 })
 }
@@ -8713,23 +9034,117 @@ public func FfiConverterTypeFileProviderServiceHandle_lower(_ value: FileProvide
 
 public protocol FileServiceHandleProtocol: AnyObject, Sendable {
     
-    func createFolder(name: String, parentId: String?) throws  -> FileData
+    /**
+     * [`check_new_name`] against the names a folder of the local store holds, without `except`
+     * (the item being renamed).
+     */
+    func checkNameIn(store: StoreHandle, parentId: String?, except: String?, name: String, `extension`: String?, kind: NewItemKind) throws  -> NewNameCheck
+    
+    /**
+     * One page of a folder from the local store the sync handle fills.
+     */
+    func childrenPage(store: StoreHandle, parentId: String?, sort: FileSortKind, after: String?, limit: UInt16) throws  -> FilePageHandle
+    
+    func conflictState(fileId: String, local: VersionData, remote: VersionData, base: VersionData?, detectedAt: UInt64, now: UInt64) throws  -> ConflictData
+    
+    /**
+     * `shared_folder_id` is the shared folder the person was shown: `parent_id` itself or a folder
+     * above it. The new folder's key goes to its members only when this says so.
+     */
+    func createFolder(name: String, parentId: String?, sharedFolderId: String?) throws  -> FileData
+    
+    /**
+     * `confirm_token` is the step-up or device-owner token; it pays for one call.
+     */
+    func deleteEntriesForever(ids: [String], confirmToken: String) throws  -> BulkFileData
     
     func deleteForever(id: String) throws 
     
+    /**
+     * Queues a copy of the file beside it, under the next free name. `None`:
+     * the file is too large to copy in this process. `shared_folder_id` as for
+     * `create_folder`: the shared folder the person was shown the file in.
+     */
+    func duplicate(store: StoreHandle, downloads: DownloadServiceHandle, uploads: UploadServiceHandle, id: String, sharedFolderId: String?) throws  -> DuplicateData?
+    
+    /**
+     * Deletes one batch of the Trash; see `more`.
+     */
+    func emptyTrash(confirmToken: String) throws  -> BulkFileData
+    
     func get(id: String) throws  -> FileData
+    
+    /**
+     * An item the person opens from what others share with this account, itself or in a shared
+     * folder. `get` never opens one. `store` holds the keys this device remembers of people: when
+     * the sender has another one, the item is refused with `ShareRefused` `peer_key_changed`.
+     */
+    func getShared(store: StoreHandle, id: String) throws  -> FileData
+    
+    /**
+     * [`keep_both_name`] against the names a folder of the local store holds.
+     */
+    func keepBothNameIn(store: StoreHandle, parentId: String?, name: String, isFolder: Bool) throws  -> String
     
     func listPage(parentId: String?, trashed: Bool, cursor: String?, limit: UInt16) throws  -> FilePageHandle
     
-    func moveEntry(page: FilePageHandle, id: String, parentId: String?) throws  -> FileData
+    /**
+     * `shared_folder_id` is the shared folder the person was shown as the destination: `parent_id`
+     * itself or a folder above it. The keys of what moved go to its members only when this says so.
+     */
+    func moveEntry(id: String, parentId: String?, sharedFolderId: String?) throws  -> FileData
     
-    func rename(page: FilePageHandle, id: String, newName: String) throws  -> FileData
+    /**
+     * The days [`Self::photos_page`] has something in, newest first, in the phone's time zone.
+     */
+    func photoDays(store: StoreHandle, folderIds: [String]) throws  -> [PhotoDayData]
+    
+    /**
+     * One page of photos and videos, newest creation date first, under `folder_ids` (empty: the
+     * whole Drive), created inside `from_ms..until_ms`. Works offline.
+     */
+    func photosPage(store: StoreHandle, folderIds: [String], fromMs: Int64?, untilMs: Int64?, after: String?, limit: UInt16) throws  -> FilePageHandle
+    
+    /**
+     * Keeps the share counts and managing services of a server page (`list_page`) in the local
+     * store, so its own pages carry them: the sync answers give neither.
+     */
+    func remember(store: StoreHandle, page: FilePageHandle) throws 
+    
+    func rename(id: String, newName: String) throws  -> FileData
     
     func restore(id: String) throws 
     
     func restoreVersion(store: StoreHandle, fileId: String, versionId: String) throws  -> UInt64?
     
+    /**
+     * A page may be empty and still have a next one.
+     */
+    func searchPage(store: StoreHandle, query: String, filter: SearchFilterKind, after: String?, limit: UInt16) throws  -> FilePageHandle
+    
+    /**
+     * One page of a folder somebody shares with this account, folders first, then newest first.
+     * `shared_folder_id` is the `item_id` of the approved incoming invite; `folder_id` a folder
+     * inside it at any depth, `None` for the shared folder itself. A row that does not open is
+     * named "Encrypted file" or "Encrypted folder". `custody_seen`, `custody_unreadable` and
+     * `custody` are the device's custody memory, as for a folder link.
+     *
+     * `ShareRefused` with `share_ended`: the folder is not shared with this account any more;
+     * with `folder_gone`: `folder_id` is not in it any more.
+     */
+    func sharedFolderPage(store: StoreHandle, sharedFolderId: String, folderId: String?, cursor: String?, limit: UInt16, custodySeen: [String], custodyUnreadable: Bool, custody: FolderCustodyCallback) throws  -> SharedFolderPageData
+    
+    /**
+     * What the files of the local store take up, by kind. The Trash and uploads that are not
+     * finished are not in it: the rest of [`Self::storage_usage`] is theirs.
+     */
+    func storageByKind(store: StoreHandle) throws  -> StorageByKindData
+    
+    func storageUsage() throws  -> StorageUsageData
+    
     func trash(id: String) throws 
+    
+    func versions(id: String) throws  -> [FileVersionData]
     
 }
 open class FileServiceHandle: FileServiceHandleProtocol, @unchecked Sendable {
@@ -8785,12 +9200,78 @@ open class FileServiceHandle: FileServiceHandleProtocol, @unchecked Sendable {
     
 
     
-open func createFolder(name: String, parentId: String?)throws  -> FileData  {
+    /**
+     * [`check_new_name`] against the names a folder of the local store holds, without `except`
+     * (the item being renamed).
+     */
+open func checkNameIn(store: StoreHandle, parentId: String?, except: String?, name: String, `extension`: String?, kind: NewItemKind)throws  -> NewNameCheck  {
+    return try  FfiConverterTypeNewNameCheck_lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_fileservicehandle_check_name_in(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeStoreHandle_lower(store),
+        FfiConverterOptionString.lower(parentId),
+        FfiConverterOptionString.lower(except),
+        FfiConverterString.lower(name),
+        FfiConverterOptionString.lower(`extension`),
+        FfiConverterTypeNewItemKind_lower(kind),$0
+    )
+})
+}
+    
+    /**
+     * One page of a folder from the local store the sync handle fills.
+     */
+open func childrenPage(store: StoreHandle, parentId: String?, sort: FileSortKind, after: String?, limit: UInt16)throws  -> FilePageHandle  {
+    return try  FfiConverterTypeFilePageHandle_lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_fileservicehandle_children_page(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeStoreHandle_lower(store),
+        FfiConverterOptionString.lower(parentId),
+        FfiConverterTypeFileSortKind_lower(sort),
+        FfiConverterOptionString.lower(after),
+        FfiConverterUInt16.lower(limit),$0
+    )
+})
+}
+    
+open func conflictState(fileId: String, local: VersionData, remote: VersionData, base: VersionData?, detectedAt: UInt64, now: UInt64)throws  -> ConflictData  {
+    return try  FfiConverterTypeConflictData_lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_fileservicehandle_conflict_state(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(fileId),
+        FfiConverterTypeVersionData_lower(local),
+        FfiConverterTypeVersionData_lower(remote),
+        FfiConverterOptionTypeVersionData.lower(base),
+        FfiConverterUInt64.lower(detectedAt),
+        FfiConverterUInt64.lower(now),$0
+    )
+})
+}
+    
+    /**
+     * `shared_folder_id` is the shared folder the person was shown: `parent_id` itself or a folder
+     * above it. The new folder's key goes to its members only when this says so.
+     */
+open func createFolder(name: String, parentId: String?, sharedFolderId: String? = nil)throws  -> FileData  {
     return try  FfiConverterTypeFileData_lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
     uniffi_beebeeb_uniffi_fn_method_fileservicehandle_create_folder(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(name),
-        FfiConverterOptionString.lower(parentId),$0
+        FfiConverterOptionString.lower(parentId),
+        FfiConverterOptionString.lower(sharedFolderId),$0
+    )
+})
+}
+    
+    /**
+     * `confirm_token` is the step-up or device-owner token; it pays for one call.
+     */
+open func deleteEntriesForever(ids: [String], confirmToken: String)throws  -> BulkFileData  {
+    return try  FfiConverterTypeBulkFileData_lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_fileservicehandle_delete_entries_forever(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceString.lower(ids),
+        FfiConverterString.lower(confirmToken),$0
     )
 })
 }
@@ -8803,11 +9284,71 @@ open func deleteForever(id: String)throws   {try rustCallWithError(FfiConverterT
 }
 }
     
+    /**
+     * Queues a copy of the file beside it, under the next free name. `None`:
+     * the file is too large to copy in this process. `shared_folder_id` as for
+     * `create_folder`: the shared folder the person was shown the file in.
+     */
+open func duplicate(store: StoreHandle, downloads: DownloadServiceHandle, uploads: UploadServiceHandle, id: String, sharedFolderId: String? = nil)throws  -> DuplicateData?  {
+    return try  FfiConverterOptionTypeDuplicateData.lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_fileservicehandle_duplicate(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeStoreHandle_lower(store),
+        FfiConverterTypeDownloadServiceHandle_lower(downloads),
+        FfiConverterTypeUploadServiceHandle_lower(uploads),
+        FfiConverterString.lower(id),
+        FfiConverterOptionString.lower(sharedFolderId),$0
+    )
+})
+}
+    
+    /**
+     * Deletes one batch of the Trash; see `more`.
+     */
+open func emptyTrash(confirmToken: String)throws  -> BulkFileData  {
+    return try  FfiConverterTypeBulkFileData_lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_fileservicehandle_empty_trash(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(confirmToken),$0
+    )
+})
+}
+    
 open func get(id: String)throws  -> FileData  {
     return try  FfiConverterTypeFileData_lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
     uniffi_beebeeb_uniffi_fn_method_fileservicehandle_get(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(id),$0
+    )
+})
+}
+    
+    /**
+     * An item the person opens from what others share with this account, itself or in a shared
+     * folder. `get` never opens one. `store` holds the keys this device remembers of people: when
+     * the sender has another one, the item is refused with `ShareRefused` `peer_key_changed`.
+     */
+open func getShared(store: StoreHandle, id: String)throws  -> FileData  {
+    return try  FfiConverterTypeFileData_lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_fileservicehandle_get_shared(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeStoreHandle_lower(store),
+        FfiConverterString.lower(id),$0
+    )
+})
+}
+    
+    /**
+     * [`keep_both_name`] against the names a folder of the local store holds.
+     */
+open func keepBothNameIn(store: StoreHandle, parentId: String?, name: String, isFolder: Bool)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_fileservicehandle_keep_both_name_in(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeStoreHandle_lower(store),
+        FfiConverterOptionString.lower(parentId),
+        FfiConverterString.lower(name),
+        FfiConverterBool.lower(isFolder),$0
     )
 })
 }
@@ -8824,22 +9365,69 @@ open func listPage(parentId: String?, trashed: Bool, cursor: String?, limit: UIn
 })
 }
     
-open func moveEntry(page: FilePageHandle, id: String, parentId: String?)throws  -> FileData  {
+    /**
+     * `shared_folder_id` is the shared folder the person was shown as the destination: `parent_id`
+     * itself or a folder above it. The keys of what moved go to its members only when this says so.
+     */
+open func moveEntry(id: String, parentId: String?, sharedFolderId: String? = nil)throws  -> FileData  {
     return try  FfiConverterTypeFileData_lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
     uniffi_beebeeb_uniffi_fn_method_fileservicehandle_move_entry(
             self.uniffiCloneHandle(),
-        FfiConverterTypeFilePageHandle_lower(page),
         FfiConverterString.lower(id),
-        FfiConverterOptionString.lower(parentId),$0
+        FfiConverterOptionString.lower(parentId),
+        FfiConverterOptionString.lower(sharedFolderId),$0
     )
 })
 }
     
-open func rename(page: FilePageHandle, id: String, newName: String)throws  -> FileData  {
+    /**
+     * The days [`Self::photos_page`] has something in, newest first, in the phone's time zone.
+     */
+open func photoDays(store: StoreHandle, folderIds: [String])throws  -> [PhotoDayData]  {
+    return try  FfiConverterSequenceTypePhotoDayData.lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_fileservicehandle_photo_days(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeStoreHandle_lower(store),
+        FfiConverterSequenceString.lower(folderIds),$0
+    )
+})
+}
+    
+    /**
+     * One page of photos and videos, newest creation date first, under `folder_ids` (empty: the
+     * whole Drive), created inside `from_ms..until_ms`. Works offline.
+     */
+open func photosPage(store: StoreHandle, folderIds: [String], fromMs: Int64?, untilMs: Int64?, after: String?, limit: UInt16)throws  -> FilePageHandle  {
+    return try  FfiConverterTypeFilePageHandle_lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_fileservicehandle_photos_page(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeStoreHandle_lower(store),
+        FfiConverterSequenceString.lower(folderIds),
+        FfiConverterOptionInt64.lower(fromMs),
+        FfiConverterOptionInt64.lower(untilMs),
+        FfiConverterOptionString.lower(after),
+        FfiConverterUInt16.lower(limit),$0
+    )
+})
+}
+    
+    /**
+     * Keeps the share counts and managing services of a server page (`list_page`) in the local
+     * store, so its own pages carry them: the sync answers give neither.
+     */
+open func remember(store: StoreHandle, page: FilePageHandle)throws   {try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_fileservicehandle_remember(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeStoreHandle_lower(store),
+        FfiConverterTypeFilePageHandle_lower(page),$0
+    )
+}
+}
+    
+open func rename(id: String, newName: String)throws  -> FileData  {
     return try  FfiConverterTypeFileData_lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
     uniffi_beebeeb_uniffi_fn_method_fileservicehandle_rename(
             self.uniffiCloneHandle(),
-        FfiConverterTypeFilePageHandle_lower(page),
         FfiConverterString.lower(id),
         FfiConverterString.lower(newName),$0
     )
@@ -8865,12 +9453,84 @@ open func restoreVersion(store: StoreHandle, fileId: String, versionId: String)t
 })
 }
     
+    /**
+     * A page may be empty and still have a next one.
+     */
+open func searchPage(store: StoreHandle, query: String, filter: SearchFilterKind, after: String?, limit: UInt16)throws  -> FilePageHandle  {
+    return try  FfiConverterTypeFilePageHandle_lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_fileservicehandle_search_page(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeStoreHandle_lower(store),
+        FfiConverterString.lower(query),
+        FfiConverterTypeSearchFilterKind_lower(filter),
+        FfiConverterOptionString.lower(after),
+        FfiConverterUInt16.lower(limit),$0
+    )
+})
+}
+    
+    /**
+     * One page of a folder somebody shares with this account, folders first, then newest first.
+     * `shared_folder_id` is the `item_id` of the approved incoming invite; `folder_id` a folder
+     * inside it at any depth, `None` for the shared folder itself. A row that does not open is
+     * named "Encrypted file" or "Encrypted folder". `custody_seen`, `custody_unreadable` and
+     * `custody` are the device's custody memory, as for a folder link.
+     *
+     * `ShareRefused` with `share_ended`: the folder is not shared with this account any more;
+     * with `folder_gone`: `folder_id` is not in it any more.
+     */
+open func sharedFolderPage(store: StoreHandle, sharedFolderId: String, folderId: String?, cursor: String?, limit: UInt16, custodySeen: [String], custodyUnreadable: Bool, custody: FolderCustodyCallback)throws  -> SharedFolderPageData  {
+    return try  FfiConverterTypeSharedFolderPageData_lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_fileservicehandle_shared_folder_page(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeStoreHandle_lower(store),
+        FfiConverterString.lower(sharedFolderId),
+        FfiConverterOptionString.lower(folderId),
+        FfiConverterOptionString.lower(cursor),
+        FfiConverterUInt16.lower(limit),
+        FfiConverterSequenceString.lower(custodySeen),
+        FfiConverterBool.lower(custodyUnreadable),
+        FfiConverterCallbackInterfaceFolderCustodyCallback_lower(custody),$0
+    )
+})
+}
+    
+    /**
+     * What the files of the local store take up, by kind. The Trash and uploads that are not
+     * finished are not in it: the rest of [`Self::storage_usage`] is theirs.
+     */
+open func storageByKind(store: StoreHandle)throws  -> StorageByKindData  {
+    return try  FfiConverterTypeStorageByKindData_lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_fileservicehandle_storage_by_kind(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeStoreHandle_lower(store),$0
+    )
+})
+}
+    
+open func storageUsage()throws  -> StorageUsageData  {
+    return try  FfiConverterTypeStorageUsageData_lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_fileservicehandle_storage_usage(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
 open func trash(id: String)throws   {try rustCallWithError(FfiConverterTypeServiceError_lift) {
     uniffi_beebeeb_uniffi_fn_method_fileservicehandle_trash(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(id),$0
     )
 }
+}
+    
+open func versions(id: String)throws  -> [FileVersionData]  {
+    return try  FfiConverterSequenceTypeFileVersionData.lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_fileservicehandle_versions(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),$0
+    )
+})
 }
     
 
@@ -9091,6 +9751,210 @@ public func FfiConverterTypeFolderShareFlow_lower(_ value: FolderShareFlow) -> U
 
 
 /**
+ * One call at a time; a new one drops the one before. Drive it from ONE sequence.
+ */
+public protocol KeyEntryFlowHandleProtocol: AnyObject, Sendable {
+    
+    func abandon() 
+    
+    /**
+     * The answer to the last request; `status` is `None` when no answer came.
+     */
+    func resume(status: UInt16?, bodyJson: String) throws  -> KeyEntryStep
+    
+    func reveal(master: MasterKeyHandle) throws  -> KeyEntryStep
+    
+    func status(master: MasterKeyHandle, nowMs: Int64) throws  -> KeyEntryStep
+    
+    /**
+     * `draft`: the bytes of `SignupFlowHandle.key_entry_draft`.
+     */
+    func storeDraft(master: MasterKeyHandle, draft: Data, nowMs: Int64) throws  -> KeyEntryStep
+    
+    func storeWords(master: MasterKeyHandle, words: String, email: String, apiBase: String, userId: String, nowMs: Int64) throws  -> KeyEntryStep
+    
+}
+/**
+ * One call at a time; a new one drops the one before. Drive it from ONE sequence.
+ */
+open class KeyEntryFlowHandle: KeyEntryFlowHandleProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_beebeeb_uniffi_fn_clone_keyentryflowhandle(self.handle, $0) }
+    }
+public convenience init() {
+    let handle =
+        try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_constructor_keyentryflowhandle_new($0
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_beebeeb_uniffi_fn_free_keyentryflowhandle(handle, $0) }
+    }
+
+    
+
+    
+open func abandon()  {try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_method_keyentryflowhandle_abandon(
+            self.uniffiCloneHandle(),$0
+    )
+}
+}
+    
+    /**
+     * The answer to the last request; `status` is `None` when no answer came.
+     */
+open func resume(status: UInt16?, bodyJson: String)throws  -> KeyEntryStep  {
+    return try  FfiConverterTypeKeyEntryStep_lift(try rustCallWithError(FfiConverterTypeKeyEntryFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_keyentryflowhandle_resume(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionUInt16.lower(status),
+        FfiConverterString.lower(bodyJson),$0
+    )
+})
+}
+    
+open func reveal(master: MasterKeyHandle)throws  -> KeyEntryStep  {
+    return try  FfiConverterTypeKeyEntryStep_lift(try rustCallWithError(FfiConverterTypeKeyEntryFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_keyentryflowhandle_reveal(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeMasterKeyHandle_lower(master),$0
+    )
+})
+}
+    
+open func status(master: MasterKeyHandle, nowMs: Int64)throws  -> KeyEntryStep  {
+    return try  FfiConverterTypeKeyEntryStep_lift(try rustCallWithError(FfiConverterTypeKeyEntryFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_keyentryflowhandle_status(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeMasterKeyHandle_lower(master),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+    
+    /**
+     * `draft`: the bytes of `SignupFlowHandle.key_entry_draft`.
+     */
+open func storeDraft(master: MasterKeyHandle, draft: Data, nowMs: Int64)throws  -> KeyEntryStep  {
+    return try  FfiConverterTypeKeyEntryStep_lift(try rustCallWithError(FfiConverterTypeKeyEntryFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_keyentryflowhandle_store_draft(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeMasterKeyHandle_lower(master),
+        FfiConverterData.lower(draft),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+    
+open func storeWords(master: MasterKeyHandle, words: String, email: String, apiBase: String, userId: String, nowMs: Int64)throws  -> KeyEntryStep  {
+    return try  FfiConverterTypeKeyEntryStep_lift(try rustCallWithError(FfiConverterTypeKeyEntryFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_keyentryflowhandle_store_words(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeMasterKeyHandle_lower(master),
+        FfiConverterString.lower(words),
+        FfiConverterString.lower(email),
+        FfiConverterString.lower(apiBase),
+        FfiConverterString.lower(userId),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKeyEntryFlowHandle: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = KeyEntryFlowHandle
+
+    public static func lift(_ handle: UInt64) throws -> KeyEntryFlowHandle {
+        return KeyEntryFlowHandle(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: KeyEntryFlowHandle) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KeyEntryFlowHandle {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: KeyEntryFlowHandle, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKeyEntryFlowHandle_lift(_ handle: UInt64) throws -> KeyEntryFlowHandle {
+    return try FfiConverterTypeKeyEntryFlowHandle.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKeyEntryFlowHandle_lower(_ value: KeyEntryFlowHandle) -> UInt64 {
+    return FfiConverterTypeKeyEntryFlowHandle.lower(value)
+}
+
+
+
+
+
+
+/**
  * Proves to the server that this session holds the account's master key. An error ends the flow; a
  * new try is a new object.
  */
@@ -9240,6 +10104,180 @@ public func FfiConverterTypeKeyProofFlow_lift(_ handle: UInt64) throws -> KeyPro
 #endif
 public func FfiConverterTypeKeyProofFlow_lower(_ value: KeyProofFlow) -> UInt64 {
     return FfiConverterTypeKeyProofFlow.lower(value)
+}
+
+
+
+
+
+
+/**
+ * One side of one transfer, with a key pair of its own. It is for sending a file from one device to
+ * another, not for account keys.
+ */
+public protocol LinkingSessionProtocol: AnyObject, Sendable {
+    
+    /**
+     * Agrees with the other device's key and answers the four words both devices show and a
+     * person compares. Once per session.
+     */
+    func agree(theirPublic: Data, sessionId: String) throws  -> [String]
+    
+    /**
+     * Opens what the other device sealed (`nonce || ciphertext`), after [`Self::agree`].
+     */
+    func `open`(sealed: Data) throws  -> Data
+    
+    /**
+     * What goes to the other device.
+     */
+    func publicKey()  -> Data
+    
+}
+/**
+ * One side of one transfer, with a key pair of its own. It is for sending a file from one device to
+ * another, not for account keys.
+ */
+open class LinkingSession: LinkingSessionProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_beebeeb_uniffi_fn_clone_linkingsession(self.handle, $0) }
+    }
+public convenience init() {
+    let handle =
+        try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_constructor_linkingsession_new($0
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_beebeeb_uniffi_fn_free_linkingsession(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * Agrees with the other device's key and answers the four words both devices show and a
+     * person compares. Once per session.
+     */
+open func agree(theirPublic: Data, sessionId: String)throws  -> [String]  {
+    return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_linkingsession_agree(
+            self.uniffiCloneHandle(),
+        FfiConverterData.lower(theirPublic),
+        FfiConverterString.lower(sessionId),$0
+    )
+})
+}
+    
+    /**
+     * Opens what the other device sealed (`nonce || ciphertext`), after [`Self::agree`].
+     */
+open func `open`(sealed: Data)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_linkingsession_open(
+            self.uniffiCloneHandle(),
+        FfiConverterData.lower(sealed),$0
+    )
+})
+}
+    
+    /**
+     * What goes to the other device.
+     */
+open func publicKey() -> Data  {
+    return try!  FfiConverterData.lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_method_linkingsession_public_key(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLinkingSession: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = LinkingSession
+
+    public static func lift(_ handle: UInt64) throws -> LinkingSession {
+        return LinkingSession(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: LinkingSession) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LinkingSession {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: LinkingSession, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLinkingSession_lift(_ handle: UInt64) throws -> LinkingSession {
+    return try FfiConverterTypeLinkingSession.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLinkingSession_lower(_ value: LinkingSession) -> UInt64 {
+    return FfiConverterTypeLinkingSession.lower(value)
 }
 
 
@@ -9474,6 +10512,206 @@ public func FfiConverterTypeLiveRules_lift(_ handle: UInt64) throws -> LiveRules
 #endif
 public func FfiConverterTypeLiveRules_lower(_ value: LiveRules) -> UInt64 {
     return FfiConverterTypeLiveRules.lower(value)
+}
+
+
+
+
+
+
+public protocol LockFlowHandleProtocol: AnyObject, Sendable {
+    
+    func lock(level: LockLevel) throws 
+    
+    func lockAfterAway(appLock: Bool?) throws  -> LockState
+    
+    func passwordChecked() throws 
+    
+    func platformVerified() throws 
+    
+    /**
+     * The server ended the session: the key is dropped and the vault is closed.
+     */
+    func sessionEnded() throws 
+    
+    /**
+     * Drops the session and the key from memory. Nothing is sent and nothing stored is touched.
+     */
+    func signedOut() throws 
+    
+    func state()  -> LockState
+    
+}
+open class LockFlowHandle: LockFlowHandleProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_beebeeb_uniffi_fn_clone_lockflowhandle(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_beebeeb_uniffi_fn_free_lockflowhandle(handle, $0) }
+    }
+
+    
+    /**
+     * Once, at app start, before `adopt_session`. `None` is "could not be read".
+     */
+public static func atStart(client: NativeClientHandle, sessionStored: Bool, askPasswordAtStart: Bool?, vaultClosed: Bool?, appLock: Bool?)throws  -> LockFlowHandle  {
+    return try  FfiConverterTypeLockFlowHandle_lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_constructor_lockflowhandle_at_start(
+        FfiConverterTypeNativeClientHandle_lower(client),
+        FfiConverterBool.lower(sessionStored),
+        FfiConverterOptionBool.lower(askPasswordAtStart),
+        FfiConverterOptionBool.lower(vaultClosed),
+        FfiConverterOptionBool.lower(appLock),$0
+    )
+})
+}
+    
+
+    
+open func lock(level: LockLevel)throws   {try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_lockflowhandle_lock(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeLockLevel_lower(level),$0
+    )
+}
+}
+    
+open func lockAfterAway(appLock: Bool?)throws  -> LockState  {
+    return try  FfiConverterTypeLockState_lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_lockflowhandle_lock_after_away(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionBool.lower(appLock),$0
+    )
+})
+}
+    
+open func passwordChecked()throws   {try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_lockflowhandle_password_checked(
+            self.uniffiCloneHandle(),$0
+    )
+}
+}
+    
+open func platformVerified()throws   {try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_lockflowhandle_platform_verified(
+            self.uniffiCloneHandle(),$0
+    )
+}
+}
+    
+    /**
+     * The server ended the session: the key is dropped and the vault is closed.
+     */
+open func sessionEnded()throws   {try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_lockflowhandle_session_ended(
+            self.uniffiCloneHandle(),$0
+    )
+}
+}
+    
+    /**
+     * Drops the session and the key from memory. Nothing is sent and nothing stored is touched.
+     */
+open func signedOut()throws   {try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_lockflowhandle_signed_out(
+            self.uniffiCloneHandle(),$0
+    )
+}
+}
+    
+open func state() -> LockState  {
+    return try!  FfiConverterTypeLockState_lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_method_lockflowhandle_state(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLockFlowHandle: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = LockFlowHandle
+
+    public static func lift(_ handle: UInt64) throws -> LockFlowHandle {
+        return LockFlowHandle(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: LockFlowHandle) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LockFlowHandle {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: LockFlowHandle, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLockFlowHandle_lift(_ handle: UInt64) throws -> LockFlowHandle {
+    return try FfiConverterTypeLockFlowHandle.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLockFlowHandle_lower(_ value: LockFlowHandle) -> UInt64 {
+    return FfiConverterTypeLockFlowHandle.lower(value)
 }
 
 
@@ -10780,6 +12018,11 @@ public protocol NativeClientHandleProtocol: AnyObject, Sendable {
     func signOutThisApp(coordinator: ServiceCoordinatorHandle, canceller: PlatformTransferCancellerCallback, purger: AccountDataPurgerCallback, nowMs: Int64) throws  -> SignOutReportData
     
     /**
+     * `secret` is the link's `#key=` value.
+     */
+    func receivedLink(token: String, secret: SecretString?) throws  -> ReceivedLinkHandle
+    
+    /**
      * The archive service (`platform`: `"mobile_app"` on the phone). It owns
      * `temp_root`, where extracted files wait for their uploads; one live
      * service per `temp_root`. It needs the application runtime: on the
@@ -10841,6 +12084,25 @@ public protocol NativeClientHandleProtocol: AnyObject, Sendable {
     func leaveRevokedDevice() throws 
     
     func loadSession(expectedUser: String, appId: String) throws  -> Bool
+    
+    /**
+     * Core's request door (`Client::send_flow`) for the step flows' requests.
+     */
+    func send(request: AuthHttpRequest) throws  -> AuthHttpResponse
+    
+    /**
+     * The same door with a token no session holds: `GET /api/v1/auth/me` for the user id
+     * `adopt_session` wants, and the logout of a token whose key never arrived.
+     */
+    func sendWithToken(request: AuthHttpRequest, token: String) throws  -> AuthHttpResponse
+    
+    /**
+     * Whether the owner ended this session from another device. Read it at the event `session_expired`
+     * and at `ServiceError.SessionExpired`: when true, sign out and remove what the app keeps of the
+     * account. False again once the next session is adopted or loaded. With `send_with_token` core
+     * holds no session: there the answer itself says it, a 401 with the code `device_revoked`.
+     */
+    func sessionRevoked()  -> Bool
     
     func settings(store: StoreHandle)  -> SettingsServiceHandle
     
@@ -11010,6 +12272,19 @@ open func signOutThisApp(coordinator: ServiceCoordinatorHandle, canceller: Platf
 }
     
     /**
+     * `secret` is the link's `#key=` value.
+     */
+open func receivedLink(token: String, secret: SecretString?)throws  -> ReceivedLinkHandle  {
+    return try  FfiConverterTypeReceivedLinkHandle_lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_received_link(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(token),
+        FfiConverterOptionTypeSecretString.lower(secret),$0
+    )
+})
+}
+    
+    /**
      * The archive service (`platform`: `"mobile_app"` on the phone). It owns
      * `temp_root`, where extracted files wait for their uploads; one live
      * service per `temp_root`. It needs the application runtime: on the
@@ -11159,6 +12434,46 @@ open func loadSession(expectedUser: String, appId: String)throws  -> Bool  {
             self.uniffiCloneHandle(),
         FfiConverterString.lower(expectedUser),
         FfiConverterString.lower(appId),$0
+    )
+})
+}
+    
+    /**
+     * Core's request door (`Client::send_flow`) for the step flows' requests.
+     */
+open func send(request: AuthHttpRequest)throws  -> AuthHttpResponse  {
+    return try  FfiConverterTypeAuthHttpResponse_lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_send(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeAuthHttpRequest_lower(request),$0
+    )
+})
+}
+    
+    /**
+     * The same door with a token no session holds: `GET /api/v1/auth/me` for the user id
+     * `adopt_session` wants, and the logout of a token whose key never arrived.
+     */
+open func sendWithToken(request: AuthHttpRequest, token: String)throws  -> AuthHttpResponse  {
+    return try  FfiConverterTypeAuthHttpResponse_lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_send_with_token(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeAuthHttpRequest_lower(request),
+        FfiConverterString.lower(token),$0
+    )
+})
+}
+    
+    /**
+     * Whether the owner ended this session from another device. Read it at the event `session_expired`
+     * and at `ServiceError.SessionExpired`: when true, sign out and remove what the app keeps of the
+     * account. False again once the next session is adopted or loaded. With `send_with_token` core
+     * holds no session: there the answer itself says it, a 401 with the code `device_revoked`.
+     */
+open func sessionRevoked() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_session_revoked(
+            self.uniffiCloneHandle(),$0
     )
 })
 }
@@ -12350,6 +13665,272 @@ public func FfiConverterTypePhraseRecoveryHandle_lift(_ handle: UInt64) throws -
 #endif
 public func FfiConverterTypePhraseRecoveryHandle_lower(_ value: PhraseRecoveryHandle) -> UInt64 {
     return FfiConverterTypePhraseRecoveryHandle.lower(value)
+}
+
+
+
+
+
+
+public protocol RangeReaderHandleProtocol: AnyObject, Sendable {
+    
+    /**
+     * The plaintext bytes from `start` up to `end`.
+     */
+    func read(start: UInt64, end: UInt64) throws  -> Data
+    
+}
+open class RangeReaderHandle: RangeReaderHandleProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_beebeeb_uniffi_fn_clone_rangereaderhandle(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_beebeeb_uniffi_fn_free_rangereaderhandle(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * The plaintext bytes from `start` up to `end`.
+     */
+open func read(start: UInt64, end: UInt64)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_rangereaderhandle_read(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt64.lower(start),
+        FfiConverterUInt64.lower(end),$0
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRangeReaderHandle: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = RangeReaderHandle
+
+    public static func lift(_ handle: UInt64) throws -> RangeReaderHandle {
+        return RangeReaderHandle(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: RangeReaderHandle) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RangeReaderHandle {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: RangeReaderHandle, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRangeReaderHandle_lift(_ handle: UInt64) throws -> RangeReaderHandle {
+    return try FfiConverterTypeRangeReaderHandle.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRangeReaderHandle_lower(_ value: RangeReaderHandle) -> UInt64 {
+    return FfiConverterTypeRangeReaderHandle.lower(value)
+}
+
+
+
+
+
+
+public protocol ReceivedLinkHandleProtocol: AnyObject, Sendable {
+    
+    /**
+     * Saves the file `open` named into `directory` and returns its path. Counts an open of the
+     * link.
+     */
+    func download(directory: String) throws  -> String
+    
+    /**
+     * A wrong passphrase is `Authentication`.
+     */
+    func `open`(passphrase: SecretString?) throws  -> ReceivedLinkData
+    
+}
+open class ReceivedLinkHandle: ReceivedLinkHandleProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_beebeeb_uniffi_fn_clone_receivedlinkhandle(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_beebeeb_uniffi_fn_free_receivedlinkhandle(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * Saves the file `open` named into `directory` and returns its path. Counts an open of the
+     * link.
+     */
+open func download(directory: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_receivedlinkhandle_download(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(directory),$0
+    )
+})
+}
+    
+    /**
+     * A wrong passphrase is `Authentication`.
+     */
+open func `open`(passphrase: SecretString?)throws  -> ReceivedLinkData  {
+    return try  FfiConverterTypeReceivedLinkData_lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_receivedlinkhandle_open(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionTypeSecretString.lower(passphrase),$0
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReceivedLinkHandle: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = ReceivedLinkHandle
+
+    public static func lift(_ handle: UInt64) throws -> ReceivedLinkHandle {
+        return ReceivedLinkHandle(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: ReceivedLinkHandle) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReceivedLinkHandle {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: ReceivedLinkHandle, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReceivedLinkHandle_lift(_ handle: UInt64) throws -> ReceivedLinkHandle {
+    return try FfiConverterTypeReceivedLinkHandle.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReceivedLinkHandle_lower(_ value: ReceivedLinkHandle) -> UInt64 {
+    return FfiConverterTypeReceivedLinkHandle.lower(value)
 }
 
 
@@ -14193,6 +15774,42 @@ public func FfiConverterTypeSettingsServiceHandle_lower(_ value: SettingsService
 public protocol ShareServiceHandleProtocol: AnyObject, Sendable {
     
     /**
+     * Yes or no to an incoming invite (claim, decline) or to a claim of one of yours (approve,
+     * deny). `item_id` and `email` are those of the invite the person was shown (`ShareInviteData`):
+     * only that item's key is ever shared, only with that address, and a claim cannot be approved
+     * without them (`InvalidInput`).
+     */
+    func answerInvite(store: StoreHandle, inviteId: String, accept: Bool, itemId: String?, email: String?) throws  -> InviteAnswer
+    
+    func closeFileRequest(id: String) throws 
+    
+    /**
+     * A link others upload into. It does not expire without `expires_in_secs`; `share_id` of the
+     * answer is the request's id.
+     */
+    func createFileRequest(appUrl: String, title: String, description: String?, targetFolderId: String?, maxFiles: UInt32?, maxTotalBytes: UInt64?, expiresInSecs: UInt64?) throws  -> CreatedLinkData
+    
+    /**
+     * A person share of a folder by email; set its level with `set_invite_permission`.
+     * `shared_folders_write` is the server's `shared_folders_v1` flag, read now. What is shared as for
+     * `create_folder_link`.
+     */
+    func createFolderInvite(store: StoreHandle, folderId: String, email: String, sharedFoldersWrite: Bool, custodySeen: [String], custodyUnreadable: Bool, custody: FolderCustodyCallback) throws  -> InviteAnswer
+    
+    /**
+     * A live link to a folder; `access_level` is `view`, `add` or `edit`. `custody_seen` and
+     * `custody_unreadable` are the device's custody memory. `too_many_links` is the server's limit.
+     * Only what this device shows in the folder is shared, `store` being its own; before its first
+     * sync ended, or when it shows nothing of what is there, the answer is `Unavailable`.
+     */
+    func createFolderLink(store: StoreHandle, appUrl: String, folderId: String, accessLevel: String, label: String?, expiresInHours: UInt32?, capBytes: UInt64?, maxOpens: UInt32?, passphrase: SecretString?, custodySeen: [String], custodyUnreadable: Bool, custody: FolderCustodyCallback) throws  -> CreatedLinkData
+    
+    /**
+     * A person share of a file by email.
+     */
+    func createInvite(store: StoreHandle, fileId: String, email: String) throws  -> InviteAnswer
+    
+    /**
      * A public link to one of the account's files, made by core's share flow: the owner can copy
      * it again later, and it does not expire without `expires_in_hours`. `app_url` is the web
      * origin the link opens. A foreign item id is `invalid_input`: its key comes from an owner
@@ -14200,7 +15817,51 @@ public protocol ShareServiceHandleProtocol: AnyObject, Sendable {
      */
     func createLink(appUrl: String, fileId: String, expiresInHours: UInt32?, maxOpens: UInt32?, passphrase: SecretString?) throws  -> CreatedLinkData
     
+    func fileRequests(appUrl: String) throws  -> [FileRequestData]
+    
+    /**
+     * What guests did in one of the account's shared folders, newest first.
+     */
+    func folderActivity(folderId: String, limit: UInt32) throws  -> [FolderActivityData]
+    
+    /**
+     * The account's folder links, of one folder or of all.
+     */
+    func folderLinks(appUrl: String, folderId: String?) throws  -> [ShareLinkData]
+    
+    /**
+     * What others share with this account, or offer to. A name is `None` until `shared_names`
+     * gives it. `store` is the device's own: what it kept of a share that ended is removed.
+     */
+    func incomingInvites(store: StoreHandle) throws  -> [ShareInviteData]
+    
+    /**
+     * The account's file and bundle links; `app_url` is the web origin they open.
+     */
+    func myLinks(appUrl: String) throws  -> [ShareLinkData]
+    
+    /**
+     * Takes a person's share away, or withdraws an invite.
+     */
+    func removeInvite(inviteId: String) throws 
+    
     func revokeFolderLink(id: String) throws 
+    
+    func revokeLink(id: String) throws 
+    
+    func sentInvites() throws  -> [ShareInviteData]
+    
+    /**
+     * `permission` is `read`, `add`, `write` or `admin`.
+     */
+    func setInvitePermission(inviteId: String, permission: String) throws 
+    
+    /**
+     * The names of approved incoming invites, by invite id; one that does not open is left out.
+     * Every folder takes requests of its own: ask for a few invites at a time. The custody
+     * arguments as for `FileServiceHandle.shared_folder_page`.
+     */
+    func sharedNames(store: StoreHandle, inviteIds: [String], custodySeen: [String], custodyUnreadable: Bool, custody: FolderCustodyCallback) throws  -> [String: String]
     
 }
 open class ShareServiceHandle: ShareServiceHandleProtocol, @unchecked Sendable {
@@ -14257,6 +15918,112 @@ open class ShareServiceHandle: ShareServiceHandleProtocol, @unchecked Sendable {
 
     
     /**
+     * Yes or no to an incoming invite (claim, decline) or to a claim of one of yours (approve,
+     * deny). `item_id` and `email` are those of the invite the person was shown (`ShareInviteData`):
+     * only that item's key is ever shared, only with that address, and a claim cannot be approved
+     * without them (`InvalidInput`).
+     */
+open func answerInvite(store: StoreHandle, inviteId: String, accept: Bool, itemId: String?, email: String?)throws  -> InviteAnswer  {
+    return try  FfiConverterTypeInviteAnswer_lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_shareservicehandle_answer_invite(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeStoreHandle_lower(store),
+        FfiConverterString.lower(inviteId),
+        FfiConverterBool.lower(accept),
+        FfiConverterOptionString.lower(itemId),
+        FfiConverterOptionString.lower(email),$0
+    )
+})
+}
+    
+open func closeFileRequest(id: String)throws   {try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_shareservicehandle_close_file_request(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),$0
+    )
+}
+}
+    
+    /**
+     * A link others upload into. It does not expire without `expires_in_secs`; `share_id` of the
+     * answer is the request's id.
+     */
+open func createFileRequest(appUrl: String, title: String, description: String?, targetFolderId: String?, maxFiles: UInt32?, maxTotalBytes: UInt64?, expiresInSecs: UInt64?)throws  -> CreatedLinkData  {
+    return try  FfiConverterTypeCreatedLinkData_lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_shareservicehandle_create_file_request(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(appUrl),
+        FfiConverterString.lower(title),
+        FfiConverterOptionString.lower(description),
+        FfiConverterOptionString.lower(targetFolderId),
+        FfiConverterOptionUInt32.lower(maxFiles),
+        FfiConverterOptionUInt64.lower(maxTotalBytes),
+        FfiConverterOptionUInt64.lower(expiresInSecs),$0
+    )
+})
+}
+    
+    /**
+     * A person share of a folder by email; set its level with `set_invite_permission`.
+     * `shared_folders_write` is the server's `shared_folders_v1` flag, read now. What is shared as for
+     * `create_folder_link`.
+     */
+open func createFolderInvite(store: StoreHandle, folderId: String, email: String, sharedFoldersWrite: Bool, custodySeen: [String], custodyUnreadable: Bool, custody: FolderCustodyCallback)throws  -> InviteAnswer  {
+    return try  FfiConverterTypeInviteAnswer_lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_shareservicehandle_create_folder_invite(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeStoreHandle_lower(store),
+        FfiConverterString.lower(folderId),
+        FfiConverterString.lower(email),
+        FfiConverterBool.lower(sharedFoldersWrite),
+        FfiConverterSequenceString.lower(custodySeen),
+        FfiConverterBool.lower(custodyUnreadable),
+        FfiConverterCallbackInterfaceFolderCustodyCallback_lower(custody),$0
+    )
+})
+}
+    
+    /**
+     * A live link to a folder; `access_level` is `view`, `add` or `edit`. `custody_seen` and
+     * `custody_unreadable` are the device's custody memory. `too_many_links` is the server's limit.
+     * Only what this device shows in the folder is shared, `store` being its own; before its first
+     * sync ended, or when it shows nothing of what is there, the answer is `Unavailable`.
+     */
+open func createFolderLink(store: StoreHandle, appUrl: String, folderId: String, accessLevel: String, label: String?, expiresInHours: UInt32?, capBytes: UInt64?, maxOpens: UInt32?, passphrase: SecretString?, custodySeen: [String], custodyUnreadable: Bool, custody: FolderCustodyCallback)throws  -> CreatedLinkData  {
+    return try  FfiConverterTypeCreatedLinkData_lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_shareservicehandle_create_folder_link(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeStoreHandle_lower(store),
+        FfiConverterString.lower(appUrl),
+        FfiConverterString.lower(folderId),
+        FfiConverterString.lower(accessLevel),
+        FfiConverterOptionString.lower(label),
+        FfiConverterOptionUInt32.lower(expiresInHours),
+        FfiConverterOptionUInt64.lower(capBytes),
+        FfiConverterOptionUInt32.lower(maxOpens),
+        FfiConverterOptionTypeSecretString.lower(passphrase),
+        FfiConverterSequenceString.lower(custodySeen),
+        FfiConverterBool.lower(custodyUnreadable),
+        FfiConverterCallbackInterfaceFolderCustodyCallback_lower(custody),$0
+    )
+})
+}
+    
+    /**
+     * A person share of a file by email.
+     */
+open func createInvite(store: StoreHandle, fileId: String, email: String)throws  -> InviteAnswer  {
+    return try  FfiConverterTypeInviteAnswer_lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_shareservicehandle_create_invite(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeStoreHandle_lower(store),
+        FfiConverterString.lower(fileId),
+        FfiConverterString.lower(email),$0
+    )
+})
+}
+    
+    /**
      * A public link to one of the account's files, made by core's share flow: the owner can copy
      * it again later, and it does not expire without `expires_in_hours`. `app_url` is the web
      * origin the link opens. A foreign item id is `invalid_input`: its key comes from an owner
@@ -14275,12 +16042,129 @@ open func createLink(appUrl: String, fileId: String, expiresInHours: UInt32?, ma
 })
 }
     
+open func fileRequests(appUrl: String)throws  -> [FileRequestData]  {
+    return try  FfiConverterSequenceTypeFileRequestData.lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_shareservicehandle_file_requests(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(appUrl),$0
+    )
+})
+}
+    
+    /**
+     * What guests did in one of the account's shared folders, newest first.
+     */
+open func folderActivity(folderId: String, limit: UInt32)throws  -> [FolderActivityData]  {
+    return try  FfiConverterSequenceTypeFolderActivityData.lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_shareservicehandle_folder_activity(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(folderId),
+        FfiConverterUInt32.lower(limit),$0
+    )
+})
+}
+    
+    /**
+     * The account's folder links, of one folder or of all.
+     */
+open func folderLinks(appUrl: String, folderId: String?)throws  -> [ShareLinkData]  {
+    return try  FfiConverterSequenceTypeShareLinkData.lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_shareservicehandle_folder_links(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(appUrl),
+        FfiConverterOptionString.lower(folderId),$0
+    )
+})
+}
+    
+    /**
+     * What others share with this account, or offer to. A name is `None` until `shared_names`
+     * gives it. `store` is the device's own: what it kept of a share that ended is removed.
+     */
+open func incomingInvites(store: StoreHandle)throws  -> [ShareInviteData]  {
+    return try  FfiConverterSequenceTypeShareInviteData.lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_shareservicehandle_incoming_invites(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeStoreHandle_lower(store),$0
+    )
+})
+}
+    
+    /**
+     * The account's file and bundle links; `app_url` is the web origin they open.
+     */
+open func myLinks(appUrl: String)throws  -> [ShareLinkData]  {
+    return try  FfiConverterSequenceTypeShareLinkData.lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_shareservicehandle_my_links(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(appUrl),$0
+    )
+})
+}
+    
+    /**
+     * Takes a person's share away, or withdraws an invite.
+     */
+open func removeInvite(inviteId: String)throws   {try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_shareservicehandle_remove_invite(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(inviteId),$0
+    )
+}
+}
+    
 open func revokeFolderLink(id: String)throws   {try rustCallWithError(FfiConverterTypeServiceError_lift) {
     uniffi_beebeeb_uniffi_fn_method_shareservicehandle_revoke_folder_link(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(id),$0
     )
 }
+}
+    
+open func revokeLink(id: String)throws   {try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_shareservicehandle_revoke_link(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),$0
+    )
+}
+}
+    
+open func sentInvites()throws  -> [ShareInviteData]  {
+    return try  FfiConverterSequenceTypeShareInviteData.lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_shareservicehandle_sent_invites(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * `permission` is `read`, `add`, `write` or `admin`.
+     */
+open func setInvitePermission(inviteId: String, permission: String)throws   {try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_shareservicehandle_set_invite_permission(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(inviteId),
+        FfiConverterString.lower(permission),$0
+    )
+}
+}
+    
+    /**
+     * The names of approved incoming invites, by invite id; one that does not open is left out.
+     * Every folder takes requests of its own: ask for a few invites at a time. The custody
+     * arguments as for `FileServiceHandle.shared_folder_page`.
+     */
+open func sharedNames(store: StoreHandle, inviteIds: [String], custodySeen: [String], custodyUnreadable: Bool, custody: FolderCustodyCallback)throws  -> [String: String]  {
+    return try  FfiConverterDictionaryStringString.lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_shareservicehandle_shared_names(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeStoreHandle_lower(store),
+        FfiConverterSequenceString.lower(inviteIds),
+        FfiConverterSequenceString.lower(custodySeen),
+        FfiConverterBool.lower(custodyUnreadable),
+        FfiConverterCallbackInterfaceFolderCustodyCallback_lower(custody),$0
+    )
+})
 }
     
 
@@ -14988,6 +16872,13 @@ public protocol SignupFlowHandleProtocol: AnyObject, Sendable {
     func evaluate(password: String) throws  -> PasswordEvaluationDto
     
     /**
+     * The new account's key entry, sealed, for `KeyEntryFlowHandle.store_draft`. Given once,
+     * after `on_register_finish`; `None` before that and on every later call. It holds no
+     * readable word.
+     */
+    func keyEntryDraft(apiBase: String, nowMs: Int64) throws  -> Data?
+    
+    /**
      * `status` is `None` when the breach endpoint gave no answer at all.
      */
     func onBreachResponse(status: UInt16?, body: String) throws  -> BreachVerdictDto?
@@ -15012,6 +16903,11 @@ public protocol SignupFlowHandleProtocol: AnyObject, Sendable {
      */
     func phraseWords() throws  -> [String]
     
+    /**
+     * Whether sign-up on this server needs a pilot key: ask for it before the email.
+     */
+    func pilotKeyRequired() throws  -> Bool
+    
     func registerStart() throws  -> AuthHttpRequest
     
     func sendCode(email: String) throws  -> AuthHttpRequest
@@ -15022,6 +16918,12 @@ public protocol SignupFlowHandleProtocol: AnyObject, Sendable {
     func setHardwareId(hardwareId: String) throws 
     
     func setPassword(password: String, confirmation: String) throws  -> PasswordEvaluationDto
+    
+    /**
+     * The pilot key the person typed; empty takes it back. A wrong or missing one is refused with
+     * the code `pilot_key_required` at `on_code_sent`.
+     */
+    func setPilotKey(key: String) throws 
     
     /**
      * Record the accepted terms version once signed in; `None` when the policy names none.
@@ -15187,6 +17089,21 @@ open func evaluate(password: String)throws  -> PasswordEvaluationDto  {
 }
     
     /**
+     * The new account's key entry, sealed, for `KeyEntryFlowHandle.store_draft`. Given once,
+     * after `on_register_finish`; `None` before that and on every later call. It holds no
+     * readable word.
+     */
+open func keyEntryDraft(apiBase: String, nowMs: Int64)throws  -> Data?  {
+    return try  FfiConverterOptionData.lift(try rustCallWithError(FfiConverterTypeSignupFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_signupflowhandle_key_entry_draft(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(apiBase),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+})
+}
+    
+    /**
      * `status` is `None` when the breach endpoint gave no answer at all.
      */
 open func onBreachResponse(status: UInt16?, body: String)throws  -> BreachVerdictDto?  {
@@ -15258,6 +17175,17 @@ open func phraseWords()throws  -> [String]  {
 })
 }
     
+    /**
+     * Whether sign-up on this server needs a pilot key: ask for it before the email.
+     */
+open func pilotKeyRequired()throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeSignupFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_signupflowhandle_pilot_key_required(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
 open func registerStart()throws  -> AuthHttpRequest  {
     return try  FfiConverterTypeAuthHttpRequest_lift(try rustCallWithError(FfiConverterTypeSignupFlowFfiError_lift) {
     uniffi_beebeeb_uniffi_fn_method_signupflowhandle_register_start(
@@ -15294,6 +17222,18 @@ open func setPassword(password: String, confirmation: String)throws  -> Password
         FfiConverterString.lower(confirmation),$0
     )
 })
+}
+    
+    /**
+     * The pilot key the person typed; empty takes it back. A wrong or missing one is refused with
+     * the code `pilot_key_required` at `on_code_sent`.
+     */
+open func setPilotKey(key: String)throws   {try rustCallWithError(FfiConverterTypeSignupFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_signupflowhandle_set_pilot_key(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(key),$0
+    )
+}
 }
     
     /**
@@ -16110,7 +18050,16 @@ public protocol ThumbnailServiceHandleProtocol: AnyObject, Sendable {
     
     func get(fileId: String, nameEncrypted: String, variant: String) throws  -> String
     
+    /**
+     * The next thumbnail to make or to fetch, those of this device's own uploads first.
+     */
     func runNext(network: NetworkSignal) throws  -> String?
+    
+    /**
+     * The next thumbnail of this device's own uploads, never one to fetch; `None` when none is left.
+     * Call it before the next upload, and `run_next` for the rest beside it.
+     */
+    func runNextOwn(network: NetworkSignal) throws  -> String?
     
 }
 open class ThumbnailServiceHandle: ThumbnailServiceHandleProtocol, @unchecked Sendable {
@@ -16193,9 +18142,25 @@ open func get(fileId: String, nameEncrypted: String, variant: String)throws  -> 
 })
 }
     
+    /**
+     * The next thumbnail to make or to fetch, those of this device's own uploads first.
+     */
 open func runNext(network: NetworkSignal)throws  -> String?  {
     return try  FfiConverterOptionString.lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
     uniffi_beebeeb_uniffi_fn_method_thumbnailservicehandle_run_next(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeNetworkSignal_lower(network),$0
+    )
+})
+}
+    
+    /**
+     * The next thumbnail of this device's own uploads, never one to fetch; `None` when none is left.
+     * Call it before the next upload, and `run_next` for the rest beside it.
+     */
+open func runNextOwn(network: NetworkSignal)throws  -> String?  {
+    return try  FfiConverterOptionString.lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_thumbnailservicehandle_run_next_own(
             self.uniffiCloneHandle(),
         FfiConverterTypeNetworkSignal_lower(network),$0
     )
@@ -16464,18 +18429,176 @@ public func FfiConverterTypeTypedDeviceReceiverHandle_lower(_ value: TypedDevice
 
 
 
+public protocol UploadEventStreamHandleProtocol: AnyObject, Sendable {
+    
+    func next(timeoutMs: UInt64) throws  -> UploadEventData?
+    
+}
+open class UploadEventStreamHandle: UploadEventStreamHandleProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_beebeeb_uniffi_fn_clone_uploadeventstreamhandle(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_beebeeb_uniffi_fn_free_uploadeventstreamhandle(handle, $0) }
+    }
+
+    
+
+    
+open func next(timeoutMs: UInt64)throws  -> UploadEventData?  {
+    return try  FfiConverterOptionTypeUploadEventData.lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_uploadeventstreamhandle_next(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt64.lower(timeoutMs),$0
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeUploadEventStreamHandle: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = UploadEventStreamHandle
+
+    public static func lift(_ handle: UInt64) throws -> UploadEventStreamHandle {
+        return UploadEventStreamHandle(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: UploadEventStreamHandle) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UploadEventStreamHandle {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: UploadEventStreamHandle, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeUploadEventStreamHandle_lift(_ handle: UInt64) throws -> UploadEventStreamHandle {
+    return try FfiConverterTypeUploadEventStreamHandle.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeUploadEventStreamHandle_lower(_ value: UploadEventStreamHandle) -> UInt64 {
+    return FfiConverterTypeUploadEventStreamHandle.lower(value)
+}
+
+
+
+
+
+
 public protocol UploadServiceHandleProtocol: AnyObject, Sendable {
     
+    /**
+     * Before a sign-out: tries every waiting key once, also one that was put off for a while, and
+     * answers how many still wait. Those are lost when the account's data leaves this device.
+     */
+    func publishAllKeys() throws  -> UInt32
+    
+    /**
+     * How many items have a key that members of a shared folder still wait for.
+     */
+    func waitingKeyCount() throws  -> UInt32
+    
+    /**
+     * Cancels the upload, deletes its staged chunks and tells the server to abandon it.
+     */
     func cancel(id: Int64) throws 
     
     func enqueue(data: UploadEnqueueData) throws  -> Int64
+    
+    /**
+     * Queues a new version of a file.
+     */
+    func enqueueReplacement(data: UploadReplacementData) throws  -> Int64
+    
+    func events()  -> UploadEventStreamHandle
     
     func list() throws  -> [UploadData]
     
     func pause(id: Int64) throws  -> Bool
     
+    /**
+     * Sends the keys of files added to a shared folder that still wait to reach its members.
+     * [`Self::run_next`] ends with it; call it when the app starts and when the network returns,
+     * so what a restart or a lost connection left behind goes out without a new upload.
+     */
+    func publishPending() throws 
+    
     func resume(id: Int64) throws  -> Bool
     
+    /**
+     * Queues a failed upload again without a new entry; `false` when it has not failed.
+     */
+    func retry(id: Int64) throws  -> Bool
+    
+    /**
+     * Sends up to `limit` chunks of the oldest upload whose turn it is, and says how many the
+     * server took. One run at a time: a second call while one goes on answers 0. An upload that
+     * met no network or a busy server waits a while by itself, without a counted try. One whose
+     * session ran out at the server, or that gets nowhere for some twenty waits, starts over from
+     * its source as one counted try; one the server refuses starts over once. The entry's
+     * `file_id` may change then, for a file added to someone else's folder.
+     */
     func runNext(limit: UInt32, network: NetworkSignal, transport: ChunkTransport) throws  -> UInt32
     
 }
@@ -16532,6 +18655,32 @@ open class UploadServiceHandle: UploadServiceHandleProtocol, @unchecked Sendable
     
 
     
+    /**
+     * Before a sign-out: tries every waiting key once, also one that was put off for a while, and
+     * answers how many still wait. Those are lost when the account's data leaves this device.
+     */
+open func publishAllKeys()throws  -> UInt32  {
+    return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_uploadservicehandle_publish_all_keys(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * How many items have a key that members of a shared folder still wait for.
+     */
+open func waitingKeyCount()throws  -> UInt32  {
+    return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_uploadservicehandle_waiting_key_count(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * Cancels the upload, deletes its staged chunks and tells the server to abandon it.
+     */
 open func cancel(id: Int64)throws   {try rustCallWithError(FfiConverterTypeServiceError_lift) {
     uniffi_beebeeb_uniffi_fn_method_uploadservicehandle_cancel(
             self.uniffiCloneHandle(),
@@ -16545,6 +18694,26 @@ open func enqueue(data: UploadEnqueueData)throws  -> Int64  {
     uniffi_beebeeb_uniffi_fn_method_uploadservicehandle_enqueue(
             self.uniffiCloneHandle(),
         FfiConverterTypeUploadEnqueueData_lower(data),$0
+    )
+})
+}
+    
+    /**
+     * Queues a new version of a file.
+     */
+open func enqueueReplacement(data: UploadReplacementData)throws  -> Int64  {
+    return try  FfiConverterInt64.lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_uploadservicehandle_enqueue_replacement(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeUploadReplacementData_lower(data),$0
+    )
+})
+}
+    
+open func events() -> UploadEventStreamHandle  {
+    return try!  FfiConverterTypeUploadEventStreamHandle_lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_method_uploadservicehandle_events(
+            self.uniffiCloneHandle(),$0
     )
 })
 }
@@ -16566,6 +18735,18 @@ open func pause(id: Int64)throws  -> Bool  {
 })
 }
     
+    /**
+     * Sends the keys of files added to a shared folder that still wait to reach its members.
+     * [`Self::run_next`] ends with it; call it when the app starts and when the network returns,
+     * so what a restart or a lost connection left behind goes out without a new upload.
+     */
+open func publishPending()throws   {try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_uploadservicehandle_publish_pending(
+            self.uniffiCloneHandle(),$0
+    )
+}
+}
+    
 open func resume(id: Int64)throws  -> Bool  {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
     uniffi_beebeeb_uniffi_fn_method_uploadservicehandle_resume(
@@ -16575,6 +18756,26 @@ open func resume(id: Int64)throws  -> Bool  {
 })
 }
     
+    /**
+     * Queues a failed upload again without a new entry; `false` when it has not failed.
+     */
+open func retry(id: Int64)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_uploadservicehandle_retry(
+            self.uniffiCloneHandle(),
+        FfiConverterInt64.lower(id),$0
+    )
+})
+}
+    
+    /**
+     * Sends up to `limit` chunks of the oldest upload whose turn it is, and says how many the
+     * server took. One run at a time: a second call while one goes on answers 0. An upload that
+     * met no network or a busy server waits a while by itself, without a counted try. One whose
+     * session ran out at the server, or that gets nowhere for some twenty waits, starts over from
+     * its source as one counted try; one the server refuses starts over once. The entry's
+     * `file_id` may change then, for a file added to someone else's folder.
+     */
 open func runNext(limit: UInt32, network: NetworkSignal, transport: ChunkTransport)throws  -> UInt32  {
     return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
     uniffi_beebeeb_uniffi_fn_method_uploadservicehandle_run_next(
@@ -17833,6 +20034,11 @@ public struct ArchiveExtractOptions: Equatable, Hashable {
      * The device's free disk (staged files need room for the largest one).
      */
     public var deviceFreeBytes: UInt64?
+    /**
+     * The shared folder the person was shown: the destination itself or a folder above it. The
+     * keys of what is extracted go to its members only when this says so.
+     */
+    public var sharedFolderId: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -17842,10 +20048,15 @@ public struct ArchiveExtractOptions: Equatable, Hashable {
          */selection: [String]?, destination: ArchiveDestination, 
         /**
          * The device's free disk (staged files need room for the largest one).
-         */deviceFreeBytes: UInt64?) {
+         */deviceFreeBytes: UInt64?, 
+        /**
+         * The shared folder the person was shown: the destination itself or a folder above it. The
+         * keys of what is extracted go to its members only when this says so.
+         */sharedFolderId: String? = nil) {
         self.selection = selection
         self.destination = destination
         self.deviceFreeBytes = deviceFreeBytes
+        self.sharedFolderId = sharedFolderId
     }
 
     
@@ -17866,7 +20077,8 @@ public struct FfiConverterTypeArchiveExtractOptions: FfiConverterRustBuffer {
             try ArchiveExtractOptions(
                 selection: FfiConverterOptionSequenceString.read(from: &buf), 
                 destination: FfiConverterTypeArchiveDestination.read(from: &buf), 
-                deviceFreeBytes: FfiConverterOptionUInt64.read(from: &buf)
+                deviceFreeBytes: FfiConverterOptionUInt64.read(from: &buf), 
+                sharedFolderId: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -17874,6 +20086,7 @@ public struct FfiConverterTypeArchiveExtractOptions: FfiConverterRustBuffer {
         FfiConverterOptionSequenceString.write(value.selection, into: &buf)
         FfiConverterTypeArchiveDestination.write(value.destination, into: &buf)
         FfiConverterOptionUInt64.write(value.deviceFreeBytes, into: &buf)
+        FfiConverterOptionString.write(value.sharedFolderId, into: &buf)
     }
 }
 
@@ -18647,6 +20860,11 @@ public struct AuthHttpRequest: Equatable, Hashable {
      * the answer. An app that leaves the header out gets the answer of an older app.
      */
     public var capabilities: String?
+    /**
+     * For the `X-Beebeeb-Pilot-Key` header; only on the sign-up requests of a server that asks
+     * for a pilot key.
+     */
+    public var pilotKey: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -18657,13 +20875,18 @@ public struct AuthHttpRequest: Equatable, Hashable {
         /**
          * The value for the `X-Beebeeb-Capabilities` header, when it is set: what the app can handle in
          * the answer. An app that leaves the header out gets the answer of an older app.
-         */capabilities: String? = nil) {
+         */capabilities: String? = nil, 
+        /**
+         * For the `X-Beebeeb-Pilot-Key` header; only on the sign-up requests of a server that asks
+         * for a pilot key.
+         */pilotKey: String? = nil) {
         self.method = method
         self.path = path
         self.bodyJson = bodyJson
         self.needsSession = needsSession
         self.confirmToken = confirmToken
         self.capabilities = capabilities
+        self.pilotKey = pilotKey
     }
 
     
@@ -18687,7 +20910,8 @@ public struct FfiConverterTypeAuthHttpRequest: FfiConverterRustBuffer {
                 bodyJson: FfiConverterOptionString.read(from: &buf), 
                 needsSession: FfiConverterBool.read(from: &buf), 
                 confirmToken: FfiConverterOptionString.read(from: &buf), 
-                capabilities: FfiConverterOptionString.read(from: &buf)
+                capabilities: FfiConverterOptionString.read(from: &buf), 
+                pilotKey: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -18698,6 +20922,7 @@ public struct FfiConverterTypeAuthHttpRequest: FfiConverterRustBuffer {
         FfiConverterBool.write(value.needsSession, into: &buf)
         FfiConverterOptionString.write(value.confirmToken, into: &buf)
         FfiConverterOptionString.write(value.capabilities, into: &buf)
+        FfiConverterOptionString.write(value.pilotKey, into: &buf)
     }
 }
 
@@ -20755,6 +22980,78 @@ public func FfiConverterTypeBatchNameResult_lower(_ value: BatchNameResult) -> R
 }
 
 
+public struct BulkFileData: Equatable, Hashable {
+    public var completed: [String]
+    public var alreadyDone: [String]
+    public var missing: [String]
+    public var refused: [String]
+    /**
+     * Trash is left: get a new token and empty it again.
+     */
+    public var more: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(completed: [String], alreadyDone: [String], missing: [String], refused: [String], 
+        /**
+         * Trash is left: get a new token and empty it again.
+         */more: Bool) {
+        self.completed = completed
+        self.alreadyDone = alreadyDone
+        self.missing = missing
+        self.refused = refused
+        self.more = more
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension BulkFileData: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeBulkFileData: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> BulkFileData {
+        return
+            try BulkFileData(
+                completed: FfiConverterSequenceString.read(from: &buf), 
+                alreadyDone: FfiConverterSequenceString.read(from: &buf), 
+                missing: FfiConverterSequenceString.read(from: &buf), 
+                refused: FfiConverterSequenceString.read(from: &buf), 
+                more: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: BulkFileData, into buf: inout [UInt8]) {
+        FfiConverterSequenceString.write(value.completed, into: &buf)
+        FfiConverterSequenceString.write(value.alreadyDone, into: &buf)
+        FfiConverterSequenceString.write(value.missing, into: &buf)
+        FfiConverterSequenceString.write(value.refused, into: &buf)
+        FfiConverterBool.write(value.more, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBulkFileData_lift(_ buf: RustBuffer) throws -> BulkFileData {
+    return try FfiConverterTypeBulkFileData.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBulkFileData_lower(_ value: BulkFileData) -> RustBuffer {
+    return FfiConverterTypeBulkFileData.lower(value)
+}
+
+
 /**
  * One file of a bundle: its id, its position in the link's order, and the key that opens its row.
  */
@@ -21213,6 +23510,60 @@ public func FfiConverterTypeClientMetaOpened_lower(_ value: ClientMetaOpened) ->
 }
 
 
+public struct ConflictData: Equatable, Hashable {
+    public var status: String
+    public var decisionDeadline: UInt64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(status: String, decisionDeadline: UInt64?) {
+        self.status = status
+        self.decisionDeadline = decisionDeadline
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ConflictData: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeConflictData: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ConflictData {
+        return
+            try ConflictData(
+                status: FfiConverterString.read(from: &buf), 
+                decisionDeadline: FfiConverterOptionUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ConflictData, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.status, into: &buf)
+        FfiConverterOptionUInt64.write(value.decisionDeadline, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeConflictData_lift(_ buf: RustBuffer) throws -> ConflictData {
+    return try FfiConverterTypeConflictData.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeConflictData_lower(_ value: ConflictData) -> RustBuffer {
+    return FfiConverterTypeConflictData.lower(value)
+}
+
+
 public struct ConstellationEdgeDto: Equatable, Hashable {
     public var fromIdx: UInt32
     public var toIdx: UInt32
@@ -21543,13 +23894,23 @@ public struct CreatedLinkData: Equatable, Hashable {
     public var shareId: String
     public var link: SecretString
     public var display: SecretString
+    /**
+     * A folder link: how many items in the folder are not shared, because this device does not show
+     * them there yet or because they came through a file request.
+     */
+    public var leftOut: UInt32
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(shareId: String, link: SecretString, display: SecretString) {
+    public init(shareId: String, link: SecretString, display: SecretString, 
+        /**
+         * A folder link: how many items in the folder are not shared, because this device does not show
+         * them there yet or because they came through a file request.
+         */leftOut: UInt32) {
         self.shareId = shareId
         self.link = link
         self.display = display
+        self.leftOut = leftOut
     }
 
     
@@ -21570,7 +23931,8 @@ public struct FfiConverterTypeCreatedLinkData: FfiConverterRustBuffer {
             try CreatedLinkData(
                 shareId: FfiConverterString.read(from: &buf), 
                 link: FfiConverterTypeSecretString.read(from: &buf), 
-                display: FfiConverterTypeSecretString.read(from: &buf)
+                display: FfiConverterTypeSecretString.read(from: &buf), 
+                leftOut: FfiConverterUInt32.read(from: &buf)
         )
     }
 
@@ -21578,6 +23940,7 @@ public struct FfiConverterTypeCreatedLinkData: FfiConverterRustBuffer {
         FfiConverterString.write(value.shareId, into: &buf)
         FfiConverterTypeSecretString.write(value.link, into: &buf)
         FfiConverterTypeSecretString.write(value.display, into: &buf)
+        FfiConverterUInt32.write(value.leftOut, into: &buf)
     }
 }
 
@@ -22494,16 +24857,26 @@ public struct DownloadData: Equatable, Hashable {
     public var chunkSizeBytes: UInt64
     public var chunkCount: UInt32
     public var objectVersionId: String
+    /**
+     * True for a file the person opens from what others share with this account, read with
+     * `files().get_shared`. Only then it opens with the key it was shared with.
+     */
+    public var sharedWithMe: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(fileId: String, nameEncrypted: String, sizeBytes: UInt64, chunkSizeBytes: UInt64, chunkCount: UInt32, objectVersionId: String) {
+    public init(fileId: String, nameEncrypted: String, sizeBytes: UInt64, chunkSizeBytes: UInt64, chunkCount: UInt32, objectVersionId: String, 
+        /**
+         * True for a file the person opens from what others share with this account, read with
+         * `files().get_shared`. Only then it opens with the key it was shared with.
+         */sharedWithMe: Bool = false) {
         self.fileId = fileId
         self.nameEncrypted = nameEncrypted
         self.sizeBytes = sizeBytes
         self.chunkSizeBytes = chunkSizeBytes
         self.chunkCount = chunkCount
         self.objectVersionId = objectVersionId
+        self.sharedWithMe = sharedWithMe
     }
 
     
@@ -22527,7 +24900,8 @@ public struct FfiConverterTypeDownloadData: FfiConverterRustBuffer {
                 sizeBytes: FfiConverterUInt64.read(from: &buf), 
                 chunkSizeBytes: FfiConverterUInt64.read(from: &buf), 
                 chunkCount: FfiConverterUInt32.read(from: &buf), 
-                objectVersionId: FfiConverterString.read(from: &buf)
+                objectVersionId: FfiConverterString.read(from: &buf), 
+                sharedWithMe: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -22538,6 +24912,7 @@ public struct FfiConverterTypeDownloadData: FfiConverterRustBuffer {
         FfiConverterUInt64.write(value.chunkSizeBytes, into: &buf)
         FfiConverterUInt32.write(value.chunkCount, into: &buf)
         FfiConverterString.write(value.objectVersionId, into: &buf)
+        FfiConverterBool.write(value.sharedWithMe, into: &buf)
     }
 }
 
@@ -22554,6 +24929,72 @@ public func FfiConverterTypeDownloadData_lift(_ buf: RustBuffer) throws -> Downl
 #endif
 public func FfiConverterTypeDownloadData_lower(_ value: DownloadData) -> RustBuffer {
     return FfiConverterTypeDownloadData.lower(value)
+}
+
+
+/**
+ * `kind`: "started", "progress" (with the chunks), "ready", "cancelled" or
+ * "hand_off" (too large for this process).
+ */
+public struct DownloadEventData: Equatable, Hashable {
+    public var kind: String
+    public var fileId: String
+    public var chunksDone: UInt32
+    public var chunkCount: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(kind: String, fileId: String, chunksDone: UInt32, chunkCount: UInt32) {
+        self.kind = kind
+        self.fileId = fileId
+        self.chunksDone = chunksDone
+        self.chunkCount = chunkCount
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DownloadEventData: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDownloadEventData: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DownloadEventData {
+        return
+            try DownloadEventData(
+                kind: FfiConverterString.read(from: &buf), 
+                fileId: FfiConverterString.read(from: &buf), 
+                chunksDone: FfiConverterUInt32.read(from: &buf), 
+                chunkCount: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DownloadEventData, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.kind, into: &buf)
+        FfiConverterString.write(value.fileId, into: &buf)
+        FfiConverterUInt32.write(value.chunksDone, into: &buf)
+        FfiConverterUInt32.write(value.chunkCount, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDownloadEventData_lift(_ buf: RustBuffer) throws -> DownloadEventData {
+    return try FfiConverterTypeDownloadEventData.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDownloadEventData_lower(_ value: DownloadEventData) -> RustBuffer {
+    return FfiConverterTypeDownloadEventData.lower(value)
 }
 
 
@@ -22616,6 +25057,60 @@ public func FfiConverterTypeDownloadOutcomeData_lift(_ buf: RustBuffer) throws -
 #endif
 public func FfiConverterTypeDownloadOutcomeData_lower(_ value: DownloadOutcomeData) -> RustBuffer {
     return FfiConverterTypeDownloadOutcomeData.lower(value)
+}
+
+
+public struct DuplicateData: Equatable, Hashable {
+    public var uploadId: Int64
+    public var fileId: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(uploadId: Int64, fileId: String) {
+        self.uploadId = uploadId
+        self.fileId = fileId
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DuplicateData: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDuplicateData: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DuplicateData {
+        return
+            try DuplicateData(
+                uploadId: FfiConverterInt64.read(from: &buf), 
+                fileId: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DuplicateData, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.uploadId, into: &buf)
+        FfiConverterString.write(value.fileId, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDuplicateData_lift(_ buf: RustBuffer) throws -> DuplicateData {
+    return try FfiConverterTypeDuplicateData.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDuplicateData_lower(_ value: DuplicateData) -> RustBuffer {
+    return FfiConverterTypeDuplicateData.lower(value)
 }
 
 
@@ -23299,10 +25794,56 @@ public struct FileData: Equatable, Hashable {
     public var sizeBytes: UInt64
     public var managedBy: String?
     public var storageCountry: String?
+    public var systemRole: String?
+    public var nameEncrypted: String
+    public var createdAtMs: Int64?
+    public var modifiedAtMs: Int64?
+    public var versionNumber: Int32?
+    /**
+     * The chunk facts and `object_version_id` a download needs. A page of the
+     * local store has none: `get` the file first.
+     */
+    public var objectVersionId: String?
+    public var chunkSizeBytes: UInt64?
+    public var chunkCount: UInt32?
+    public var shareCount: UInt64
+    public var isStarred: Bool
+    public var hasThumbnail: Bool
+    /**
+     * The large photo preview: whether there is one, its image type and its longest edge.
+     */
+    public var hasPreview: Bool
+    public var previewFormat: String?
+    public var previewPx: UInt32?
+    /**
+     * For an item somebody else shares with this account: what they shared, that item itself or
+     * the folder it is in. Such an item is read-only here: nothing is added to it, and it is not
+     * renamed, moved or deleted. `None` for the account's own.
+     */
+    public var sharedRootId: String?
+    /**
+     * The sealed BlurHash next to the thumbnail: open it with `FileKeyHandle.open_photo_preview`.
+     */
+    public var previewSealed: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: String, parentId: String?, name: String, mimeType: String?, isFolder: Bool, isTrashed: Bool, sizeBytes: UInt64, managedBy: String?, storageCountry: String?) {
+    public init(id: String, parentId: String?, name: String, mimeType: String?, isFolder: Bool, isTrashed: Bool, sizeBytes: UInt64, managedBy: String?, storageCountry: String?, systemRole: String?, nameEncrypted: String, createdAtMs: Int64?, modifiedAtMs: Int64?, versionNumber: Int32?, 
+        /**
+         * The chunk facts and `object_version_id` a download needs. A page of the
+         * local store has none: `get` the file first.
+         */objectVersionId: String?, chunkSizeBytes: UInt64?, chunkCount: UInt32?, shareCount: UInt64, isStarred: Bool, hasThumbnail: Bool, 
+        /**
+         * The large photo preview: whether there is one, its image type and its longest edge.
+         */hasPreview: Bool, previewFormat: String?, previewPx: UInt32?, 
+        /**
+         * For an item somebody else shares with this account: what they shared, that item itself or
+         * the folder it is in. Such an item is read-only here: nothing is added to it, and it is not
+         * renamed, moved or deleted. `None` for the account's own.
+         */sharedRootId: String? = nil, 
+        /**
+         * The sealed BlurHash next to the thumbnail: open it with `FileKeyHandle.open_photo_preview`.
+         */previewSealed: String? = nil) {
         self.id = id
         self.parentId = parentId
         self.name = name
@@ -23312,6 +25853,22 @@ public struct FileData: Equatable, Hashable {
         self.sizeBytes = sizeBytes
         self.managedBy = managedBy
         self.storageCountry = storageCountry
+        self.systemRole = systemRole
+        self.nameEncrypted = nameEncrypted
+        self.createdAtMs = createdAtMs
+        self.modifiedAtMs = modifiedAtMs
+        self.versionNumber = versionNumber
+        self.objectVersionId = objectVersionId
+        self.chunkSizeBytes = chunkSizeBytes
+        self.chunkCount = chunkCount
+        self.shareCount = shareCount
+        self.isStarred = isStarred
+        self.hasThumbnail = hasThumbnail
+        self.hasPreview = hasPreview
+        self.previewFormat = previewFormat
+        self.previewPx = previewPx
+        self.sharedRootId = sharedRootId
+        self.previewSealed = previewSealed
     }
 
     
@@ -23338,7 +25895,23 @@ public struct FfiConverterTypeFileData: FfiConverterRustBuffer {
                 isTrashed: FfiConverterBool.read(from: &buf), 
                 sizeBytes: FfiConverterUInt64.read(from: &buf), 
                 managedBy: FfiConverterOptionString.read(from: &buf), 
-                storageCountry: FfiConverterOptionString.read(from: &buf)
+                storageCountry: FfiConverterOptionString.read(from: &buf), 
+                systemRole: FfiConverterOptionString.read(from: &buf), 
+                nameEncrypted: FfiConverterString.read(from: &buf), 
+                createdAtMs: FfiConverterOptionInt64.read(from: &buf), 
+                modifiedAtMs: FfiConverterOptionInt64.read(from: &buf), 
+                versionNumber: FfiConverterOptionInt32.read(from: &buf), 
+                objectVersionId: FfiConverterOptionString.read(from: &buf), 
+                chunkSizeBytes: FfiConverterOptionUInt64.read(from: &buf), 
+                chunkCount: FfiConverterOptionUInt32.read(from: &buf), 
+                shareCount: FfiConverterUInt64.read(from: &buf), 
+                isStarred: FfiConverterBool.read(from: &buf), 
+                hasThumbnail: FfiConverterBool.read(from: &buf), 
+                hasPreview: FfiConverterBool.read(from: &buf), 
+                previewFormat: FfiConverterOptionString.read(from: &buf), 
+                previewPx: FfiConverterOptionUInt32.read(from: &buf), 
+                sharedRootId: FfiConverterOptionString.read(from: &buf), 
+                previewSealed: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -23352,6 +25925,22 @@ public struct FfiConverterTypeFileData: FfiConverterRustBuffer {
         FfiConverterUInt64.write(value.sizeBytes, into: &buf)
         FfiConverterOptionString.write(value.managedBy, into: &buf)
         FfiConverterOptionString.write(value.storageCountry, into: &buf)
+        FfiConverterOptionString.write(value.systemRole, into: &buf)
+        FfiConverterString.write(value.nameEncrypted, into: &buf)
+        FfiConverterOptionInt64.write(value.createdAtMs, into: &buf)
+        FfiConverterOptionInt64.write(value.modifiedAtMs, into: &buf)
+        FfiConverterOptionInt32.write(value.versionNumber, into: &buf)
+        FfiConverterOptionString.write(value.objectVersionId, into: &buf)
+        FfiConverterOptionUInt64.write(value.chunkSizeBytes, into: &buf)
+        FfiConverterOptionUInt32.write(value.chunkCount, into: &buf)
+        FfiConverterUInt64.write(value.shareCount, into: &buf)
+        FfiConverterBool.write(value.isStarred, into: &buf)
+        FfiConverterBool.write(value.hasThumbnail, into: &buf)
+        FfiConverterBool.write(value.hasPreview, into: &buf)
+        FfiConverterOptionString.write(value.previewFormat, into: &buf)
+        FfiConverterOptionUInt32.write(value.previewPx, into: &buf)
+        FfiConverterOptionString.write(value.sharedRootId, into: &buf)
+        FfiConverterOptionString.write(value.previewSealed, into: &buf)
     }
 }
 
@@ -23578,6 +26167,335 @@ public func FfiConverterTypeFileProviderOutcomeData_lift(_ buf: RustBuffer) thro
 #endif
 public func FfiConverterTypeFileProviderOutcomeData_lower(_ value: FileProviderOutcomeData) -> RustBuffer {
     return FfiConverterTypeFileProviderOutcomeData.lower(value)
+}
+
+
+public struct FileRequestData: Equatable, Hashable {
+    public var id: String
+    public var title: String
+    public var description: String?
+    /**
+     * The upload link; `None` when it cannot be rebuilt.
+     */
+    public var url: SecretString?
+    public var state: LinkState
+    public var targetFolderId: String?
+    public var maxFiles: UInt64?
+    public var maxTotalBytes: UInt64?
+    public var filesReceived: UInt64
+    public var totalBytesReceived: UInt64
+    public var createdAt: Int64?
+    public var expiresAt: Int64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, title: String, description: String?, 
+        /**
+         * The upload link; `None` when it cannot be rebuilt.
+         */url: SecretString?, state: LinkState, targetFolderId: String?, maxFiles: UInt64?, maxTotalBytes: UInt64?, filesReceived: UInt64, totalBytesReceived: UInt64, createdAt: Int64?, expiresAt: Int64?) {
+        self.id = id
+        self.title = title
+        self.description = description
+        self.url = url
+        self.state = state
+        self.targetFolderId = targetFolderId
+        self.maxFiles = maxFiles
+        self.maxTotalBytes = maxTotalBytes
+        self.filesReceived = filesReceived
+        self.totalBytesReceived = totalBytesReceived
+        self.createdAt = createdAt
+        self.expiresAt = expiresAt
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension FileRequestData: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFileRequestData: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FileRequestData {
+        return
+            try FileRequestData(
+                id: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                description: FfiConverterOptionString.read(from: &buf), 
+                url: FfiConverterOptionTypeSecretString.read(from: &buf), 
+                state: FfiConverterTypeLinkState.read(from: &buf), 
+                targetFolderId: FfiConverterOptionString.read(from: &buf), 
+                maxFiles: FfiConverterOptionUInt64.read(from: &buf), 
+                maxTotalBytes: FfiConverterOptionUInt64.read(from: &buf), 
+                filesReceived: FfiConverterUInt64.read(from: &buf), 
+                totalBytesReceived: FfiConverterUInt64.read(from: &buf), 
+                createdAt: FfiConverterOptionInt64.read(from: &buf), 
+                expiresAt: FfiConverterOptionInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FileRequestData, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterOptionString.write(value.description, into: &buf)
+        FfiConverterOptionTypeSecretString.write(value.url, into: &buf)
+        FfiConverterTypeLinkState.write(value.state, into: &buf)
+        FfiConverterOptionString.write(value.targetFolderId, into: &buf)
+        FfiConverterOptionUInt64.write(value.maxFiles, into: &buf)
+        FfiConverterOptionUInt64.write(value.maxTotalBytes, into: &buf)
+        FfiConverterUInt64.write(value.filesReceived, into: &buf)
+        FfiConverterUInt64.write(value.totalBytesReceived, into: &buf)
+        FfiConverterOptionInt64.write(value.createdAt, into: &buf)
+        FfiConverterOptionInt64.write(value.expiresAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFileRequestData_lift(_ buf: RustBuffer) throws -> FileRequestData {
+    return try FfiConverterTypeFileRequestData.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFileRequestData_lower(_ value: FileRequestData) -> RustBuffer {
+    return FfiConverterTypeFileRequestData.lower(value)
+}
+
+
+public struct FileVersionData: Equatable, Hashable {
+    public var id: String
+    public var number: Int32
+    public var createdAtMs: Int64?
+    public var sizeBytes: UInt64
+    public var current: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, number: Int32, createdAtMs: Int64?, sizeBytes: UInt64, current: Bool) {
+        self.id = id
+        self.number = number
+        self.createdAtMs = createdAtMs
+        self.sizeBytes = sizeBytes
+        self.current = current
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension FileVersionData: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFileVersionData: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FileVersionData {
+        return
+            try FileVersionData(
+                id: FfiConverterString.read(from: &buf), 
+                number: FfiConverterInt32.read(from: &buf), 
+                createdAtMs: FfiConverterOptionInt64.read(from: &buf), 
+                sizeBytes: FfiConverterUInt64.read(from: &buf), 
+                current: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FileVersionData, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterInt32.write(value.number, into: &buf)
+        FfiConverterOptionInt64.write(value.createdAtMs, into: &buf)
+        FfiConverterUInt64.write(value.sizeBytes, into: &buf)
+        FfiConverterBool.write(value.current, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFileVersionData_lift(_ buf: RustBuffer) throws -> FileVersionData {
+    return try FfiConverterTypeFileVersionData.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFileVersionData_lower(_ value: FileVersionData) -> RustBuffer {
+    return FfiConverterTypeFileVersionData.lower(value)
+}
+
+
+public struct FolderActivityData: Equatable, Hashable {
+    public var id: String
+    /**
+     * `files_added`, `items_renamed`, `items_moved` or `items_deleted`.
+     */
+    public var kind: String
+    public var itemCount: UInt64
+    /**
+     * The guest's name, when they gave one and it opens.
+     */
+    public var actor: String?
+    /**
+     * The label of the link it came through.
+     */
+    public var label: String?
+    public var firstAt: Int64?
+    public var lastAt: Int64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, 
+        /**
+         * `files_added`, `items_renamed`, `items_moved` or `items_deleted`.
+         */kind: String, itemCount: UInt64, 
+        /**
+         * The guest's name, when they gave one and it opens.
+         */actor: String?, 
+        /**
+         * The label of the link it came through.
+         */label: String?, firstAt: Int64?, lastAt: Int64?) {
+        self.id = id
+        self.kind = kind
+        self.itemCount = itemCount
+        self.actor = actor
+        self.label = label
+        self.firstAt = firstAt
+        self.lastAt = lastAt
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension FolderActivityData: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFolderActivityData: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FolderActivityData {
+        return
+            try FolderActivityData(
+                id: FfiConverterString.read(from: &buf), 
+                kind: FfiConverterString.read(from: &buf), 
+                itemCount: FfiConverterUInt64.read(from: &buf), 
+                actor: FfiConverterOptionString.read(from: &buf), 
+                label: FfiConverterOptionString.read(from: &buf), 
+                firstAt: FfiConverterOptionInt64.read(from: &buf), 
+                lastAt: FfiConverterOptionInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FolderActivityData, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.kind, into: &buf)
+        FfiConverterUInt64.write(value.itemCount, into: &buf)
+        FfiConverterOptionString.write(value.actor, into: &buf)
+        FfiConverterOptionString.write(value.label, into: &buf)
+        FfiConverterOptionInt64.write(value.firstAt, into: &buf)
+        FfiConverterOptionInt64.write(value.lastAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFolderActivityData_lift(_ buf: RustBuffer) throws -> FolderActivityData {
+    return try FfiConverterTypeFolderActivityData.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFolderActivityData_lower(_ value: FolderActivityData) -> RustBuffer {
+    return FfiConverterTypeFolderActivityData.lower(value)
+}
+
+
+/**
+ * Not done: send `request`. Done: `status`, or `words` after `reveal`.
+ */
+public struct KeyEntryStep: Equatable, Hashable {
+    public var done: Bool
+    public var request: AuthHttpRequest?
+    public var status: KeyEntryStatus?
+    /**
+     * The 12 words; `None` after `reveal` when none are stored or travel mode hides them.
+     */
+    public var words: [String]?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(done: Bool, request: AuthHttpRequest?, status: KeyEntryStatus?, 
+        /**
+         * The 12 words; `None` after `reveal` when none are stored or travel mode hides them.
+         */words: [String]?) {
+        self.done = done
+        self.request = request
+        self.status = status
+        self.words = words
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension KeyEntryStep: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKeyEntryStep: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KeyEntryStep {
+        return
+            try KeyEntryStep(
+                done: FfiConverterBool.read(from: &buf), 
+                request: FfiConverterOptionTypeAuthHttpRequest.read(from: &buf), 
+                status: FfiConverterOptionTypeKeyEntryStatus.read(from: &buf), 
+                words: FfiConverterOptionSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KeyEntryStep, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.done, into: &buf)
+        FfiConverterOptionTypeAuthHttpRequest.write(value.request, into: &buf)
+        FfiConverterOptionTypeKeyEntryStatus.write(value.status, into: &buf)
+        FfiConverterOptionSequenceString.write(value.words, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKeyEntryStep_lift(_ buf: RustBuffer) throws -> KeyEntryStep {
+    return try FfiConverterTypeKeyEntryStep.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKeyEntryStep_lower(_ value: KeyEntryStep) -> RustBuffer {
+    return FfiConverterTypeKeyEntryStep.lower(value)
 }
 
 
@@ -23931,6 +26849,85 @@ public func FfiConverterTypeNativeClientConfiguration_lower(_ value: NativeClien
 }
 
 
+/**
+ * `problem` is ready to show; without one, `name` may be written.
+ */
+public struct NewNameCheck: Equatable, Hashable {
+    public var name: String
+    public var mimeType: String?
+    public var opensInEditor: Bool
+    /**
+     * Says where `.csv`, `.html` and `.svg` open instead of the editor.
+     */
+    public var note: String?
+    public var problem: String?
+    public var problemInExtension: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(name: String, mimeType: String?, opensInEditor: Bool, 
+        /**
+         * Says where `.csv`, `.html` and `.svg` open instead of the editor.
+         */note: String?, problem: String?, problemInExtension: Bool) {
+        self.name = name
+        self.mimeType = mimeType
+        self.opensInEditor = opensInEditor
+        self.note = note
+        self.problem = problem
+        self.problemInExtension = problemInExtension
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension NewNameCheck: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNewNameCheck: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NewNameCheck {
+        return
+            try NewNameCheck(
+                name: FfiConverterString.read(from: &buf), 
+                mimeType: FfiConverterOptionString.read(from: &buf), 
+                opensInEditor: FfiConverterBool.read(from: &buf), 
+                note: FfiConverterOptionString.read(from: &buf), 
+                problem: FfiConverterOptionString.read(from: &buf), 
+                problemInExtension: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: NewNameCheck, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterOptionString.write(value.mimeType, into: &buf)
+        FfiConverterBool.write(value.opensInEditor, into: &buf)
+        FfiConverterOptionString.write(value.note, into: &buf)
+        FfiConverterOptionString.write(value.problem, into: &buf)
+        FfiConverterBool.write(value.problemInExtension, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNewNameCheck_lift(_ buf: RustBuffer) throws -> NewNameCheck {
+    return try FfiConverterTypeNewNameCheck.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNewNameCheck_lower(_ value: NewNameCheck) -> RustBuffer {
+    return FfiConverterTypeNewNameCheck.lower(value)
+}
+
+
 public struct ObservedNodeDto: Equatable, Hashable {
     public var idx: UInt32
     public var brightness: Float
@@ -24266,6 +27263,287 @@ public func FfiConverterTypePendingDeviceLinkData_lift(_ buf: RustBuffer) throws
 #endif
 public func FfiConverterTypePendingDeviceLinkData_lower(_ value: PendingDeviceLinkData) -> RustBuffer {
     return FfiConverterTypePendingDeviceLinkData.lower(value)
+}
+
+
+/**
+ * One day of the photo grid: its newest creation time and how many items it has.
+ */
+public struct PhotoDayData: Equatable, Hashable {
+    public var newestMs: Int64
+    public var count: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(newestMs: Int64, count: UInt64) {
+        self.newestMs = newestMs
+        self.count = count
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PhotoDayData: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePhotoDayData: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PhotoDayData {
+        return
+            try PhotoDayData(
+                newestMs: FfiConverterInt64.read(from: &buf), 
+                count: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PhotoDayData, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.newestMs, into: &buf)
+        FfiConverterUInt64.write(value.count, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePhotoDayData_lift(_ buf: RustBuffer) throws -> PhotoDayData {
+    return try FfiConverterTypePhotoDayData.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePhotoDayData_lower(_ value: PhotoDayData) -> RustBuffer {
+    return FfiConverterTypePhotoDayData.lower(value)
+}
+
+
+public struct PlanAnswer: Equatable, Hashable {
+    public var mayUpload: Bool
+    public var readOnly: Bool
+    public var needsPlan: Bool
+    /**
+     * Ready to show; `None` when nothing is refused.
+     */
+    public var reason: String?
+    /**
+     * The entitled plan's name; only the subscription answer has one.
+     */
+    public var planName: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(mayUpload: Bool, readOnly: Bool, needsPlan: Bool, 
+        /**
+         * Ready to show; `None` when nothing is refused.
+         */reason: String?, 
+        /**
+         * The entitled plan's name; only the subscription answer has one.
+         */planName: String?) {
+        self.mayUpload = mayUpload
+        self.readOnly = readOnly
+        self.needsPlan = needsPlan
+        self.reason = reason
+        self.planName = planName
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PlanAnswer: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePlanAnswer: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PlanAnswer {
+        return
+            try PlanAnswer(
+                mayUpload: FfiConverterBool.read(from: &buf), 
+                readOnly: FfiConverterBool.read(from: &buf), 
+                needsPlan: FfiConverterBool.read(from: &buf), 
+                reason: FfiConverterOptionString.read(from: &buf), 
+                planName: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PlanAnswer, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.mayUpload, into: &buf)
+        FfiConverterBool.write(value.readOnly, into: &buf)
+        FfiConverterBool.write(value.needsPlan, into: &buf)
+        FfiConverterOptionString.write(value.reason, into: &buf)
+        FfiConverterOptionString.write(value.planName, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePlanAnswer_lift(_ buf: RustBuffer) throws -> PlanAnswer {
+    return try FfiConverterTypePlanAnswer.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePlanAnswer_lower(_ value: PlanAnswer) -> RustBuffer {
+    return FfiConverterTypePlanAnswer.lower(value)
+}
+
+
+/**
+ * How much of a text file a preview reads and shows.
+ */
+public struct PreviewLimits: Equatable, Hashable {
+    public var textBytes: UInt64
+    public var textChars: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(textBytes: UInt64, textChars: UInt64) {
+        self.textBytes = textBytes
+        self.textChars = textChars
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PreviewLimits: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePreviewLimits: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PreviewLimits {
+        return
+            try PreviewLimits(
+                textBytes: FfiConverterUInt64.read(from: &buf), 
+                textChars: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PreviewLimits, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.textBytes, into: &buf)
+        FfiConverterUInt64.write(value.textChars, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePreviewLimits_lift(_ buf: RustBuffer) throws -> PreviewLimits {
+    return try FfiConverterTypePreviewLimits.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePreviewLimits_lower(_ value: PreviewLimits) -> RustBuffer {
+    return FfiConverterTypePreviewLimits.lower(value)
+}
+
+
+/**
+ * What a link shows. `name` is `None` on an active file link when its key is missing or wrong.
+ */
+public struct ReceivedLinkData: Equatable, Hashable {
+    /**
+     * `Active`, `Expired` or `Revoked` (also: no such link).
+     */
+    public var state: LinkState
+    public var needsPassphrase: Bool
+    /**
+     * A bundle of files: open it in the browser.
+     */
+    public var isBundle: Bool
+    public var name: String?
+    public var mimeType: String?
+    public var sizeBytes: UInt64?
+    public var expiresAt: Int64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * `Active`, `Expired` or `Revoked` (also: no such link).
+         */state: LinkState, needsPassphrase: Bool, 
+        /**
+         * A bundle of files: open it in the browser.
+         */isBundle: Bool, name: String?, mimeType: String?, sizeBytes: UInt64?, expiresAt: Int64?) {
+        self.state = state
+        self.needsPassphrase = needsPassphrase
+        self.isBundle = isBundle
+        self.name = name
+        self.mimeType = mimeType
+        self.sizeBytes = sizeBytes
+        self.expiresAt = expiresAt
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ReceivedLinkData: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReceivedLinkData: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReceivedLinkData {
+        return
+            try ReceivedLinkData(
+                state: FfiConverterTypeLinkState.read(from: &buf), 
+                needsPassphrase: FfiConverterBool.read(from: &buf), 
+                isBundle: FfiConverterBool.read(from: &buf), 
+                name: FfiConverterOptionString.read(from: &buf), 
+                mimeType: FfiConverterOptionString.read(from: &buf), 
+                sizeBytes: FfiConverterOptionUInt64.read(from: &buf), 
+                expiresAt: FfiConverterOptionInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ReceivedLinkData, into buf: inout [UInt8]) {
+        FfiConverterTypeLinkState.write(value.state, into: &buf)
+        FfiConverterBool.write(value.needsPassphrase, into: &buf)
+        FfiConverterBool.write(value.isBundle, into: &buf)
+        FfiConverterOptionString.write(value.name, into: &buf)
+        FfiConverterOptionString.write(value.mimeType, into: &buf)
+        FfiConverterOptionUInt64.write(value.sizeBytes, into: &buf)
+        FfiConverterOptionInt64.write(value.expiresAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReceivedLinkData_lift(_ buf: RustBuffer) throws -> ReceivedLinkData {
+    return try FfiConverterTypeReceivedLinkData.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReceivedLinkData_lower(_ value: ReceivedLinkData) -> RustBuffer {
+    return FfiConverterTypeReceivedLinkData.lower(value)
 }
 
 
@@ -25693,6 +28971,351 @@ public func FfiConverterTypeShardRefDto_lower(_ value: ShardRefDto) -> RustBuffe
 }
 
 
+public struct ShareInviteData: Equatable, Hashable {
+    public var id: String
+    public var itemId: String
+    /**
+     * The other person: the sender of an incoming invite, the recipient of a sent one.
+     */
+    public var email: String
+    /**
+     * `None` when the name does not open with this account's keys.
+     */
+    public var name: String?
+    public var isFolder: Bool
+    public var sizeBytes: UInt64?
+    /**
+     * `read`, `add`, `write` or `admin`.
+     */
+    public var permission: String
+    public var state: LinkState
+    public var createdAt: Int64?
+    public var expiresAt: Int64?
+    /**
+     * The key an incoming share was sealed with, for `ContactServiceHandle.accept_sender`.
+     */
+    public var senderPublicKey: Data?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, itemId: String, 
+        /**
+         * The other person: the sender of an incoming invite, the recipient of a sent one.
+         */email: String, 
+        /**
+         * `None` when the name does not open with this account's keys.
+         */name: String?, isFolder: Bool, sizeBytes: UInt64?, 
+        /**
+         * `read`, `add`, `write` or `admin`.
+         */permission: String, state: LinkState, createdAt: Int64?, expiresAt: Int64?, 
+        /**
+         * The key an incoming share was sealed with, for `ContactServiceHandle.accept_sender`.
+         */senderPublicKey: Data?) {
+        self.id = id
+        self.itemId = itemId
+        self.email = email
+        self.name = name
+        self.isFolder = isFolder
+        self.sizeBytes = sizeBytes
+        self.permission = permission
+        self.state = state
+        self.createdAt = createdAt
+        self.expiresAt = expiresAt
+        self.senderPublicKey = senderPublicKey
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ShareInviteData: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeShareInviteData: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ShareInviteData {
+        return
+            try ShareInviteData(
+                id: FfiConverterString.read(from: &buf), 
+                itemId: FfiConverterString.read(from: &buf), 
+                email: FfiConverterString.read(from: &buf), 
+                name: FfiConverterOptionString.read(from: &buf), 
+                isFolder: FfiConverterBool.read(from: &buf), 
+                sizeBytes: FfiConverterOptionUInt64.read(from: &buf), 
+                permission: FfiConverterString.read(from: &buf), 
+                state: FfiConverterTypeLinkState.read(from: &buf), 
+                createdAt: FfiConverterOptionInt64.read(from: &buf), 
+                expiresAt: FfiConverterOptionInt64.read(from: &buf), 
+                senderPublicKey: FfiConverterOptionData.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ShareInviteData, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.itemId, into: &buf)
+        FfiConverterString.write(value.email, into: &buf)
+        FfiConverterOptionString.write(value.name, into: &buf)
+        FfiConverterBool.write(value.isFolder, into: &buf)
+        FfiConverterOptionUInt64.write(value.sizeBytes, into: &buf)
+        FfiConverterString.write(value.permission, into: &buf)
+        FfiConverterTypeLinkState.write(value.state, into: &buf)
+        FfiConverterOptionInt64.write(value.createdAt, into: &buf)
+        FfiConverterOptionInt64.write(value.expiresAt, into: &buf)
+        FfiConverterOptionData.write(value.senderPublicKey, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeShareInviteData_lift(_ buf: RustBuffer) throws -> ShareInviteData {
+    return try FfiConverterTypeShareInviteData.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeShareInviteData_lower(_ value: ShareInviteData) -> RustBuffer {
+    return FfiConverterTypeShareInviteData.lower(value)
+}
+
+
+/**
+ * One link of the account: to a file, to a bundle of files, or to a folder.
+ */
+public struct ShareLinkData: Equatable, Hashable {
+    public var id: String
+    /**
+     * The file or folder; for a bundle its first file.
+     */
+    public var itemId: String
+    public var isFolder: Bool
+    public var isBundle: Bool
+    /**
+     * A file link's decrypted file name; `None` when it does not open, and for a folder link.
+     */
+    public var name: String?
+    /**
+     * A folder link's label.
+     */
+    public var label: String?
+    /**
+     * The full link with its key; `None`: not on this device (revoke and make a new one).
+     */
+    public var url: SecretString?
+    public var state: LinkState
+    /**
+     * A folder link's `view`, `add` or `edit`.
+     */
+    public var accessLevel: String?
+    public var paused: Bool
+    public var hasPassphrase: Bool
+    public var maxOpens: UInt64?
+    public var openCount: UInt64
+    public var downloadCount: UInt64
+    public var sizeBytes: UInt64?
+    /**
+     * Times are Unix seconds.
+     */
+    public var createdAt: Int64?
+    public var expiresAt: Int64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, 
+        /**
+         * The file or folder; for a bundle its first file.
+         */itemId: String, isFolder: Bool, isBundle: Bool, 
+        /**
+         * A file link's decrypted file name; `None` when it does not open, and for a folder link.
+         */name: String?, 
+        /**
+         * A folder link's label.
+         */label: String?, 
+        /**
+         * The full link with its key; `None`: not on this device (revoke and make a new one).
+         */url: SecretString?, state: LinkState, 
+        /**
+         * A folder link's `view`, `add` or `edit`.
+         */accessLevel: String?, paused: Bool, hasPassphrase: Bool, maxOpens: UInt64?, openCount: UInt64, downloadCount: UInt64, sizeBytes: UInt64?, 
+        /**
+         * Times are Unix seconds.
+         */createdAt: Int64?, expiresAt: Int64?) {
+        self.id = id
+        self.itemId = itemId
+        self.isFolder = isFolder
+        self.isBundle = isBundle
+        self.name = name
+        self.label = label
+        self.url = url
+        self.state = state
+        self.accessLevel = accessLevel
+        self.paused = paused
+        self.hasPassphrase = hasPassphrase
+        self.maxOpens = maxOpens
+        self.openCount = openCount
+        self.downloadCount = downloadCount
+        self.sizeBytes = sizeBytes
+        self.createdAt = createdAt
+        self.expiresAt = expiresAt
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ShareLinkData: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeShareLinkData: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ShareLinkData {
+        return
+            try ShareLinkData(
+                id: FfiConverterString.read(from: &buf), 
+                itemId: FfiConverterString.read(from: &buf), 
+                isFolder: FfiConverterBool.read(from: &buf), 
+                isBundle: FfiConverterBool.read(from: &buf), 
+                name: FfiConverterOptionString.read(from: &buf), 
+                label: FfiConverterOptionString.read(from: &buf), 
+                url: FfiConverterOptionTypeSecretString.read(from: &buf), 
+                state: FfiConverterTypeLinkState.read(from: &buf), 
+                accessLevel: FfiConverterOptionString.read(from: &buf), 
+                paused: FfiConverterBool.read(from: &buf), 
+                hasPassphrase: FfiConverterBool.read(from: &buf), 
+                maxOpens: FfiConverterOptionUInt64.read(from: &buf), 
+                openCount: FfiConverterUInt64.read(from: &buf), 
+                downloadCount: FfiConverterUInt64.read(from: &buf), 
+                sizeBytes: FfiConverterOptionUInt64.read(from: &buf), 
+                createdAt: FfiConverterOptionInt64.read(from: &buf), 
+                expiresAt: FfiConverterOptionInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ShareLinkData, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.itemId, into: &buf)
+        FfiConverterBool.write(value.isFolder, into: &buf)
+        FfiConverterBool.write(value.isBundle, into: &buf)
+        FfiConverterOptionString.write(value.name, into: &buf)
+        FfiConverterOptionString.write(value.label, into: &buf)
+        FfiConverterOptionTypeSecretString.write(value.url, into: &buf)
+        FfiConverterTypeLinkState.write(value.state, into: &buf)
+        FfiConverterOptionString.write(value.accessLevel, into: &buf)
+        FfiConverterBool.write(value.paused, into: &buf)
+        FfiConverterBool.write(value.hasPassphrase, into: &buf)
+        FfiConverterOptionUInt64.write(value.maxOpens, into: &buf)
+        FfiConverterUInt64.write(value.openCount, into: &buf)
+        FfiConverterUInt64.write(value.downloadCount, into: &buf)
+        FfiConverterOptionUInt64.write(value.sizeBytes, into: &buf)
+        FfiConverterOptionInt64.write(value.createdAt, into: &buf)
+        FfiConverterOptionInt64.write(value.expiresAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeShareLinkData_lift(_ buf: RustBuffer) throws -> ShareLinkData {
+    return try FfiConverterTypeShareLinkData.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeShareLinkData_lower(_ value: ShareLinkData) -> RustBuffer {
+    return FfiConverterTypeShareLinkData.lower(value)
+}
+
+
+/**
+ * One page of a folder somebody shares with this account. Not a [`FilePageHandle`]: these rows are
+ * not the account's own, and never go into its search or its local store.
+ */
+public struct SharedFolderPageData: Equatable, Hashable {
+    public var files: [FileData]
+    public var nextCursor: String?
+    /**
+     * What the share allows now: `read`, `add`, `write` or `admin`. This service only reads.
+     */
+    public var permission: String
+    /**
+     * Not `Opened`: no row has a name, and the folder has to be shared again.
+     */
+    public var key: SharedFolderKey
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(files: [FileData], nextCursor: String?, 
+        /**
+         * What the share allows now: `read`, `add`, `write` or `admin`. This service only reads.
+         */permission: String, 
+        /**
+         * Not `Opened`: no row has a name, and the folder has to be shared again.
+         */key: SharedFolderKey) {
+        self.files = files
+        self.nextCursor = nextCursor
+        self.permission = permission
+        self.key = key
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SharedFolderPageData: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSharedFolderPageData: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SharedFolderPageData {
+        return
+            try SharedFolderPageData(
+                files: FfiConverterSequenceTypeFileData.read(from: &buf), 
+                nextCursor: FfiConverterOptionString.read(from: &buf), 
+                permission: FfiConverterString.read(from: &buf), 
+                key: FfiConverterTypeSharedFolderKey.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SharedFolderPageData, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeFileData.write(value.files, into: &buf)
+        FfiConverterOptionString.write(value.nextCursor, into: &buf)
+        FfiConverterString.write(value.permission, into: &buf)
+        FfiConverterTypeSharedFolderKey.write(value.key, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSharedFolderPageData_lift(_ buf: RustBuffer) throws -> SharedFolderPageData {
+    return try FfiConverterTypeSharedFolderPageData.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSharedFolderPageData_lower(_ value: SharedFolderPageData) -> RustBuffer {
+    return FfiConverterTypeSharedFolderPageData.lower(value)
+}
+
+
 public struct SignOutReportData: Equatable, Hashable {
     public var platformCancelTickets: [String]
     public var failures: [SignOutFailureData]
@@ -25961,6 +29584,184 @@ public func FfiConverterTypeSignupPolicyFfi_lower(_ value: SignupPolicyFfi) -> R
 }
 
 
+public struct StorageByKindData: Equatable, Hashable {
+    public var photos: StorageKindData
+    public var videos: StorageKindData
+    public var documents: StorageKindData
+    public var backups: StorageKindData
+    public var other: StorageKindData
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(photos: StorageKindData, videos: StorageKindData, documents: StorageKindData, backups: StorageKindData, other: StorageKindData) {
+        self.photos = photos
+        self.videos = videos
+        self.documents = documents
+        self.backups = backups
+        self.other = other
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension StorageByKindData: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeStorageByKindData: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> StorageByKindData {
+        return
+            try StorageByKindData(
+                photos: FfiConverterTypeStorageKindData.read(from: &buf), 
+                videos: FfiConverterTypeStorageKindData.read(from: &buf), 
+                documents: FfiConverterTypeStorageKindData.read(from: &buf), 
+                backups: FfiConverterTypeStorageKindData.read(from: &buf), 
+                other: FfiConverterTypeStorageKindData.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: StorageByKindData, into buf: inout [UInt8]) {
+        FfiConverterTypeStorageKindData.write(value.photos, into: &buf)
+        FfiConverterTypeStorageKindData.write(value.videos, into: &buf)
+        FfiConverterTypeStorageKindData.write(value.documents, into: &buf)
+        FfiConverterTypeStorageKindData.write(value.backups, into: &buf)
+        FfiConverterTypeStorageKindData.write(value.other, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeStorageByKindData_lift(_ buf: RustBuffer) throws -> StorageByKindData {
+    return try FfiConverterTypeStorageByKindData.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeStorageByKindData_lower(_ value: StorageByKindData) -> RustBuffer {
+    return FfiConverterTypeStorageByKindData.lower(value)
+}
+
+
+public struct StorageKindData: Equatable, Hashable {
+    public var bytes: UInt64
+    public var count: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(bytes: UInt64, count: UInt64) {
+        self.bytes = bytes
+        self.count = count
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension StorageKindData: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeStorageKindData: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> StorageKindData {
+        return
+            try StorageKindData(
+                bytes: FfiConverterUInt64.read(from: &buf), 
+                count: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: StorageKindData, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.bytes, into: &buf)
+        FfiConverterUInt64.write(value.count, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeStorageKindData_lift(_ buf: RustBuffer) throws -> StorageKindData {
+    return try FfiConverterTypeStorageKindData.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeStorageKindData_lower(_ value: StorageKindData) -> RustBuffer {
+    return FfiConverterTypeStorageKindData.lower(value)
+}
+
+
+public struct StorageUsageData: Equatable, Hashable {
+    public var usedBytes: Int64
+    public var limitBytes: Int64
+    public var planName: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(usedBytes: Int64, limitBytes: Int64, planName: String) {
+        self.usedBytes = usedBytes
+        self.limitBytes = limitBytes
+        self.planName = planName
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension StorageUsageData: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeStorageUsageData: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> StorageUsageData {
+        return
+            try StorageUsageData(
+                usedBytes: FfiConverterInt64.read(from: &buf), 
+                limitBytes: FfiConverterInt64.read(from: &buf), 
+                planName: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: StorageUsageData, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.usedBytes, into: &buf)
+        FfiConverterInt64.write(value.limitBytes, into: &buf)
+        FfiConverterString.write(value.planName, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeStorageUsageData_lift(_ buf: RustBuffer) throws -> StorageUsageData {
+    return try FfiConverterTypeStorageUsageData.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeStorageUsageData_lower(_ value: StorageUsageData) -> RustBuffer {
+    return FfiConverterTypeStorageUsageData.lower(value)
+}
+
+
 /**
  * The shard sync plan: coordinates to PUT / GET / DELETE on the server.
  */
@@ -26028,15 +29829,23 @@ public struct ThumbnailEnqueueData: Equatable, Hashable {
     public var sourcePath: String
     public var variant: String
     public var createdAtMs: Int64
+    /**
+     * The picture's BlurHash from `FileKeyHandle.seal_photo_preview`, sent with the medium variant.
+     */
+    public var previewSealed: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(fileId: String, nameEncrypted: String, sourcePath: String, variant: String, createdAtMs: Int64) {
+    public init(fileId: String, nameEncrypted: String, sourcePath: String, variant: String, createdAtMs: Int64, 
+        /**
+         * The picture's BlurHash from `FileKeyHandle.seal_photo_preview`, sent with the medium variant.
+         */previewSealed: String? = nil) {
         self.fileId = fileId
         self.nameEncrypted = nameEncrypted
         self.sourcePath = sourcePath
         self.variant = variant
         self.createdAtMs = createdAtMs
+        self.previewSealed = previewSealed
     }
 
     
@@ -26059,7 +29868,8 @@ public struct FfiConverterTypeThumbnailEnqueueData: FfiConverterRustBuffer {
                 nameEncrypted: FfiConverterString.read(from: &buf), 
                 sourcePath: FfiConverterString.read(from: &buf), 
                 variant: FfiConverterString.read(from: &buf), 
-                createdAtMs: FfiConverterInt64.read(from: &buf)
+                createdAtMs: FfiConverterInt64.read(from: &buf), 
+                previewSealed: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -26069,6 +29879,7 @@ public struct FfiConverterTypeThumbnailEnqueueData: FfiConverterRustBuffer {
         FfiConverterString.write(value.sourcePath, into: &buf)
         FfiConverterString.write(value.variant, into: &buf)
         FfiConverterInt64.write(value.createdAtMs, into: &buf)
+        FfiConverterOptionString.write(value.previewSealed, into: &buf)
     }
 }
 
@@ -26085,6 +29896,127 @@ public func FfiConverterTypeThumbnailEnqueueData_lift(_ buf: RustBuffer) throws 
 #endif
 public func FfiConverterTypeThumbnailEnqueueData_lower(_ value: ThumbnailEnqueueData) -> RustBuffer {
     return FfiConverterTypeThumbnailEnqueueData.lower(value)
+}
+
+
+/**
+ * Try the steps in order and take the first result of at most `max_bytes`.
+ */
+public struct ThumbnailPolicyData: Equatable, Hashable {
+    public var steps: [ThumbnailStepData]
+    public var maxBytes: UInt64
+    public var format: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(steps: [ThumbnailStepData], maxBytes: UInt64, format: String) {
+        self.steps = steps
+        self.maxBytes = maxBytes
+        self.format = format
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ThumbnailPolicyData: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeThumbnailPolicyData: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ThumbnailPolicyData {
+        return
+            try ThumbnailPolicyData(
+                steps: FfiConverterSequenceTypeThumbnailStepData.read(from: &buf), 
+                maxBytes: FfiConverterUInt64.read(from: &buf), 
+                format: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ThumbnailPolicyData, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeThumbnailStepData.write(value.steps, into: &buf)
+        FfiConverterUInt64.write(value.maxBytes, into: &buf)
+        FfiConverterString.write(value.format, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeThumbnailPolicyData_lift(_ buf: RustBuffer) throws -> ThumbnailPolicyData {
+    return try FfiConverterTypeThumbnailPolicyData.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeThumbnailPolicyData_lower(_ value: ThumbnailPolicyData) -> RustBuffer {
+    return FfiConverterTypeThumbnailPolicyData.lower(value)
+}
+
+
+public struct ThumbnailStepData: Equatable, Hashable {
+    public var maxDimension: UInt32
+    /**
+     * 0 to 1.
+     */
+    public var quality: Float
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(maxDimension: UInt32, 
+        /**
+         * 0 to 1.
+         */quality: Float) {
+        self.maxDimension = maxDimension
+        self.quality = quality
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ThumbnailStepData: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeThumbnailStepData: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ThumbnailStepData {
+        return
+            try ThumbnailStepData(
+                maxDimension: FfiConverterUInt32.read(from: &buf), 
+                quality: FfiConverterFloat.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ThumbnailStepData, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.maxDimension, into: &buf)
+        FfiConverterFloat.write(value.quality, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeThumbnailStepData_lift(_ buf: RustBuffer) throws -> ThumbnailStepData {
+    return try FfiConverterTypeThumbnailStepData.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeThumbnailStepData_lower(_ value: ThumbnailStepData) -> RustBuffer {
+    return FfiConverterTypeThumbnailStepData.lower(value)
 }
 
 
@@ -26210,17 +30142,41 @@ public struct UploadData: Equatable, Hashable {
     public var name: String
     public var state: String
     public var attempts: UInt32
+    /**
+     * Why the upload failed, or what put it off last. "stale_base_version": a newer version of the
+     * file was saved than the one this replaces. "quota_exceeded", or a text that ends in it: the
+     * storage is full. "ended_elsewhere": the file was deleted, or its upload ended, somewhere else
+     * while it was sent; only `retry` starts it over. Others name what failed and end in the
+     * server's code or "http_" and the status ("upload initialization failed: billing_read_only"),
+     * or in "no_answer".
+     */
     public var lastError: String?
+    /**
+     * 0 to 1: the share of its chunks the server has.
+     */
+    public var progress: Double
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: Int64, fileId: String, name: String, state: String, attempts: UInt32, lastError: String?) {
+    public init(id: Int64, fileId: String, name: String, state: String, attempts: UInt32, 
+        /**
+         * Why the upload failed, or what put it off last. "stale_base_version": a newer version of the
+         * file was saved than the one this replaces. "quota_exceeded", or a text that ends in it: the
+         * storage is full. "ended_elsewhere": the file was deleted, or its upload ended, somewhere else
+         * while it was sent; only `retry` starts it over. Others name what failed and end in the
+         * server's code or "http_" and the status ("upload initialization failed: billing_read_only"),
+         * or in "no_answer".
+         */lastError: String?, 
+        /**
+         * 0 to 1: the share of its chunks the server has.
+         */progress: Double) {
         self.id = id
         self.fileId = fileId
         self.name = name
         self.state = state
         self.attempts = attempts
         self.lastError = lastError
+        self.progress = progress
     }
 
     
@@ -26244,7 +30200,8 @@ public struct FfiConverterTypeUploadData: FfiConverterRustBuffer {
                 name: FfiConverterString.read(from: &buf), 
                 state: FfiConverterString.read(from: &buf), 
                 attempts: FfiConverterUInt32.read(from: &buf), 
-                lastError: FfiConverterOptionString.read(from: &buf)
+                lastError: FfiConverterOptionString.read(from: &buf), 
+                progress: FfiConverterDouble.read(from: &buf)
         )
     }
 
@@ -26255,6 +30212,7 @@ public struct FfiConverterTypeUploadData: FfiConverterRustBuffer {
         FfiConverterString.write(value.state, into: &buf)
         FfiConverterUInt32.write(value.attempts, into: &buf)
         FfiConverterOptionString.write(value.lastError, into: &buf)
+        FfiConverterDouble.write(value.progress, into: &buf)
     }
 }
 
@@ -26279,14 +30237,24 @@ public struct UploadEnqueueData: Equatable, Hashable {
     public var name: String
     public var mimeType: String?
     public var parentId: String?
+    /**
+     * The shared folder the person was shown when they added the file: `parent_id` itself or a
+     * folder above it. The file's key goes to its members only when this says so.
+     */
+    public var sharedFolderId: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(sourcePath: String, name: String, mimeType: String?, parentId: String?) {
+    public init(sourcePath: String, name: String, mimeType: String?, parentId: String?, 
+        /**
+         * The shared folder the person was shown when they added the file: `parent_id` itself or a
+         * folder above it. The file's key goes to its members only when this says so.
+         */sharedFolderId: String? = nil) {
         self.sourcePath = sourcePath
         self.name = name
         self.mimeType = mimeType
         self.parentId = parentId
+        self.sharedFolderId = sharedFolderId
     }
 
     
@@ -26308,7 +30276,8 @@ public struct FfiConverterTypeUploadEnqueueData: FfiConverterRustBuffer {
                 sourcePath: FfiConverterString.read(from: &buf), 
                 name: FfiConverterString.read(from: &buf), 
                 mimeType: FfiConverterOptionString.read(from: &buf), 
-                parentId: FfiConverterOptionString.read(from: &buf)
+                parentId: FfiConverterOptionString.read(from: &buf), 
+                sharedFolderId: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -26317,6 +30286,7 @@ public struct FfiConverterTypeUploadEnqueueData: FfiConverterRustBuffer {
         FfiConverterString.write(value.name, into: &buf)
         FfiConverterOptionString.write(value.mimeType, into: &buf)
         FfiConverterOptionString.write(value.parentId, into: &buf)
+        FfiConverterOptionString.write(value.sharedFolderId, into: &buf)
     }
 }
 
@@ -26333,6 +30303,152 @@ public func FfiConverterTypeUploadEnqueueData_lift(_ buf: RustBuffer) throws -> 
 #endif
 public func FfiConverterTypeUploadEnqueueData_lower(_ value: UploadEnqueueData) -> RustBuffer {
     return FfiConverterTypeUploadEnqueueData.lower(value)
+}
+
+
+/**
+ * `kind`: "changed" (with `state`), "progress" (with the chunks),
+ * "token_expired", "source_changed" or "quota_full".
+ */
+public struct UploadEventData: Equatable, Hashable {
+    public var kind: String
+    public var id: Int64
+    public var state: String?
+    public var chunksDone: UInt32
+    public var chunkCount: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(kind: String, id: Int64, state: String?, chunksDone: UInt32, chunkCount: UInt32) {
+        self.kind = kind
+        self.id = id
+        self.state = state
+        self.chunksDone = chunksDone
+        self.chunkCount = chunkCount
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension UploadEventData: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeUploadEventData: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UploadEventData {
+        return
+            try UploadEventData(
+                kind: FfiConverterString.read(from: &buf), 
+                id: FfiConverterInt64.read(from: &buf), 
+                state: FfiConverterOptionString.read(from: &buf), 
+                chunksDone: FfiConverterUInt32.read(from: &buf), 
+                chunkCount: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: UploadEventData, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.kind, into: &buf)
+        FfiConverterInt64.write(value.id, into: &buf)
+        FfiConverterOptionString.write(value.state, into: &buf)
+        FfiConverterUInt32.write(value.chunksDone, into: &buf)
+        FfiConverterUInt32.write(value.chunkCount, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeUploadEventData_lift(_ buf: RustBuffer) throws -> UploadEventData {
+    return try FfiConverterTypeUploadEventData.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeUploadEventData_lower(_ value: UploadEventData) -> RustBuffer {
+    return FfiConverterTypeUploadEventData.lower(value)
+}
+
+
+public struct UploadReplacementData: Equatable, Hashable {
+    public var sourcePath: String
+    public var name: String
+    public var mimeType: String?
+    public var fileId: String
+    /**
+     * The current version's number and `name_encrypted`, from `files().get`.
+     */
+    public var baseVersionNumber: Int32
+    public var currentNameEncrypted: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(sourcePath: String, name: String, mimeType: String?, fileId: String, 
+        /**
+         * The current version's number and `name_encrypted`, from `files().get`.
+         */baseVersionNumber: Int32, currentNameEncrypted: String) {
+        self.sourcePath = sourcePath
+        self.name = name
+        self.mimeType = mimeType
+        self.fileId = fileId
+        self.baseVersionNumber = baseVersionNumber
+        self.currentNameEncrypted = currentNameEncrypted
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension UploadReplacementData: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeUploadReplacementData: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UploadReplacementData {
+        return
+            try UploadReplacementData(
+                sourcePath: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                mimeType: FfiConverterOptionString.read(from: &buf), 
+                fileId: FfiConverterString.read(from: &buf), 
+                baseVersionNumber: FfiConverterInt32.read(from: &buf), 
+                currentNameEncrypted: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: UploadReplacementData, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.sourcePath, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterOptionString.write(value.mimeType, into: &buf)
+        FfiConverterString.write(value.fileId, into: &buf)
+        FfiConverterInt32.write(value.baseVersionNumber, into: &buf)
+        FfiConverterString.write(value.currentNameEncrypted, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeUploadReplacementData_lift(_ buf: RustBuffer) throws -> UploadReplacementData {
+    return try FfiConverterTypeUploadReplacementData.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeUploadReplacementData_lower(_ value: UploadReplacementData) -> RustBuffer {
+    return FfiConverterTypeUploadReplacementData.lower(value)
 }
 
 
@@ -26390,6 +30506,64 @@ public func FfiConverterTypeVersionCommitmentDto_lift(_ buf: RustBuffer) throws 
 #endif
 public func FfiConverterTypeVersionCommitmentDto_lower(_ value: VersionCommitmentDto) -> RustBuffer {
     return FfiConverterTypeVersionCommitmentDto.lower(value)
+}
+
+
+/**
+ * One side of a file that may be in conflict: the version from its
+ * authenticated metadata and when it changed.
+ */
+public struct VersionData: Equatable, Hashable {
+    public var version: String
+    public var modifiedAt: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(version: String, modifiedAt: UInt64) {
+        self.version = version
+        self.modifiedAt = modifiedAt
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension VersionData: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeVersionData: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> VersionData {
+        return
+            try VersionData(
+                version: FfiConverterString.read(from: &buf), 
+                modifiedAt: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: VersionData, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.version, into: &buf)
+        FfiConverterUInt64.write(value.modifiedAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVersionData_lift(_ buf: RustBuffer) throws -> VersionData {
+    return try FfiConverterTypeVersionData.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVersionData_lower(_ value: VersionData) -> RustBuffer {
+    return FfiConverterTypeVersionData.lower(value)
 }
 
 
@@ -26898,6 +31072,93 @@ public func FfiConverterTypeAccountSigninFfiError_lift(_ buf: RustBuffer) throws
 public func FfiConverterTypeAccountSigninFfiError_lower(_ value: AccountSigninFfiError) -> RustBuffer {
     return FfiConverterTypeAccountSigninFfiError.lower(value)
 }
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum AccountStepAnswer: Equatable, Hashable {
+    
+    case confirmEmail
+    /**
+     * `version` is what accepting the terms sends back.
+     */
+    case acceptTerms(version: String
+    )
+    case updateNeeded
+    case unknown
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension AccountStepAnswer: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountStepAnswer: FfiConverterRustBuffer {
+    typealias SwiftType = AccountStepAnswer
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountStepAnswer {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .confirmEmail
+        
+        case 2: return .acceptTerms(version: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 3: return .updateNeeded
+        
+        case 4: return .unknown
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: AccountStepAnswer, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .confirmEmail:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .acceptTerms(version):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(version, into: &buf)
+            
+        
+        case .updateNeeded:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .unknown:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountStepAnswer_lift(_ buf: RustBuffer) throws -> AccountStepAnswer {
+    return try FfiConverterTypeAccountStepAnswer.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountStepAnswer_lower(_ value: AccountStepAnswer) -> RustBuffer {
+    return FfiConverterTypeAccountStepAnswer.lower(value)
+}
+
 
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
@@ -30887,6 +35148,87 @@ public func FfiConverterTypeExtractOutcome_lower(_ value: ExtractOutcome) -> Rus
 
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum FileSortKind: Equatable, Hashable {
+    
+    case name
+    case modified
+    case size
+    case kind
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension FileSortKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFileSortKind: FfiConverterRustBuffer {
+    typealias SwiftType = FileSortKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FileSortKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .name
+        
+        case 2: return .modified
+        
+        case 3: return .size
+        
+        case 4: return .kind
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FileSortKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .name:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .modified:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .size:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .kind:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFileSortKind_lift(_ buf: RustBuffer) throws -> FileSortKind {
+    return try FfiConverterTypeFileSortKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFileSortKind_lower(_ value: FileSortKind) -> RustBuffer {
+    return FfiConverterTypeFileSortKind.lower(value)
+}
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 /**
  * A `Send` with `mark_custody_seen`: persist the id in the device's custody memory BEFORE sending.
  */
@@ -31019,6 +35361,90 @@ public func FfiConverterTypeFolderStepFfi_lower(_ value: FolderStepFfi) -> RustB
 
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * `ContactKeyChanged`: nothing is shared. Show the warning; after the person accepts `public_key`
+ * (`ContactServiceHandle.accept_sender`, with the address), call again. `contact_id` is `None` for
+ * someone who is no contact now, such as a person with a new account.
+ */
+
+public enum InviteAnswer: Equatable, Hashable {
+    
+    /**
+     * `left_out` as `CreatedLinkData.left_out`.
+     */
+    case stored(inviteId: String, state: LinkState, leftOut: UInt32
+    )
+    case contactKeyChanged(contactId: String?, publicKey: Data
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension InviteAnswer: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeInviteAnswer: FfiConverterRustBuffer {
+    typealias SwiftType = InviteAnswer
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> InviteAnswer {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .stored(inviteId: try FfiConverterString.read(from: &buf), state: try FfiConverterTypeLinkState.read(from: &buf), leftOut: try FfiConverterUInt32.read(from: &buf)
+        )
+        
+        case 2: return .contactKeyChanged(contactId: try FfiConverterOptionString.read(from: &buf), publicKey: try FfiConverterData.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: InviteAnswer, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .stored(inviteId,state,leftOut):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(inviteId, into: &buf)
+            FfiConverterTypeLinkState.write(state, into: &buf)
+            FfiConverterUInt32.write(leftOut, into: &buf)
+            
+        
+        case let .contactKeyChanged(contactId,publicKey):
+            writeInt(&buf, Int32(2))
+            FfiConverterOptionString.write(contactId, into: &buf)
+            FfiConverterData.write(publicKey, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeInviteAnswer_lift(_ buf: RustBuffer) throws -> InviteAnswer {
+    return try FfiConverterTypeInviteAnswer.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeInviteAnswer_lower(_ value: InviteAnswer) -> RustBuffer {
+    return FfiConverterTypeInviteAnswer.lower(value)
+}
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
 public enum InviteStepFfi: Equatable, Hashable {
     
@@ -31130,6 +35556,392 @@ public func FfiConverterTypeInviteStepFfi_lower(_ value: InviteStepFfi) -> RustB
 }
 
 
+
+public enum KeyEntryFfiError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    /**
+     * `code` is `words_do_not_match`, `pass_not_enabled`, `offline`, `busy` or `failed`.
+     */
+    case KeyEntry(code: String
+    )
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension KeyEntryFfiError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKeyEntryFfiError: FfiConverterRustBuffer {
+    typealias SwiftType = KeyEntryFfiError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KeyEntryFfiError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .KeyEntry(
+            code: try FfiConverterString.read(from: &buf)
+            )
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: KeyEntryFfiError, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case let .KeyEntry(code):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(code, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKeyEntryFfiError_lift(_ buf: RustBuffer) throws -> KeyEntryFfiError {
+    return try FfiConverterTypeKeyEntryFfiError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKeyEntryFfiError_lower(_ value: KeyEntryFfiError) -> RustBuffer {
+    return FfiConverterTypeKeyEntryFfiError.lower(value)
+}
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum KeyEntryStatus: Equatable, Hashable {
+    
+    case stored
+    case notStored
+    /**
+     * Travel mode hides vaults, or it could not be learned whether it does.
+     */
+    case hidden
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension KeyEntryStatus: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKeyEntryStatus: FfiConverterRustBuffer {
+    typealias SwiftType = KeyEntryStatus
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KeyEntryStatus {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .stored
+        
+        case 2: return .notStored
+        
+        case 3: return .hidden
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: KeyEntryStatus, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .stored:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .notStored:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .hidden:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKeyEntryStatus_lift(_ buf: RustBuffer) throws -> KeyEntryStatus {
+    return try FfiConverterTypeKeyEntryStatus.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKeyEntryStatus_lower(_ value: KeyEntryStatus) -> RustBuffer {
+    return FfiConverterTypeKeyEntryStatus.lower(value)
+}
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum KeyOwnerCheck: Equatable, Hashable {
+    
+    case bound
+    case unbound
+    case otherAccount
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension KeyOwnerCheck: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKeyOwnerCheck: FfiConverterRustBuffer {
+    typealias SwiftType = KeyOwnerCheck
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KeyOwnerCheck {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .bound
+        
+        case 2: return .unbound
+        
+        case 3: return .otherAccount
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: KeyOwnerCheck, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .bound:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .unbound:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .otherAccount:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKeyOwnerCheck_lift(_ buf: RustBuffer) throws -> KeyOwnerCheck {
+    return try FfiConverterTypeKeyOwnerCheck.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKeyOwnerCheck_lower(_ value: KeyOwnerCheck) -> RustBuffer {
+    return FfiConverterTypeKeyOwnerCheck.lower(value)
+}
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum KeyOwnerProof: Equatable, Hashable {
+    
+    case recoveryCheck
+    case publicKeyOnly
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension KeyOwnerProof: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKeyOwnerProof: FfiConverterRustBuffer {
+    typealias SwiftType = KeyOwnerProof
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KeyOwnerProof {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .recoveryCheck
+        
+        case 2: return .publicKeyOnly
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: KeyOwnerProof, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .recoveryCheck:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .publicKeyOnly:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKeyOwnerProof_lift(_ buf: RustBuffer) throws -> KeyOwnerProof {
+    return try FfiConverterTypeKeyOwnerProof.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKeyOwnerProof_lower(_ value: KeyOwnerProof) -> RustBuffer {
+    return FfiConverterTypeKeyOwnerProof.lower(value)
+}
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum KeyOwnerVerdict: Equatable, Hashable {
+    
+    case match(backfill: AuthHttpRequest?
+    )
+    case mismatch
+    case unverifiable
+    case unreachable
+    case askPublicKey
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension KeyOwnerVerdict: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKeyOwnerVerdict: FfiConverterRustBuffer {
+    typealias SwiftType = KeyOwnerVerdict
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KeyOwnerVerdict {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .match(backfill: try FfiConverterOptionTypeAuthHttpRequest.read(from: &buf)
+        )
+        
+        case 2: return .mismatch
+        
+        case 3: return .unverifiable
+        
+        case 4: return .unreachable
+        
+        case 5: return .askPublicKey
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: KeyOwnerVerdict, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .match(backfill):
+            writeInt(&buf, Int32(1))
+            FfiConverterOptionTypeAuthHttpRequest.write(backfill, into: &buf)
+            
+        
+        case .mismatch:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .unverifiable:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .unreachable:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .askPublicKey:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKeyOwnerVerdict_lift(_ buf: RustBuffer) throws -> KeyOwnerVerdict {
+    return try FfiConverterTypeKeyOwnerVerdict.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKeyOwnerVerdict_lower(_ value: KeyOwnerVerdict) -> RustBuffer {
+    return FfiConverterTypeKeyOwnerVerdict.lower(value)
+}
+
+
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
@@ -31200,6 +36012,111 @@ public func FfiConverterTypeKeyProofStepFfi_lift(_ buf: RustBuffer) throws -> Ke
 #endif
 public func FfiConverterTypeKeyProofStepFfi_lower(_ value: KeyProofStepFfi) -> RustBuffer {
     return FfiConverterTypeKeyProofStepFfi.lower(value)
+}
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * The state of a link, a person share or a file request (a closed request is `Revoked`).
+ */
+
+public enum LinkState: Equatable, Hashable {
+    
+    case active
+    case expired
+    case revoked
+    case pending
+    case claimed
+    case approved
+    case denied
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension LinkState: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLinkState: FfiConverterRustBuffer {
+    typealias SwiftType = LinkState
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LinkState {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .active
+        
+        case 2: return .expired
+        
+        case 3: return .revoked
+        
+        case 4: return .pending
+        
+        case 5: return .claimed
+        
+        case 6: return .approved
+        
+        case 7: return .denied
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: LinkState, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .active:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .expired:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .revoked:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .pending:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .claimed:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .approved:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .denied:
+            writeInt(&buf, Int32(7))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLinkState_lift(_ buf: RustBuffer) throws -> LinkState {
+    return try FfiConverterTypeLinkState.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLinkState_lower(_ value: LinkState) -> RustBuffer {
+    return FfiConverterTypeLinkState.lower(value)
 }
 
 
@@ -31417,6 +36334,154 @@ public func FfiConverterTypeLiveNextFfi_lower(_ value: LiveNextFfi) -> RustBuffe
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
+public enum LockLevel: Equatable, Hashable {
+    
+    case screen
+    case vault
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension LockLevel: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLockLevel: FfiConverterRustBuffer {
+    typealias SwiftType = LockLevel
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LockLevel {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .screen
+        
+        case 2: return .vault
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: LockLevel, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .screen:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .vault:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLockLevel_lift(_ buf: RustBuffer) throws -> LockLevel {
+    return try FfiConverterTypeLockLevel.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLockLevel_lower(_ value: LockLevel) -> RustBuffer {
+    return FfiConverterTypeLockLevel.lower(value)
+}
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum LockState: Equatable, Hashable {
+    
+    case signedOut
+    case `open`
+    case screenLocked
+    case vaultClosed
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension LockState: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLockState: FfiConverterRustBuffer {
+    typealias SwiftType = LockState
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LockState {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .signedOut
+        
+        case 2: return .`open`
+        
+        case 3: return .screenLocked
+        
+        case 4: return .vaultClosed
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: LockState, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .signedOut:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .`open`:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .screenLocked:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .vaultClosed:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLockState_lift(_ buf: RustBuffer) throws -> LockState {
+    return try FfiConverterTypeLockState.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLockState_lower(_ value: LockState) -> RustBuffer {
+    return FfiConverterTypeLockState.lower(value)
+}
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
 public enum NetworkSignal: Equatable, Hashable {
     
     case offline
@@ -31485,6 +36550,89 @@ public func FfiConverterTypeNetworkSignal_lift(_ buf: RustBuffer) throws -> Netw
 #endif
 public func FfiConverterTypeNetworkSignal_lower(_ value: NetworkSignal) -> RustBuffer {
     return FfiConverterTypeNetworkSignal.lower(value)
+}
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum NewItemKind: Equatable, Hashable {
+    
+    /**
+     * Also a rename: any name a file or folder may have.
+     */
+    case named
+    /**
+     * A new note: the name takes `.md`.
+     */
+    case markdown
+    /**
+     * A new text file: the name takes the extension typed beside it.
+     */
+    case text
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension NewItemKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNewItemKind: FfiConverterRustBuffer {
+    typealias SwiftType = NewItemKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NewItemKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .named
+        
+        case 2: return .markdown
+        
+        case 3: return .text
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: NewItemKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .named:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .markdown:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .text:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNewItemKind_lift(_ buf: RustBuffer) throws -> NewItemKind {
+    return try FfiConverterTypeNewItemKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNewItemKind_lower(_ value: NewItemKind) -> RustBuffer {
+    return FfiConverterTypeNewItemKind.lower(value)
 }
 
 
@@ -32077,6 +37225,174 @@ public func FfiConverterTypePeerKeyExpectationFfi_lift(_ buf: RustBuffer) throws
 #endif
 public func FfiConverterTypePeerKeyExpectationFfi_lower(_ value: PeerKeyExpectationFfi) -> RustBuffer {
     return FfiConverterTypePeerKeyExpectationFfi.lower(value)
+}
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * Which viewer and icon a file gets.
+ */
+
+public enum PreviewKind: Equatable, Hashable {
+    
+    case image
+    case raw
+    case svg
+    case video
+    case audio
+    case pdf
+    case word
+    case excel
+    case powerpoint
+    case markdown
+    case code
+    case text
+    case html
+    case zip
+    case archive
+    case other
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension PreviewKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePreviewKind: FfiConverterRustBuffer {
+    typealias SwiftType = PreviewKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PreviewKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .image
+        
+        case 2: return .raw
+        
+        case 3: return .svg
+        
+        case 4: return .video
+        
+        case 5: return .audio
+        
+        case 6: return .pdf
+        
+        case 7: return .word
+        
+        case 8: return .excel
+        
+        case 9: return .powerpoint
+        
+        case 10: return .markdown
+        
+        case 11: return .code
+        
+        case 12: return .text
+        
+        case 13: return .html
+        
+        case 14: return .zip
+        
+        case 15: return .archive
+        
+        case 16: return .other
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: PreviewKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .image:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .raw:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .svg:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .video:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .audio:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .pdf:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .word:
+            writeInt(&buf, Int32(7))
+        
+        
+        case .excel:
+            writeInt(&buf, Int32(8))
+        
+        
+        case .powerpoint:
+            writeInt(&buf, Int32(9))
+        
+        
+        case .markdown:
+            writeInt(&buf, Int32(10))
+        
+        
+        case .code:
+            writeInt(&buf, Int32(11))
+        
+        
+        case .text:
+            writeInt(&buf, Int32(12))
+        
+        
+        case .html:
+            writeInt(&buf, Int32(13))
+        
+        
+        case .zip:
+            writeInt(&buf, Int32(14))
+        
+        
+        case .archive:
+            writeInt(&buf, Int32(15))
+        
+        
+        case .other:
+            writeInt(&buf, Int32(16))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePreviewKind_lift(_ buf: RustBuffer) throws -> PreviewKind {
+    return try FfiConverterTypePreviewKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePreviewKind_lower(_ value: PreviewKind) -> RustBuffer {
+    return FfiConverterTypePreviewKind.lower(value)
 }
 
 
@@ -32730,6 +38046,94 @@ public func FfiConverterTypeRuntimeProfile_lower(_ value: RuntimeProfile) -> Rus
 }
 
 
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum SearchFilterKind: Equatable, Hashable {
+    
+    case all
+    case folders
+    case photos
+    case videos
+    case documents
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SearchFilterKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSearchFilterKind: FfiConverterRustBuffer {
+    typealias SwiftType = SearchFilterKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SearchFilterKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .all
+        
+        case 2: return .folders
+        
+        case 3: return .photos
+        
+        case 4: return .videos
+        
+        case 5: return .documents
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SearchFilterKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .all:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .folders:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .photos:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .videos:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .documents:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSearchFilterKind_lift(_ buf: RustBuffer) throws -> SearchFilterKind {
+    return try FfiConverterTypeSearchFilterKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSearchFilterKind_lower(_ value: SearchFilterKind) -> RustBuffer {
+    return FfiConverterTypeSearchFilterKind.lower(value)
+}
+
+
 
 public enum ServiceError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
 
@@ -32816,6 +38220,16 @@ public enum ServiceError: Swift.Error, Equatable, Hashable, Foundation.Localized
      */
     case VaultClosed
     /**
+     * The file came through a file request or a shared folder, and the key it was sealed with
+     * cannot be read on this account. The other items are unaffected.
+     */
+    case KeyUnavailable
+    /**
+     * A newer version of the file was saved than the one this upload replaces. The upload is
+     * failed, with "stale_base_version" as its `last_error`.
+     */
+    case StaleBaseVersion
+    /**
      * The delete request was refused because the plan renews through a store, and deleting the
      * account does not stop that. Nothing was sent. Tell the person; when they go on, call the
      * `..._knowing_store_renewal` version. That gets past this refusal; others can follow, such
@@ -32887,7 +38301,9 @@ public struct FfiConverterTypeServiceError: FfiConverterRustBuffer {
             )
         case 24: return .ScreenLocked
         case 25: return .VaultClosed
-        case 26: return .StoreRenewalUnconfirmed
+        case 26: return .KeyUnavailable
+        case 27: return .StaleBaseVersion
+        case 28: return .StoreRenewalUnconfirmed
 
          default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -33006,8 +38422,16 @@ public struct FfiConverterTypeServiceError: FfiConverterRustBuffer {
             writeInt(&buf, Int32(25))
         
         
-        case .StoreRenewalUnconfirmed:
+        case .KeyUnavailable:
             writeInt(&buf, Int32(26))
+        
+        
+        case .StaleBaseVersion:
+            writeInt(&buf, Int32(27))
+        
+        
+        case .StoreRenewalUnconfirmed:
+            writeInt(&buf, Int32(28))
         
         }
     }
@@ -33058,6 +38482,8 @@ public enum ServiceErrorKind: Equatable, Hashable {
     case shareRefused
     case screenLocked
     case vaultClosed
+    case keyUnavailable
+    case staleBaseVersion
     case storeRenewalUnconfirmed
 
 
@@ -33130,7 +38556,11 @@ public struct FfiConverterTypeServiceErrorKind: FfiConverterRustBuffer {
         
         case 25: return .vaultClosed
         
-        case 26: return .storeRenewalUnconfirmed
+        case 26: return .keyUnavailable
+        
+        case 27: return .staleBaseVersion
+        
+        case 28: return .storeRenewalUnconfirmed
         
         default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -33240,8 +38670,16 @@ public struct FfiConverterTypeServiceErrorKind: FfiConverterRustBuffer {
             writeInt(&buf, Int32(25))
         
         
-        case .storeRenewalUnconfirmed:
+        case .keyUnavailable:
             writeInt(&buf, Int32(26))
+        
+        
+        case .staleBaseVersion:
+            writeInt(&buf, Int32(27))
+        
+        
+        case .storeRenewalUnconfirmed:
+            writeInt(&buf, Int32(28))
         
         }
     }
@@ -33631,6 +39069,85 @@ public func FfiConverterTypeShareFlowFfiError_lift(_ buf: RustBuffer) throws -> 
 public func FfiConverterTypeShareFlowFfiError_lower(_ value: ShareFlowFfiError) -> RustBuffer {
     return FfiConverterTypeShareFlowFfiError.lower(value)
 }
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * How the key of a folder that others share opened. `DoesNotOpen`: none of the keys shared with
+ * this account is the folder's. `FormatRefused`: the folder's keys are not in the format this
+ * device knows it has.
+ */
+
+public enum SharedFolderKey: Equatable, Hashable {
+    
+    case opened
+    case doesNotOpen
+    case formatRefused
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SharedFolderKey: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSharedFolderKey: FfiConverterRustBuffer {
+    typealias SwiftType = SharedFolderKey
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SharedFolderKey {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .opened
+        
+        case 2: return .doesNotOpen
+        
+        case 3: return .formatRefused
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SharedFolderKey, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .opened:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .doesNotOpen:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .formatRefused:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSharedFolderKey_lift(_ buf: RustBuffer) throws -> SharedFolderKey {
+    return try FfiConverterTypeSharedFolderKey.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSharedFolderKey_lower(_ value: SharedFolderKey) -> RustBuffer {
+    return FfiConverterTypeSharedFolderKey.lower(value)
+}
+
 
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
@@ -34075,6 +39592,80 @@ public func FfiConverterTypeThumbnailError_lift(_ buf: RustBuffer) throws -> Thu
 public func FfiConverterTypeThumbnailError_lower(_ value: ThumbnailError) -> RustBuffer {
     return FfiConverterTypeThumbnailError.lower(value)
 }
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum ThumbnailSizeKind: Equatable, Hashable {
+    
+    case small
+    case medium
+    case large
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension ThumbnailSizeKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeThumbnailSizeKind: FfiConverterRustBuffer {
+    typealias SwiftType = ThumbnailSizeKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ThumbnailSizeKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .small
+        
+        case 2: return .medium
+        
+        case 3: return .large
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ThumbnailSizeKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .small:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .medium:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .large:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeThumbnailSizeKind_lift(_ buf: RustBuffer) throws -> ThumbnailSizeKind {
+    return try FfiConverterTypeThumbnailSizeKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeThumbnailSizeKind_lower(_ value: ThumbnailSizeKind) -> RustBuffer {
+    return FfiConverterTypeThumbnailSizeKind.lower(value)
+}
+
 
 
 
@@ -35067,6 +40658,141 @@ public func FfiConverterCallbackInterfaceFileProgressCallback_lower(_ v: FilePro
 
 
 
+/**
+ * Persist `folder_id` durably in the device's custody memory, then answer true. False stops the
+ * flow before it uses the folder's key.
+ */
+public protocol FolderCustodyCallback: AnyObject, Sendable {
+    
+    func recordCustodySeen(folderId: String)  -> Bool
+    
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceFolderCustodyCallback {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfaceFolderCustodyCallback = UniffiVTableCallbackInterfaceFolderCustodyCallback(
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            do {
+                try FfiConverterCallbackInterfaceFolderCustodyCallback.handleMap.remove(handle: uniffiHandle)
+            } catch {
+                print("Uniffi callback interface FolderCustodyCallback: handle missing in uniffiFree")
+            }
+        },
+        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
+            do {
+                return try FfiConverterCallbackInterfaceFolderCustodyCallback.handleMap.clone(handle: uniffiHandle)
+            } catch {
+                fatalError("Uniffi callback interface FolderCustodyCallback: handle missing in uniffiClone")
+            }
+        },
+        recordCustodySeen: { (
+            uniffiHandle: UInt64,
+            folderId: RustBuffer,
+            uniffiOutReturn: UnsafeMutablePointer<Int8>,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> Bool in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceFolderCustodyCallback.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.recordCustodySeen(
+                     folderId: try FfiConverterString.lift(folderId)
+                )
+            }
+
+            
+            let writeReturn = { uniffiOutReturn.pointee = FfiConverterBool.lower($0) }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        }
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceFolderCustodyCallback> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceFolderCustodyCallback>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
+}
+
+private func uniffiCallbackInitFolderCustodyCallback() {
+    uniffi_beebeeb_uniffi_fn_init_callback_vtable_foldercustodycallback(UniffiCallbackInterfaceFolderCustodyCallback.vtablePtr)
+}
+
+// FfiConverter protocol for callback interfaces
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterCallbackInterfaceFolderCustodyCallback {
+    fileprivate static let handleMap = UniffiHandleMap<FolderCustodyCallback>()
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+extension FfiConverterCallbackInterfaceFolderCustodyCallback : FfiConverter {
+    typealias SwiftType = FolderCustodyCallback
+    typealias FfiType = UInt64
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lift(_ handle: UInt64) throws -> SwiftType {
+        try handleMap.get(handle: handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lower(_ v: SwiftType) -> UInt64 {
+        return handleMap.insert(obj: v)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func write(_ v: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(v))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceFolderCustodyCallback_lift(_ handle: UInt64) throws -> FolderCustodyCallback {
+    return try FfiConverterCallbackInterfaceFolderCustodyCallback.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceFolderCustodyCallback_lower(_ v: FolderCustodyCallback) -> UInt64 {
+    return FfiConverterCallbackInterfaceFolderCustodyCallback.lower(v)
+}
+
+
+
+
 public protocol ImageCodecCallback: AnyObject, Sendable {
     
     func encode(sourcePath: String, maxDimension: UInt32, quality: Float, format: String)  -> Data?
@@ -35845,6 +41571,30 @@ fileprivate struct FfiConverterOptionUInt32: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionInt32: FfiConverterRustBuffer {
+    typealias SwiftType = Int32?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterInt32.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterInt32.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionUInt64: FfiConverterRustBuffer {
     typealias SwiftType = UInt64?
 
@@ -36445,6 +42195,54 @@ fileprivate struct FfiConverterOptionTypeDirectGeometryDto: FfiConverterRustBuff
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeDownloadEventData: FfiConverterRustBuffer {
+    typealias SwiftType = DownloadEventData?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeDownloadEventData.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeDownloadEventData.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeDuplicateData: FfiConverterRustBuffer {
+    typealias SwiftType = DuplicateData?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeDuplicateData.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeDuplicateData.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeEncryptedChunkDto: FfiConverterRustBuffer {
     typealias SwiftType = EncryptedChunkDto?
 
@@ -36613,6 +42411,30 @@ fileprivate struct FfiConverterOptionTypePasskeyPromptResult: FfiConverterRustBu
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypePlanAnswer: FfiConverterRustBuffer {
+    typealias SwiftType = PlanAnswer?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypePlanAnswer.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypePlanAnswer.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeRequestRenameTarget: FfiConverterRustBuffer {
     typealias SwiftType = RequestRenameTarget?
 
@@ -36653,6 +42475,78 @@ fileprivate struct FfiConverterOptionTypeSignupCreatedFfi: FfiConverterRustBuffe
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeSignupCreatedFfi.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeUploadEventData: FfiConverterRustBuffer {
+    typealias SwiftType = UploadEventData?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeUploadEventData.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeUploadEventData.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeVersionData: FfiConverterRustBuffer {
+    typealias SwiftType = VersionData?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeVersionData.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeVersionData.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeAccountStepAnswer: FfiConverterRustBuffer {
+    typealias SwiftType = AccountStepAnswer?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeAccountStepAnswer.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeAccountStepAnswer.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -36725,6 +42619,30 @@ fileprivate struct FfiConverterOptionTypeBreachVerdictDto: FfiConverterRustBuffe
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeBreachVerdictDto.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeKeyEntryStatus: FfiConverterRustBuffer {
+    typealias SwiftType = KeyEntryStatus?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeKeyEntryStatus.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeKeyEntryStatus.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -37950,6 +43868,81 @@ fileprivate struct FfiConverterSequenceTypeFileProviderItemData: FfiConverterRus
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeFileRequestData: FfiConverterRustBuffer {
+    typealias SwiftType = [FileRequestData]
+
+    public static func write(_ value: [FileRequestData], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFileRequestData.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FileRequestData] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FileRequestData]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFileRequestData.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeFileVersionData: FfiConverterRustBuffer {
+    typealias SwiftType = [FileVersionData]
+
+    public static func write(_ value: [FileVersionData], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFileVersionData.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FileVersionData] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FileVersionData]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFileVersionData.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeFolderActivityData: FfiConverterRustBuffer {
+    typealias SwiftType = [FolderActivityData]
+
+    public static func write(_ value: [FolderActivityData], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFolderActivityData.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FolderActivityData] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FolderActivityData]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFolderActivityData.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeLegacyFolderKeyRow: FfiConverterRustBuffer {
     typealias SwiftType = [LegacyFolderKeyRow]
 
@@ -38017,6 +44010,31 @@ fileprivate struct FfiConverterSequenceTypePendingDeviceLinkData: FfiConverterRu
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypePendingDeviceLinkData.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypePhotoDayData: FfiConverterRustBuffer {
+    typealias SwiftType = [PhotoDayData]
+
+    public static func write(_ value: [PhotoDayData], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePhotoDayData.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PhotoDayData] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PhotoDayData]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePhotoDayData.read(from: &buf))
         }
         return seq
     }
@@ -38175,6 +44193,81 @@ fileprivate struct FfiConverterSequenceTypeShardRefDto: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeShareInviteData: FfiConverterRustBuffer {
+    typealias SwiftType = [ShareInviteData]
+
+    public static func write(_ value: [ShareInviteData], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeShareInviteData.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ShareInviteData] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ShareInviteData]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeShareInviteData.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeShareLinkData: FfiConverterRustBuffer {
+    typealias SwiftType = [ShareLinkData]
+
+    public static func write(_ value: [ShareLinkData], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeShareLinkData.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ShareLinkData] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ShareLinkData]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeShareLinkData.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeThumbnailStepData: FfiConverterRustBuffer {
+    typealias SwiftType = [ThumbnailStepData]
+
+    public static func write(_ value: [ThumbnailStepData], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeThumbnailStepData.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ThumbnailStepData] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ThumbnailStepData]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeThumbnailStepData.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeUploadData: FfiConverterRustBuffer {
     typealias SwiftType = [UploadData]
 
@@ -38319,6 +44412,32 @@ fileprivate struct FfiConverterSequenceSequenceTypeBackupMergeEntry: FfiConverte
             seq.append(try FfiConverterSequenceTypeBackupMergeEntry.read(from: &buf))
         }
         return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterDictionaryStringString: FfiConverterRustBuffer {
+    public static func write(_ value: [String: String], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for (key, value) in value {
+            FfiConverterString.write(key, into: &buf)
+            FfiConverterString.write(value, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [String: String] {
+        let len: Int32 = try readInt(&buf)
+        var dict = [String: String]()
+        dict.reserveCapacity(Int(len))
+        for _ in 0..<len {
+            let key = try FfiConverterString.read(from: &buf)
+            let value = try FfiConverterString.read(from: &buf)
+            dict[key] = value
+        }
+        return dict
     }
 }
 
@@ -39013,6 +45132,16 @@ public func accountSigninIsDeviceRevoked(status: UInt16, bodyJson: String) -> Bo
 })
 }
 /**
+ * From the body of the signed-in `GET /api/v1/onboarding`; `None` when nothing has to come first.
+ */
+public func accountStep(documentJson: String) -> AccountStepAnswer?  {
+    return try!  FfiConverterOptionTypeAccountStepAnswer.lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_account_step(
+        FfiConverterString.lower(documentJson),$0
+    )
+})
+}
+/**
  * A count as the archive words show it (`1,234`).
  */
 public func archiveCountLabel(n: UInt64) -> String  {
@@ -39459,6 +45588,127 @@ public func normalizeEmail(raw: String) -> String  {
 })
 }
 /**
+ * `extension` counts for [`NewItemKind::Text`] only. `taken` holds the
+ * sibling names the new name may not repeat.
+ */
+public func checkNewName(name: String, `extension`: String?, kind: NewItemKind, taken: [String]) -> NewNameCheck  {
+    return try!  FfiConverterTypeNewNameCheck_lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_check_new_name(
+        FfiConverterString.lower(name),
+        FfiConverterOptionString.lower(`extension`),
+        FfiConverterTypeNewItemKind_lower(kind),
+        FfiConverterSequenceString.lower(taken),$0
+    )
+})
+}
+/**
+ * "Keep both": the name with ` (2)`, ` (3)`, ... that no sibling in `taken` has.
+ */
+public func keepBothName(name: String, isFolder: Bool, taken: [String]) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_keep_both_name(
+        FfiConverterString.lower(name),
+        FfiConverterBool.lower(isFolder),
+        FfiConverterSequenceString.lower(taken),$0
+    )
+})
+}
+/**
+ * Whether the app may change a folder: not one a service manages.
+ */
+public func mayTouchFolder(managedBy: String?) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_may_touch_folder(
+        FfiConverterOptionString.lower(managedBy),$0
+    )
+})
+}
+/**
+ * By name and stored type. The text after the last dot is the extension; a
+ * name without a dot (`Dockerfile`) is its own.
+ */
+public func previewKind(name: String, mime: String?) -> PreviewKind  {
+    return try!  FfiConverterTypePreviewKind_lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_preview_kind(
+        FfiConverterString.lower(name),
+        FfiConverterOptionString.lower(mime),$0
+    )
+})
+}
+public func previewLimits() -> PreviewLimits  {
+    return try!  FfiConverterTypePreviewLimits_lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_preview_limits($0
+    )
+})
+}
+/**
+ * What the phone makes: small and medium keep one quality and get narrower,
+ * large keeps its width and gives up quality.
+ */
+public func thumbnailPolicy(size: ThumbnailSizeKind) -> ThumbnailPolicyData  {
+    return try!  FfiConverterTypeThumbnailPolicyData_lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_thumbnail_policy(
+        FfiConverterTypeThumbnailSizeKind_lower(size),$0
+    )
+})
+}
+public func keyOwnerCheck(storedOwner: String?, sessionUser: String) -> KeyOwnerCheck  {
+    return try!  FfiConverterTypeKeyOwnerCheck_lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_key_owner_check(
+        FfiConverterOptionString.lower(storedOwner),
+        FfiConverterString.lower(sessionUser),$0
+    )
+})
+}
+public func keyOwnerProof(check: KeyOwnerCheck) -> KeyOwnerProof  {
+    return try!  FfiConverterTypeKeyOwnerProof_lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_key_owner_proof(
+        FfiConverterTypeKeyOwnerCheck_lower(check),$0
+    )
+})
+}
+/**
+ * The request to send for `check`; the recovery check never leaves core for an unproven key.
+ */
+public func keyOwnerRequest(check: KeyOwnerCheck, key: MasterKeyHandle, sessionUser: String)throws  -> AuthHttpRequest  {
+    return try  FfiConverterTypeAuthHttpRequest_lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
+    uniffi_beebeeb_uniffi_fn_func_key_owner_request(
+        FfiConverterTypeKeyOwnerCheck_lower(check),
+        FfiConverterTypeMasterKeyHandle_lower(key),
+        FfiConverterString.lower(sessionUser),$0
+    )
+})
+}
+public func keyOwnerVerdict(check: KeyOwnerCheck, key: MasterKeyHandle, response: AuthHttpResponse)throws  -> KeyOwnerVerdict  {
+    return try  FfiConverterTypeKeyOwnerVerdict_lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
+    uniffi_beebeeb_uniffi_fn_func_key_owner_verdict(
+        FfiConverterTypeKeyOwnerCheck_lower(check),
+        FfiConverterTypeMasterKeyHandle_lower(key),
+        FfiConverterTypeAuthHttpResponse_lower(response),$0
+    )
+})
+}
+/**
+ * The text to show as the QR; `None` when `code` is not the server's six digits.
+ */
+public func linkingPayload(code: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_linking_payload(
+        FfiConverterString.lower(code),$0
+    )
+})
+}
+/**
+ * The six digits to join with, from a scanned or typed text; `None` when it holds none.
+ */
+public func parseLinkingPayload(scanned: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_parse_linking_payload(
+        FfiConverterString.lower(scanned),$0
+    )
+})
+}
+/**
  * The request for the public plan catalog.
  */
 public func catalogRequest() -> AuthHttpRequest  {
@@ -39646,6 +45896,28 @@ public func passkeyWrapVaultKey(prfOutput: Data, masterKey: MasterKeyHandle)thro
     uniffi_beebeeb_uniffi_fn_func_passkey_wrap_vault_key(
         FfiConverterData.lower(prfOutput),
         FfiConverterTypeMasterKeyHandle_lower(masterKey),$0
+    )
+})
+}
+/**
+ * From the bodies of `GET /api/v1/onboarding` (`document`) and `GET /api/v1/billing/subscription`;
+ * pass what answered. `None` means neither says anything usable: keep the last answer.
+ */
+public func planAnswer(document: String?, subscription: String?) -> PlanAnswer?  {
+    return try!  FfiConverterOptionTypePlanAnswer.lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_plan_answer(
+        FfiConverterOptionString.lower(document),
+        FfiConverterOptionString.lower(subscription),$0
+    )
+})
+}
+/**
+ * The sentence for a plan refusal code (`ShareRefused { code }`); `None` for any other code.
+ */
+public func planRefusal(code: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_plan_refusal(
+        FfiConverterString.lower(code),$0
     )
 })
 }
@@ -40117,6 +46389,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_func_account_signin_is_device_revoked() != 59049) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_func_account_step() != 50856) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_func_archive_count_label() != 23591) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -40225,6 +46500,42 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_func_normalize_email() != 54107) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_func_check_new_name() != 45809) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_keep_both_name() != 1646) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_may_touch_folder() != 9745) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_preview_kind() != 34264) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_preview_limits() != 57402) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_thumbnail_policy() != 55369) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_key_owner_check() != 23824) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_key_owner_proof() != 43600) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_key_owner_request() != 55177) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_key_owner_verdict() != 1339) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_linking_payload() != 13715) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_parse_linking_payload() != 14109) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_func_catalog_request() != 43284) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -40274,6 +46585,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_func_passkey_wrap_vault_key() != 37439) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_plan_answer() != 55157) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_plan_refusal() != 60427) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_func_records_after_wipe() != 20309) {
@@ -40534,7 +46851,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_open_legacy_child_key() != 30594) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_open_photo_preview() != 857) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_seal_folder_actor_name() != 60487) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_seal_photo_preview() != 46109) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_unwrap_folder_child() != 38035) {
@@ -41161,6 +47484,33 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_chunkdecryptorhandle_version_id() != 33210) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_keyentryflowhandle_abandon() != 61218) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_keyentryflowhandle_resume() != 6628) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_keyentryflowhandle_reveal() != 53496) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_keyentryflowhandle_status() != 46680) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_keyentryflowhandle_store_draft() != 38863) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_keyentryflowhandle_store_words() != 33221) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_linkingsession_agree() != 32568) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_linkingsession_open() != 24683) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_linkingsession_public_key() != 42020) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_liverules_closed() != 577) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -41177,6 +47527,27 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_liverules_silent() != 22652) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_lockflowhandle_lock() != 58337) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_lockflowhandle_lock_after_away() != 4137) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_lockflowhandle_password_checked() != 45798) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_lockflowhandle_platform_verified() != 25506) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_lockflowhandle_session_ended() != 36905) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_lockflowhandle_signed_out() != 61850) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_lockflowhandle_state() != 45800) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_backupeventstreamhandle_next() != 41001) {
@@ -41237,6 +47608,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_servicecoordinatorhandle_start() != 63986) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_receivedlinkhandle_download() != 31934) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_receivedlinkhandle_open() != 16944) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_recordsrun_answer() != 59745) {
@@ -41413,6 +47790,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_sign_out_this_app() != 21684) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_received_link() != 15715) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_archives() != 21689) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -41452,6 +47832,15 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_load_session() != 17813) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_send() != 41837) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_send_with_token() != 36566) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_session_revoked() != 36544) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_settings() != 30271) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -41476,22 +47865,55 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_filepagehandle_records() != 45978) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_create_folder() != 3407) {
+    if (uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_check_name_in() != 29987) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_children_page() != 8622) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_conflict_state() != 25824) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_create_folder() != 8886) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_delete_entries_forever() != 24287) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_delete_forever() != 41752) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_duplicate() != 32562) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_empty_trash() != 9789) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_get() != 33560) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_get_shared() != 4930) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_keep_both_name_in() != 59033) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_list_page() != 41559) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_move_entry() != 24301) {
+    if (uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_move_entry() != 5852) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_rename() != 51185) {
+    if (uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_photo_days() != 20440) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_photos_page() != 64758) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_remember() != 24653) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_rename() != 28629) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_restore() != 49470) {
@@ -41500,7 +47922,22 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_restore_version() != 3454) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_search_page() != 49303) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_shared_folder_page() != 48239) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_storage_by_kind() != 58198) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_storage_usage() != 54763) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_trash() != 20879) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_fileservicehandle_versions() != 50109) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_searchservicehandle_index_page() != 40032) {
@@ -41593,16 +48030,73 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_settingsservicehandle_set_version_history() != 35932) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_method_contactservicehandle_accept() != 40123) {
+    if (uniffi_beebeeb_uniffi_checksum_method_contactservicehandle_accept() != 20309) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_contactservicehandle_accept_sender() != 11625) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_contactservicehandle_observe() != 53748) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_answer_invite() != 16249) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_close_file_request() != 38091) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_create_file_request() != 571) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_create_folder_invite() != 44070) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_create_folder_link() != 42560) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_create_invite() != 7505) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_create_link() != 59493) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_file_requests() != 29395) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_folder_activity() != 44689) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_folder_links() != 50784) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_incoming_invites() != 11305) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_my_links() != 49293) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_remove_invite() != 24679) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_revoke_folder_link() != 45913) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_revoke_link() != 35868) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_sent_invites() != 25399) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_set_invite_permission() != 13412) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_shared_names() != 29337) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_downloadeventstreamhandle_next() != 53361) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_downloadservicehandle_open_sealed_file() != 30386) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_downloadservicehandle_cancel() != 57975) {
@@ -41611,7 +48105,22 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_downloadservicehandle_clear_cache() != 41907) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_downloadservicehandle_events() != 29201) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_downloadservicehandle_open() != 16739) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_downloadservicehandle_range_reader() != 7731) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_downloadservicehandle_read_range() != 2019) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_downloadservicehandle_save_to() != 56160) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_rangereaderhandle_read() != 61878) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_thumbnailservicehandle_clear() != 41568) {
@@ -41623,13 +48132,31 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_thumbnailservicehandle_get() != 39173) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_method_thumbnailservicehandle_run_next() != 42806) {
+    if (uniffi_beebeeb_uniffi_checksum_method_thumbnailservicehandle_run_next() != 35207) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_cancel() != 49349) {
+    if (uniffi_beebeeb_uniffi_checksum_method_thumbnailservicehandle_run_next_own() != 35565) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_uploadeventstreamhandle_next() != 6371) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_publish_all_keys() != 37793) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_waiting_key_count() != 8075) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_cancel() != 34743) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_enqueue() != 38546) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_enqueue_replacement() != 42721) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_events() != 49150) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_list() != 35362) {
@@ -41638,10 +48165,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_pause() != 62124) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_publish_pending() != 51773) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_resume() != 19695) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_run_next() != 45328) {
+    if (uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_retry() != 1090) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_uploadservicehandle_run_next() != 16993) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_createlinkflow_on_response() != 32540) {
@@ -41752,6 +48285,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_evaluate() != 35119) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_key_entry_draft() != 9219) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_on_breach_response() != 37021) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -41773,6 +48309,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_phrase_words() != 24400) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_pilot_key_required() != 7952) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_register_start() != 1718) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -41783,6 +48322,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_set_password() != 29111) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_set_pilot_key() != 50425) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_terms_request() != 38757) {
@@ -41917,7 +48459,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_constructor_chunkdecryptorhandle_from_file() != 593) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_constructor_keyentryflowhandle_new() != 58758) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_constructor_linkingsession_new() != 61248) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_constructor_liverules_new() != 34366) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_constructor_lockflowhandle_at_start() != 55869) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_constructor_recordsrun_new() != 44284) {
@@ -42004,6 +48555,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_secretstorecallback_authorize_access() != 58143) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_foldercustodycallback_record_custody_seen() != 57005) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_chunktransport_upload_file() != 13271) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -42023,6 +48577,7 @@ private let initializationResult: InitializationResult = {
     uniffiCallbackInitChunkTransport()
     uniffiCallbackInitDomainNotifierCallback()
     uniffiCallbackInitFileProgressCallback()
+    uniffiCallbackInitFolderCustodyCallback()
     uniffiCallbackInitImageCodecCallback()
     uniffiCallbackInitPasskeyPrompt()
     uniffiCallbackInitPlatformTransferCancellerCallback()
