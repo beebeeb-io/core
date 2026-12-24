@@ -12,6 +12,7 @@ use beebeeb_core::recovery;
 use beebeeb_types::{CipherSuite, EncryptedBlob};
 
 uniffi::setup_scaffolding!();
+mod account_continue;
 mod account_flows;
 mod account_key_flows;
 mod account_keys;

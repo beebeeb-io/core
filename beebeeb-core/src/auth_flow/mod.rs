@@ -34,6 +34,7 @@ use base64::Engine;
 use zeroize::Zeroizing;
 
 pub mod account_signin;
+pub mod continue_as;
 pub mod device;
 pub mod key_copy;
 pub mod key_proof_flow;
