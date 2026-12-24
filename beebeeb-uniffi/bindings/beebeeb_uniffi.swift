@@ -9751,6 +9751,164 @@ public func FfiConverterTypeFolderShareFlow_lower(_ value: FolderShareFlow) -> U
 
 
 /**
+ * Asks the server for the session of the new app, on the session of the holder. `invalid_input`
+ * when the app, the device name or the account id is refused before anything is sent.
+ */
+public protocol HandOverFlowProtocol: AnyObject, Sendable {
+    
+    /**
+     * The next request, a session handed over, or a session to discard with `end` and `token`.
+     */
+    func onResponse(response: AuthHttpResponse) throws  -> HandOverStepFfi
+    
+    /**
+     * The first request (once), on the holder's session.
+     */
+    func start() throws  -> AuthHttpRequest
+    
+}
+/**
+ * Asks the server for the session of the new app, on the session of the holder. `invalid_input`
+ * when the app, the device name or the account id is refused before anything is sent.
+ */
+open class HandOverFlow: HandOverFlowProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_beebeeb_uniffi_fn_clone_handoverflow(self.handle, $0) }
+    }
+public convenience init(app: String, deviceName: String, accountId: String, masterKey: MasterKeyHandle)throws  {
+    let handle =
+        try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_constructor_handoverflow_new(
+        FfiConverterString.lower(app),
+        FfiConverterString.lower(deviceName),
+        FfiConverterString.lower(accountId),
+        FfiConverterTypeMasterKeyHandle_lower(masterKey),$0
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_beebeeb_uniffi_fn_free_handoverflow(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * The next request, a session handed over, or a session to discard with `end` and `token`.
+     */
+open func onResponse(response: AuthHttpResponse)throws  -> HandOverStepFfi  {
+    return try  FfiConverterTypeHandOverStepFfi_lift(try rustCallWithError(FfiConverterTypeContinueErrorFfi_lift) {
+    uniffi_beebeeb_uniffi_fn_method_handoverflow_on_response(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeAuthHttpResponse_lower(response),$0
+    )
+})
+}
+    
+    /**
+     * The first request (once), on the holder's session.
+     */
+open func start()throws  -> AuthHttpRequest  {
+    return try  FfiConverterTypeAuthHttpRequest_lift(try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_handoverflow_start(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHandOverFlow: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = HandOverFlow
+
+    public static func lift(_ handle: UInt64) throws -> HandOverFlow {
+        return HandOverFlow(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: HandOverFlow) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HandOverFlow {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: HandOverFlow, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHandOverFlow_lift(_ handle: UInt64) throws -> HandOverFlow {
+    return try FfiConverterTypeHandOverFlow.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHandOverFlow_lower(_ value: HandOverFlow) -> UInt64 {
+    return FfiConverterTypeHandOverFlow.lower(value)
+}
+
+
+
+
+
+
+/**
  * One call at a time; a new one drops the one before. Drive it from ONE sequence.
  */
 public protocol KeyEntryFlowHandleProtocol: AnyObject, Sendable {
@@ -12040,6 +12198,7 @@ public protocol NativeClientHandleProtocol: AnyObject, Sendable {
      * Call it again with each new token. With the same account and key the generation stays and all work goes on, on
      * the new token. Another account or another key is a new generation, and work of the session before it ends.
      *
+     * The lock stays as it is: a locked screen stays locked, and a fresh adopt with nobody signed in opens it.
      * `InvalidInput`: an empty account or token, or a key handle that was cleared. `VaultClosed` on a closed vault.
      */
     func adoptSession(accountId: String, token: String, masterKey: MasterKeyHandle) throws  -> UInt64
@@ -12086,6 +12245,14 @@ public protocol NativeClientHandleProtocol: AnyObject, Sendable {
     func loadSession(expectedUser: String, appId: String) throws  -> Bool
     
     /**
+     * Locks the screen of a session that the app keeps itself ("Lock now"), whatever app lock says. No store is asked
+     * and `secret_access` is not called. The session, the key and the work stay: [`Self::product_key`],
+     * [`Self::records_key`], [`Self::person_session`] and the other calls of a person answer `ScreenLocked`, and
+     * [`Self::work_files`] goes on. `Unavailable` from a closed or signed-out app, where the lock does not change.
+     */
+    func lockScreen() throws 
+    
+    /**
      * Core's request door (`Client::send_flow`) for the step flows' requests.
      */
     func send(request: AuthHttpRequest) throws  -> AuthHttpResponse
@@ -12111,6 +12278,13 @@ public protocol NativeClientHandleProtocol: AnyObject, Sendable {
     func sync(storePath: String, deviceId: String) throws  -> SyncServiceHandle
     
     func thumbnails(store: StoreHandle, codec: ImageCodecCallback, cacheRoot: String, cacheLimitBytes: UInt64, platformName: String, deviceId: String, product: String) throws  -> ThumbnailServiceHandle
+    
+    /**
+     * Opens the screen of a session that the app keeps itself on the host's statement that the operating system
+     * verified the current user. No store is asked and `secret_access` is not called. Only from `ScreenLocked`; it
+     * never opens a closed vault or a signed-out app (`Unavailable`).
+     */
+    func unlockScreenPlatformVerified() throws 
     
     func uploads(store: StoreHandle, stagingRoot: String, deviceId: String, product: String) throws  -> UploadServiceHandle
     
@@ -12312,6 +12486,7 @@ open func archives(downloads: DownloadServiceHandle, uploads: UploadServiceHandl
      * Call it again with each new token. With the same account and key the generation stays and all work goes on, on
      * the new token. Another account or another key is a new generation, and work of the session before it ends.
      *
+     * The lock stays as it is: a locked screen stays locked, and a fresh adopt with nobody signed in opens it.
      * `InvalidInput`: an empty account or token, or a key handle that was cleared. `VaultClosed` on a closed vault.
      */
 open func adoptSession(accountId: String, token: String, masterKey: MasterKeyHandle)throws  -> UInt64  {
@@ -12439,6 +12614,19 @@ open func loadSession(expectedUser: String, appId: String)throws  -> Bool  {
 }
     
     /**
+     * Locks the screen of a session that the app keeps itself ("Lock now"), whatever app lock says. No store is asked
+     * and `secret_access` is not called. The session, the key and the work stay: [`Self::product_key`],
+     * [`Self::records_key`], [`Self::person_session`] and the other calls of a person answer `ScreenLocked`, and
+     * [`Self::work_files`] goes on. `Unavailable` from a closed or signed-out app, where the lock does not change.
+     */
+open func lockScreen()throws   {try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_lock_screen(
+            self.uniffiCloneHandle(),$0
+    )
+}
+}
+    
+    /**
      * Core's request door (`Client::send_flow`) for the step flows' requests.
      */
 open func send(request: AuthHttpRequest)throws  -> AuthHttpResponse  {
@@ -12518,6 +12706,18 @@ open func thumbnails(store: StoreHandle, codec: ImageCodecCallback, cacheRoot: S
         FfiConverterString.lower(product),$0
     )
 })
+}
+    
+    /**
+     * Opens the screen of a session that the app keeps itself on the host's statement that the operating system
+     * verified the current user. No store is asked and `secret_access` is not called. Only from `ScreenLocked`; it
+     * never opens a closed vault or a signed-out app (`Unavailable`).
+     */
+open func unlockScreenPlatformVerified()throws   {try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_unlock_screen_platform_verified(
+            self.uniffiCloneHandle(),$0
+    )
+}
 }
     
 open func uploads(store: StoreHandle, stagingRoot: String, deviceId: String, product: String)throws  -> UploadServiceHandle  {
@@ -18035,6 +18235,180 @@ public func FfiConverterTypeSyncServiceHandle_lift(_ handle: UInt64) throws -> S
 #endif
 public func FfiConverterTypeSyncServiceHandle_lower(_ value: SyncServiceHandle) -> UInt64 {
     return FfiConverterTypeSyncServiceHandle.lower(value)
+}
+
+
+
+
+
+
+/**
+ * Checks the new session against the account the person saw and proves the key on it.
+ */
+public protocol TakeOverFlowProtocol: AnyObject, Sendable {
+    
+    /**
+     * No answer came, or the person stopped: the request that ends the new session, or none when
+     * nothing is left to end.
+     */
+    func giveUp()  -> AuthHttpRequest?
+    
+    /**
+     * The next request, that it is signed in, or that it failed and must be ended with `end`.
+     */
+    func onResponse(response: AuthHttpResponse)  -> TakeOverStepFfi
+    
+    /**
+     * The first request (once), on the new session: `GET /api/v1/auth/me`. `invalid_input` when
+     * the key handle was cleared.
+     */
+    func start() throws  -> AuthHttpRequest
+    
+}
+/**
+ * Checks the new session against the account the person saw and proves the key on it.
+ */
+open class TakeOverFlow: TakeOverFlowProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_beebeeb_uniffi_fn_clone_takeoverflow(self.handle, $0) }
+    }
+public convenience init(accountId: String, masterKey: MasterKeyHandle) {
+    let handle =
+        try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_constructor_takeoverflow_new(
+        FfiConverterString.lower(accountId),
+        FfiConverterTypeMasterKeyHandle_lower(masterKey),$0
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_beebeeb_uniffi_fn_free_takeoverflow(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * No answer came, or the person stopped: the request that ends the new session, or none when
+     * nothing is left to end.
+     */
+open func giveUp() -> AuthHttpRequest?  {
+    return try!  FfiConverterOptionTypeAuthHttpRequest.lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_method_takeoverflow_give_up(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * The next request, that it is signed in, or that it failed and must be ended with `end`.
+     */
+open func onResponse(response: AuthHttpResponse) -> TakeOverStepFfi  {
+    return try!  FfiConverterTypeTakeOverStepFfi_lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_method_takeoverflow_on_response(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeAuthHttpResponse_lower(response),$0
+    )
+})
+}
+    
+    /**
+     * The first request (once), on the new session: `GET /api/v1/auth/me`. `invalid_input` when
+     * the key handle was cleared.
+     */
+open func start()throws  -> AuthHttpRequest  {
+    return try  FfiConverterTypeAuthHttpRequest_lift(try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_takeoverflow_start(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTakeOverFlow: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = TakeOverFlow
+
+    public static func lift(_ handle: UInt64) throws -> TakeOverFlow {
+        return TakeOverFlow(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: TakeOverFlow) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TakeOverFlow {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: TakeOverFlow, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTakeOverFlow_lift(_ handle: UInt64) throws -> TakeOverFlow {
+    return try FfiConverterTypeTakeOverFlow.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTakeOverFlow_lower(_ value: TakeOverFlow) -> UInt64 {
+    return FfiConverterTypeTakeOverFlow.lower(value)
 }
 
 
@@ -26928,6 +27302,68 @@ public func FfiConverterTypeNewNameCheck_lower(_ value: NewNameCheck) -> RustBuf
 }
 
 
+public struct NewSessionFfi: Equatable, Hashable {
+    public var sessionId: String
+    public var token: String
+    public var accountId: String
+    public var email: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(sessionId: String, token: String, accountId: String, email: String) {
+        self.sessionId = sessionId
+        self.token = token
+        self.accountId = accountId
+        self.email = email
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension NewSessionFfi: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNewSessionFfi: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NewSessionFfi {
+        return
+            try NewSessionFfi(
+                sessionId: FfiConverterString.read(from: &buf), 
+                token: FfiConverterString.read(from: &buf), 
+                accountId: FfiConverterString.read(from: &buf), 
+                email: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: NewSessionFfi, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.sessionId, into: &buf)
+        FfiConverterString.write(value.token, into: &buf)
+        FfiConverterString.write(value.accountId, into: &buf)
+        FfiConverterString.write(value.email, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNewSessionFfi_lift(_ buf: RustBuffer) throws -> NewSessionFfi {
+    return try FfiConverterTypeNewSessionFfi.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNewSessionFfi_lower(_ value: NewSessionFfi) -> RustBuffer {
+    return FfiConverterTypeNewSessionFfi.lower(value)
+}
+
+
 public struct ObservedNodeDto: Equatable, Hashable {
     public var idx: UInt32
     public var brightness: Float
@@ -33381,6 +33817,149 @@ public func FfiConverterTypeCeremonyStepDto_lower(_ value: CeremonyStepDto) -> R
 
 
 
+/**
+ * Why a continue-as did not end signed in: one case per code of `APPS-continue.md`. An error
+ * ends a flow; a new try is a new object.
+ */
+public enum ContinueErrorFfi: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    case SessionRefused
+    case ContinueNotOffered
+    case ProductOff
+    case CallerNotProven
+    case AccountSuspended
+    case AccountDeleted
+    case RateLimited(retryAfterSecs: UInt64
+    )
+    case OtherAccount
+    case WrongKey
+    case Unexpected
+
+    
+    /**
+     * The snake_case code of the error (`session_refused`, `rate_limited`, …).
+     */
+public func code() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_method_continueerrorffi_code(
+            FfiConverterTypeContinueErrorFfi_lower(self),$0
+    )
+})
+}
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension ContinueErrorFfi: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeContinueErrorFfi: FfiConverterRustBuffer {
+    typealias SwiftType = ContinueErrorFfi
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ContinueErrorFfi {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .SessionRefused
+        case 2: return .ContinueNotOffered
+        case 3: return .ProductOff
+        case 4: return .CallerNotProven
+        case 5: return .AccountSuspended
+        case 6: return .AccountDeleted
+        case 7: return .RateLimited(
+            retryAfterSecs: try FfiConverterUInt64.read(from: &buf)
+            )
+        case 8: return .OtherAccount
+        case 9: return .WrongKey
+        case 10: return .Unexpected
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ContinueErrorFfi, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case .SessionRefused:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .ContinueNotOffered:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .ProductOff:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .CallerNotProven:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .AccountSuspended:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .AccountDeleted:
+            writeInt(&buf, Int32(6))
+        
+        
+        case let .RateLimited(retryAfterSecs):
+            writeInt(&buf, Int32(7))
+            FfiConverterUInt64.write(retryAfterSecs, into: &buf)
+            
+        
+        case .OtherAccount:
+            writeInt(&buf, Int32(8))
+        
+        
+        case .WrongKey:
+            writeInt(&buf, Int32(9))
+        
+        
+        case .Unexpected:
+            writeInt(&buf, Int32(10))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeContinueErrorFfi_lift(_ buf: RustBuffer) throws -> ContinueErrorFfi {
+    return try FfiConverterTypeContinueErrorFfi.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeContinueErrorFfi_lower(_ value: ContinueErrorFfi) -> RustBuffer {
+    return FfiConverterTypeContinueErrorFfi.lower(value)
+}
+
+
 public enum CryptoError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
 
     
@@ -35356,6 +35935,91 @@ public func FfiConverterTypeFolderStepFfi_lift(_ buf: RustBuffer) throws -> Fold
 #endif
 public func FfiConverterTypeFolderStepFfi_lower(_ value: FolderStepFfi) -> RustBuffer {
     return FfiConverterTypeFolderStepFfi.lower(value)
+}
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum HandOverStepFfi: Equatable, Hashable {
+    
+    case send(request: AuthHttpRequest
+    )
+    case handed(session: NewSessionFfi
+    )
+    case discard(token: String, end: AuthHttpRequest, error: ContinueErrorFfi
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension HandOverStepFfi: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHandOverStepFfi: FfiConverterRustBuffer {
+    typealias SwiftType = HandOverStepFfi
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HandOverStepFfi {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .send(request: try FfiConverterTypeAuthHttpRequest.read(from: &buf)
+        )
+        
+        case 2: return .handed(session: try FfiConverterTypeNewSessionFfi.read(from: &buf)
+        )
+        
+        case 3: return .discard(token: try FfiConverterString.read(from: &buf), end: try FfiConverterTypeAuthHttpRequest.read(from: &buf), error: try FfiConverterTypeContinueErrorFfi.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: HandOverStepFfi, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .send(request):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypeAuthHttpRequest.write(request, into: &buf)
+            
+        
+        case let .handed(session):
+            writeInt(&buf, Int32(2))
+            FfiConverterTypeNewSessionFfi.write(session, into: &buf)
+            
+        
+        case let .discard(token,end,error):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(token, into: &buf)
+            FfiConverterTypeAuthHttpRequest.write(end, into: &buf)
+            FfiConverterTypeContinueErrorFfi.write(error, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHandOverStepFfi_lift(_ buf: RustBuffer) throws -> HandOverStepFfi {
+    return try FfiConverterTypeHandOverStepFfi.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHandOverStepFfi_lower(_ value: HandOverStepFfi) -> RustBuffer {
+    return FfiConverterTypeHandOverStepFfi.lower(value)
 }
 
 
@@ -39484,6 +40148,93 @@ public func FfiConverterTypeStepUpStepFfi_lift(_ buf: RustBuffer) throws -> Step
 #endif
 public func FfiConverterTypeStepUpStepFfi_lower(_ value: StepUpStepFfi) -> RustBuffer {
     return FfiConverterTypeStepUpStepFfi.lower(value)
+}
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum TakeOverStepFfi: Equatable, Hashable {
+    
+    case send(request: AuthHttpRequest
+    )
+    /**
+     * The key belongs to this account and the session is good. Store both now.
+     */
+    case signedIn
+    /**
+     * Send `end` on the new session, whatever comes back, forget token and key, then show `error`.
+     */
+    case failed(end: AuthHttpRequest, error: ContinueErrorFfi
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension TakeOverStepFfi: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTakeOverStepFfi: FfiConverterRustBuffer {
+    typealias SwiftType = TakeOverStepFfi
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TakeOverStepFfi {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .send(request: try FfiConverterTypeAuthHttpRequest.read(from: &buf)
+        )
+        
+        case 2: return .signedIn
+        
+        case 3: return .failed(end: try FfiConverterTypeAuthHttpRequest.read(from: &buf), error: try FfiConverterTypeContinueErrorFfi.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: TakeOverStepFfi, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .send(request):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypeAuthHttpRequest.write(request, into: &buf)
+            
+        
+        case .signedIn:
+            writeInt(&buf, Int32(2))
+        
+        
+        case let .failed(end,error):
+            writeInt(&buf, Int32(3))
+            FfiConverterTypeAuthHttpRequest.write(end, into: &buf)
+            FfiConverterTypeContinueErrorFfi.write(error, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTakeOverStepFfi_lift(_ buf: RustBuffer) throws -> TakeOverStepFfi {
+    return try FfiConverterTypeTakeOverStepFfi.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTakeOverStepFfi_lower(_ value: TakeOverStepFfi) -> RustBuffer {
+    return FfiConverterTypeTakeOverStepFfi.lower(value)
 }
 
 
@@ -47139,6 +47890,21 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_writetargethandle_version_id() != 43952) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_handoverflow_on_response() != 11048) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_handoverflow_start() != 36053) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_takeoverflow_give_up() != 22427) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_takeoverflow_on_response() != 11088) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_takeoverflow_start() != 38545) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_abandon() != 37878) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -47796,7 +48562,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_archives() != 21689) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_adopt_session() != 3836) {
+    if (uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_adopt_session() != 41846) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_auth() != 15199) {
@@ -47832,6 +48598,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_load_session() != 17813) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_lock_screen() != 29422) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_send() != 41837) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -47851,6 +48620,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_thumbnails() != 31903) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_unlock_screen_platform_verified() != 9548) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_uploads() != 38026) {
@@ -48403,6 +49175,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_constructor_signupceremonyhandle_new() != 22479) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_constructor_handoverflow_new() != 46985) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_constructor_takeoverflow_new() != 40079) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_constructor_accountflowhandle_new() != 49098) {
