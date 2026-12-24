@@ -370,13 +370,22 @@ impl UploadService {
                 };
                 match restored {
                     BackgroundRestore::Resumed(planner) => {
-                        if !planner.all_chunks_staged()
-                            && !planner
-                                .staged_plaintext_matches(
-                                    File::open(&record.source_path).map_err(|_| UploadServiceError::Source)?,
-                                )
-                                .map_err(map_background)?
-                        {
+                        let unchanged = if planner.all_chunks_staged() {
+                            Ok(true)
+                        } else {
+                            File::open(&record.source_path)
+                                .map_err(|_| UploadServiceError::Source)
+                                .and_then(|source| planner.staged_plaintext_matches(source).map_err(map_background))
+                        };
+                        let unchanged = match unchanged {
+                            Ok(unchanged) => unchanged,
+                            Err(error) => {
+                                // It may be readable again soon: put off, so that the uploads behind it go first.
+                                self.wait_to_retry(transfer.id, SOURCE_UNAVAILABLE, None, 1, now_ms)?;
+                                return Err(error);
+                            }
+                        };
+                        if !unchanged {
                             let plan = planner.restart_plan();
                             let current_source = source_identity(&record.source_path)?;
                             self.begin_restart(transfer.id, &mut record, &plan, current_source, now_ms)
@@ -489,15 +498,28 @@ impl UploadService {
                 }
                 // A server that gives out no upload tokens: the chunks go with the session
                 // token, and the answer to the first one tells whether that was it. Where the
-                // queue itself sends (not a run) and the upload is one of this process, a 404
-                // means the session is gone: it begins again, a counted few times.
+                // queue itself sends (not a run) and the upload is one of this process, the
+                // heartbeat tells whether the session is gone: then it begins again, a counted
+                // few times.
                 Err(error)
                     if matches!(
                         &error,
                         ClientError::Api(beebeeb_api::ApiError::Server(server)) if server.status == 404
                     ) =>
                 {
-                    if self.in_run() || !record.in_process {
+                    let lost = if self.in_run() || !record.in_process {
+                        false
+                    } else {
+                        // The server also answers 404 when it gives out no upload tokens: the heartbeat tells which it is.
+                        match self.session_lives(session_id).await {
+                            Ok(lives) => !lives,
+                            Err(error) => {
+                                self.attempt_failed(transfer.id, "upload token mint failed", &error, now_ms)?;
+                                return Err(error.into());
+                            }
+                        }
+                    };
+                    if !lost {
                         record.session_token = true;
                     } else {
                         if self
@@ -664,6 +686,8 @@ impl UploadService {
             handed.until_ms = now_ms.saturating_add(LEASE_MS);
         }
         if matches!(result, TransferFinished::UploadTokenExpired { .. }) {
+            // Asking for a token again also finds out whether the session token was refused.
+            record.session_token = false;
             self.emit(UploadEvent::TokenExpired { id });
         }
         if matches!(result, TransferFinished::Committed { .. }) {
@@ -680,6 +704,7 @@ impl UploadService {
                 .min(size);
             if sent >= record.furthest.saturating_add((size / 10).max(1)) {
                 record.furthest = sent;
+                record.lost_sessions = 0;
                 self.store
                     .lock()
                     .map_err(|_| UploadServiceError::State)?
@@ -813,6 +838,7 @@ impl UploadService {
         record.stuck = 0;
         record.furthest = 0;
         record.refusals = 0;
+        record.lost_sessions = 0;
         if !record.remote_completed && record.complete_name_encrypted.is_none() && record.restart_intent.is_none() {
             record.planner = None;
             for path in staged_files(&self.upload_directory(id)) {
