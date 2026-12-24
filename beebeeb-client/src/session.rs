@@ -153,6 +153,17 @@ impl Session {
         self.generation
     }
 
+    /// A session that the host keeps itself, in a store of its own, with generation 0. Nothing
+    /// is stored: the host gives it to a client at every start and after every sign-in.
+    pub fn from_host(
+        api_url: &str,
+        token: String,
+        owner: String,
+        master_key: MasterKey,
+    ) -> Result<Self, SecretError> {
+        Self::from_authenticated(api_url, token, owner, master_key, 0)
+    }
+
     pub(crate) fn token(&self) -> &str {
         &self.token
     }

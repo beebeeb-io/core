@@ -104,6 +104,14 @@ impl NativeClientHandle {
             .ok_or_else(|| ServiceError::new(ServiceErrorKind::SessionRequired))
     }
 
+    /// Copies the key out of a handle for a session the host keeps itself. A cleared handle is
+    /// `SessionRequired`.
+    fn host_key(master_key: &MasterKeyHandle) -> Result<MasterKey, ServiceError> {
+        master_key
+            .with_key(|key| MasterKey::from_bytes(*key.to_bytes()))
+            .map_err(|_| ServiceError::new(ServiceErrorKind::SessionRequired))
+    }
+
     pub(crate) fn load_installed_session(&self, owner: &str) -> Result<(), ServiceError> {
         let session = Session::load_for_user(self.secret_store.as_ref(), owner, &self.app_id)
             .map_err(|_| ServiceError::new(ServiceErrorKind::Storage))?
@@ -142,6 +150,61 @@ impl NativeClientHandle {
             secret_access,
             session: Mutex::new(None),
         }))
+    }
+
+    /// A handle already signed in with a session that the host keeps itself, in a store of its
+    /// own: built as [`Self::new`] with no secret access, then signed in with `set_session`, and
+    /// the session kept here. The Keychain is never touched. The same rules as
+    /// [`Self::adopt_session`] apply to the account, the token and the key.
+    ///
+    /// `SessionRequired`: an empty account or token, or a key handle that was cleared.
+    #[uniffi::constructor]
+    pub fn with_session(
+        configuration: NativeClientConfiguration,
+        user_id: String,
+        token: String,
+        master_key: Arc<MasterKeyHandle>,
+    ) -> Result<Arc<Self>, ServiceError> {
+        let token = Zeroizing::new(token);
+        if user_id.is_empty() || token.is_empty() {
+            return Err(ServiceError::new(ServiceErrorKind::SessionRequired));
+        }
+        let key = Self::host_key(master_key.as_ref())?;
+        let handle = Self::new(configuration, None)?;
+        let session = Session::from_host(&handle.api_base, token.to_string(), user_id, key)
+            .map_err(|_| ServiceError::new(ServiceErrorKind::SessionRequired))?;
+        handle.client.set_session(&session).map_err(map_client_error)?;
+        *handle.session.lock().map_err(|_| ServiceError::unavailable())? = Some(Arc::new(session));
+        Ok(handle)
+    }
+
+    /// A new token for the session of [`Self::with_session`], after a changed password. The same
+    /// rules as [`Self::with_session`] apply to the token and the key, and another `user_id` than
+    /// the one inside gives `SessionRequired`. Nothing changes on any refusal.
+    pub fn replace_session(
+        &self,
+        user_id: String,
+        token: String,
+        master_key: Arc<MasterKeyHandle>,
+    ) -> Result<(), ServiceError> {
+        let token = Zeroizing::new(token);
+        if user_id.is_empty() || token.is_empty() {
+            return Err(ServiceError::new(ServiceErrorKind::SessionRequired));
+        }
+        let key = Self::host_key(master_key.as_ref())?;
+        // Held to the end, so that the session here and the one in the client are never of two calls.
+        let mut kept = self.session.lock().map_err(|_| ServiceError::unavailable())?;
+        let current = kept
+            .as_ref()
+            .ok_or_else(|| ServiceError::new(ServiceErrorKind::SessionRequired))?;
+        if current.owner() != user_id {
+            return Err(ServiceError::new(ServiceErrorKind::SessionRequired));
+        }
+        let session = Session::from_host(&self.api_base, token.to_string(), user_id, key)
+            .map_err(|_| ServiceError::new(ServiceErrorKind::SessionRequired))?;
+        self.client.set_session(&session).map_err(map_client_error)?;
+        *kept = Some(Arc::new(session));
+        Ok(())
     }
 
     pub fn load_session(&self, expected_user: String, app_id: String) -> Result<bool, ServiceError> {
