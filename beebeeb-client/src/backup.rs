@@ -293,6 +293,39 @@ pub enum BackupError {
     InvalidAnswer,
 }
 
+/// What to upload for an asset the snapshot selected.
+#[derive(Debug, Clone)]
+enum UploadCandidate {
+    /// A new file, or a replacement decided from the record when queued.
+    New,
+    /// A replacement whose existing row was already read (the `Active` lookup).
+    Replacement(ReplacementPlan),
+    /// A replacement whose existing row must be read before uploading.
+    ReplacementFrom(String),
+}
+
+/// The existing file a changed asset goes up as a new version of.
+#[derive(Debug, Clone)]
+struct ReplacementPlan {
+    file_id: String,
+    name: String,
+    mime_type: Option<String>,
+    version: i32,
+    sealed: String,
+}
+
+/// What reading an existing file's row for a replacement found.
+enum ReplacementLookup {
+    Plan(ReplacementPlan),
+    /// The row is in the Trash, or gone (404) for a copy that was backed up.
+    Removed,
+    /// The file came from a file request, or the row could not be read: nothing
+    /// goes up and nothing changes.
+    Skip,
+    /// A failed upload with no copy on the server: upload it as a new file.
+    NoCopy,
+}
+
 /// The native backup.
 ///
 /// **One service per manifest store**, across processes too. The manifest
@@ -686,33 +719,86 @@ impl BackupService {
         }
         validate_assets(&snapshot.assets)?;
 
-        let candidates: BTreeSet<String> = if kind == AssetKind::Photo {
+        let candidates: BTreeMap<String, UploadCandidate> = if kind == AssetKind::Photo {
             self.photo_candidates(&snapshot).await?
         } else {
-            let mut candidates = BTreeSet::new();
+            let mut candidates = BTreeMap::new();
             for asset in &snapshot.assets {
                 if self.retry_allowed(&asset.local_identifier) && self.manifest.may_back_up(asset, false)? {
-                    candidates.insert(asset.local_identifier.clone());
+                    candidates.insert(asset.local_identifier.clone(), UploadCandidate::New);
                 }
             }
             candidates
         };
         let mut queued = 0usize;
         for asset in &snapshot.assets {
-            if !candidates.contains(&asset.local_identifier) {
+            if !self.retry_allowed(&asset.local_identifier) {
                 continue;
             }
+            let Some(candidate) = candidates.get(&asset.local_identifier) else {
+                continue;
+            };
+            let replacement = match candidate {
+                UploadCandidate::Replacement(plan) => Some(plan.clone()),
+                UploadCandidate::ReplacementFrom(file_id) => {
+                    let state = self.manifest.copy_state(&asset.local_identifier);
+                    let retry_new = self.manifest.last_upload_was_new(&asset.local_identifier);
+                    match self.fetch_replacement(state, retry_new, file_id).await {
+                        ReplacementLookup::Plan(plan) => Some(plan),
+                        ReplacementLookup::Removed => {
+                            self.record_removed_elsewhere(asset)?;
+                            continue;
+                        }
+                        ReplacementLookup::Skip => continue,
+                        ReplacementLookup::NoCopy => None,
+                    }
+                }
+                UploadCandidate::New => {
+                    if self.manifest.needs_replacement(asset)? {
+                        let Some(file_id) = self.manifest.file_id(&asset.local_identifier) else {
+                            continue;
+                        };
+                        let state = self.manifest.copy_state(&asset.local_identifier);
+                        let retry_new = self.manifest.last_upload_was_new(&asset.local_identifier);
+                        match self.fetch_replacement(state, retry_new, &file_id).await {
+                            ReplacementLookup::Plan(plan) => Some(plan),
+                            ReplacementLookup::Removed => {
+                                self.record_removed_elsewhere(asset)?;
+                                continue;
+                            }
+                            ReplacementLookup::Skip => continue,
+                            ReplacementLookup::NoCopy => None,
+                        }
+                    } else {
+                        None
+                    }
+                }
+            };
             let export_path = self.source.export(kind, asset)?;
             if !export_path.is_file() {
                 return Err(BackupError::InvalidAnswer);
             }
-            let mut request = UploadRequest::new(
-                export_path,
-                &asset.name,
-                asset.mime_type.clone(),
-                Some(configuration.folder.id.clone()),
-            )
-            .for_backup(&asset.local_identifier);
+            let request = if let Some(plan) = replacement {
+                UploadRequest::replacement(
+                    export_path,
+                    plan.name,
+                    plan.mime_type,
+                    plan.file_id,
+                    plan.version,
+                    plan.sealed,
+                )
+                .for_backup(&asset.local_identifier)
+            } else {
+                UploadRequest::new(
+                    export_path,
+                    &asset.name,
+                    asset.mime_type.clone(),
+                    Some(configuration.folder.id.clone()),
+                )
+                .for_backup(&asset.local_identifier)
+            };
+            let is_replacement = replacement.is_some();
+            let mut request = request;
             request.wifi_only = configuration.wifi_only;
             let upload_id = self.uploads.enqueue_inner(request, now_ms)?;
             let summary = self
@@ -722,7 +808,7 @@ impl BackupService {
                 .find(|item| item.id == upload_id)
                 .ok_or(BackupError::State)?;
             self.manifest
-                .remember_asset(asset, &summary.file_id, BackupCopyState::Queued)?;
+                .remember_queued_asset(asset, &summary.file_id, is_replacement)?;
             queued = queued.checked_add(1).ok_or(BackupError::TooManyAssets)?;
         }
         let snapshot_complete = snapshot.complete && snapshot.next_cursor.is_none();
@@ -761,7 +847,10 @@ impl BackupService {
     /// from that answer: its own file decides
     /// ([`Self::look_up_backed_up_copy`]; core Never break: a removed file
     /// never comes back unchanged). Every call carries this device's id.
-    async fn photo_candidates(&self, snapshot: &AssetSnapshot) -> Result<BTreeSet<String>, BackupError> {
+    async fn photo_candidates(
+        &self,
+        snapshot: &AssetSnapshot,
+    ) -> Result<BTreeMap<String, UploadCandidate>, BackupError> {
         let assets: BTreeMap<&str, &Asset> = snapshot
             .assets
             .iter()
@@ -778,7 +867,7 @@ impl BackupService {
             }
         }
         let device_id = self.device_id()?;
-        let mut candidates = BTreeSet::new();
+        let mut candidates = BTreeMap::new();
         let mut lookups = 0usize;
         for page in identifiers.chunks(MAX_ASSETS_PER_PAGE) {
             let page = page.to_vec();
@@ -809,7 +898,14 @@ impl BackupService {
                 if page.contains(&identifier)
                     && let Some(asset) = assets.get(identifier.as_str())
                 {
-                    self.manifest.remember_asset(asset, &file_id, BackupCopyState::Active)?;
+                    if self.manifest.needs_replacement(asset)? {
+                        // Its copy is still on the server: read the row and
+                        // upload the edited photo as a new version. Nothing
+                        // about the record changes until that row says so.
+                        candidates.insert(identifier, UploadCandidate::ReplacementFrom(file_id));
+                    } else {
+                        self.manifest.remember_asset(asset, &file_id, BackupCopyState::Active)?;
+                    }
                 }
             }
             for identifier in page.into_iter().filter(|identifier| needs.contains(identifier)) {
@@ -819,11 +915,13 @@ impl BackupService {
                     Some(asset) if backed_up.contains(&identifier) => {
                         if lookups < MAX_COPY_LOOKUPS_PER_PASS {
                             lookups += 1;
-                            self.look_up_backed_up_copy(asset, &device_id).await?;
+                            if let Some(plan) = self.look_up_backed_up_copy(asset, &device_id).await? {
+                                candidates.insert(identifier, UploadCandidate::Replacement(plan));
+                            }
                         }
                     }
                     _ => {
-                        candidates.insert(identifier);
+                        candidates.insert(identifier, UploadCandidate::New);
                     }
                 }
             }
@@ -837,37 +935,138 @@ impl BackupService {
     /// `clear-association`). Spec rule 11's signal is the record's own copy
     /// (lead ruling, decision 2394):
     ///
-    /// - live: still backed up. It stays `Active` and `mark` is sent again to
-    ///   repair the row; nothing is uploaded.
+    /// - live and unchanged: still backed up. It stays `Active` and `mark` is
+    ///   sent again to repair the row; nothing is uploaded.
+    /// - live and changed: the plan to upload it as a new version of that file.
     /// - in the Trash, or gone (404): removed elsewhere, `RemovedElsewhere`.
-    /// - anything else (another error, an answer about another file): nothing
-    ///   changes and nothing is uploaded for it this pass.
-    async fn look_up_backed_up_copy(&self, asset: &Asset, device_id: &str) -> Result<(), BackupError> {
+    /// - a file request, or anything else (another error, an answer about
+    ///   another file): nothing changes and nothing is uploaded for it this
+    ///   pass.
+    async fn look_up_backed_up_copy(
+        &self,
+        asset: &Asset,
+        device_id: &str,
+    ) -> Result<Option<ReplacementPlan>, BackupError> {
         let Some(file_id) = self.manifest.file_id(&asset.local_identifier) else {
-            return Ok(());
+            return Ok(None);
         };
-        let removed = match self.client.get_file_inner(&file_id).await {
-            Ok(row) if !row.id.eq_ignore_ascii_case(&file_id) => return Ok(()),
-            Ok(row) => row.is_trashed,
-            Err(crate::ClientError::Api(beebeeb_api::ApiError::Server(server))) if server.status == 404 => true,
-            Err(_) => return Ok(()),
-        };
-        if removed {
-            self.manifest.mark_removed_elsewhere(asset)?;
-            let _ = self.events.send(BackupEvent::ManifestChanged);
-        } else {
-            // A failed repair changes nothing: the record stays `Active`, and
-            // the next pass that meets it looks again.
-            let _ = mark_upload_completed(
-                &self.client,
-                &self.manifest,
-                &self.events,
-                device_id,
-                &asset.local_identifier,
-                &file_id,
-            )
-            .await;
+        if self.client.row_is_special(&file_id) {
+            return Ok(None);
         }
+        let row = match self.client.get_file_inner(&file_id).await {
+            Ok(row) => row,
+            Err(crate::ClientError::Api(beebeeb_api::ApiError::Server(server))) if server.status == 404 => {
+                self.record_removed_elsewhere(asset)?;
+                return Ok(None);
+            }
+            Err(_) => return Ok(None),
+        };
+        if !row.id.eq_ignore_ascii_case(&file_id) {
+            return Ok(None);
+        }
+        if self.client.row_is_special(&row.id) {
+            return Ok(None);
+        }
+        if row.is_trashed {
+            self.record_removed_elsewhere(asset)?;
+            return Ok(None);
+        }
+        if self.manifest.needs_replacement(asset)? {
+            return Ok(match self.replacement_from_row(&file_id, row) {
+                ReplacementLookup::Plan(plan) => Some(plan),
+                ReplacementLookup::Removed => {
+                    self.record_removed_elsewhere(asset)?;
+                    None
+                }
+                _ => None,
+            });
+        }
+        // A failed repair changes nothing: the record stays `Active`, and
+        // the next pass that meets it looks again.
+        let _ = mark_upload_completed(
+            &self.client,
+            &self.manifest,
+            &self.events,
+            device_id,
+            &asset.local_identifier,
+            &file_id,
+        )
+        .await;
+        Ok(None)
+    }
+
+    /// Read the existing file `file_id` and build the replacement request's
+    /// metadata from it, as `WorkFiles::replace` does. A trashed row or a 404
+    /// for a backed-up copy is removed elsewhere; a file request changes
+    /// nothing; a failed upload with no row yet goes up as a new file.
+    async fn fetch_replacement(
+        &self,
+        state: Option<BackupCopyState>,
+        retry_new: bool,
+        file_id: &str,
+    ) -> ReplacementLookup {
+        if self.client.row_is_special(file_id) {
+            return ReplacementLookup::Skip;
+        }
+        let retry_new = retry_new || state == Some(BackupCopyState::UploadFailed);
+        let row = match self.client.get_file_inner(file_id).await {
+            Ok(row) => row,
+            Err(crate::ClientError::Api(beebeeb_api::ApiError::Server(server))) if server.status == 404 => {
+                return if retry_new {
+                    ReplacementLookup::NoCopy
+                } else {
+                    ReplacementLookup::Removed
+                };
+            }
+            Err(_) => return ReplacementLookup::Skip,
+        };
+        self.replacement_from_row(file_id, row)
+    }
+
+    fn replacement_from_row(
+        &self,
+        file_id: &str,
+        row: beebeeb_api::routes::files::FileEntry,
+    ) -> ReplacementLookup {
+        if !row.id.eq_ignore_ascii_case(file_id) || row.is_folder {
+            return ReplacementLookup::Skip;
+        }
+        if self.client.row_is_special(&row.id) {
+            return ReplacementLookup::Skip;
+        }
+        if row.is_trashed {
+            return ReplacementLookup::Removed;
+        }
+        let Some(sealed) = row.name_encrypted.clone() else {
+            return ReplacementLookup::Skip;
+        };
+        let Some(version) = row
+            .extra
+            .get("download_version")
+            .and_then(|download| download.get("version_number"))
+            .and_then(|number| number.as_i64())
+            .and_then(|number| i32::try_from(number).ok())
+        else {
+            return ReplacementLookup::Skip;
+        };
+        let Ok(key) = self.client.held_key() else {
+            return ReplacementLookup::Skip;
+        };
+        let Ok(current) = crate::files::open_record_with(key.master_key(), row) else {
+            return ReplacementLookup::Skip;
+        };
+        ReplacementLookup::Plan(ReplacementPlan {
+            file_id: current.id,
+            name: current.name,
+            mime_type: current.mime_type,
+            version,
+            sealed,
+        })
+    }
+
+    fn record_removed_elsewhere(&self, asset: &Asset) -> Result<(), BackupError> {
+        self.manifest.mark_removed_elsewhere(asset)?;
+        let _ = self.events.send(BackupEvent::ManifestChanged);
         Ok(())
     }
 
