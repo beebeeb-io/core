@@ -608,7 +608,7 @@ fn source_files(directory: &std::path::Path, into: &mut Vec<std::path::PathBuf>)
 /// The whole public surface of this crate, read from every source file: a public entry
 /// point (a method of `Client`, of a service or of the coordinator, or a free function) that
 /// reaches one of the ungated internals (`*_inner`, `held_key`) or sends a request itself
-/// (`.execute*`) asks the lock itself first, or is named here with its reason. Dropping one
+/// (`.execute*`, `.list_rows`) asks the lock itself first, or is named here with its reason. Dropping one
 /// gate, or adding an ungated way in, fails here. The walk reads a function's own body: a
 /// request sent by a private helper it calls is not seen.
 #[test]
@@ -656,7 +656,10 @@ fn no_public_entry_point_reaches_the_ungated_internals_without_asking_the_lock()
         let file = path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
         for (name, body) in public_functions(&source) {
             walked += 1;
-            let reaches = body.contains("_inner(") || body.contains("held_key(") || body.contains(".execute");
+            let reaches = body.contains("_inner(")
+                || body.contains("held_key(")
+                || body.contains(".execute")
+                || body.contains(".list_rows(");
             let asks = body.contains("person_call(") || body.contains("work_call(");
             if reaches && asks {
                 asking += 1;

@@ -574,7 +574,7 @@ async fn a_folder_link_carries_the_subtree_wraps_and_no_expiry_unless_set() {
             "Get /api/v1/shares/invites/sent".to_owned(),
             format!("Put /api/v1/shared-folders/{FOLDER}/key"),
             format!("custody seen {FOLDER}"),
-            format!("Get /api/v1/files?parent_id={FOLDER}&limit=500"),
+            format!("Get /api/v1/files?parent_id={FOLDER}&limit=50"),
             "Post /api/v1/shares/folder-links".to_owned(),
         ],
         "the custody record is noted before the requests that use its key"

@@ -12,6 +12,10 @@ use beebeeb_core::{
 use serde_json::Value;
 #[cfg(feature = "store")]
 use std::sync::Mutex;
+use std::{
+    sync::atomic::Ordering,
+    time::{Duration, Instant},
+};
 
 use crate::{
     Client, ClientError, Session,
@@ -59,6 +63,10 @@ pub fn timestamp_ms(text: &str) -> Option<i64> {
 
 /// Items one "empty Trash" call deletes: the server's batch limit.
 const TRASH_BATCH: u16 = 500;
+/// How long emptying the Trash gathers a batch: a confirmation is good for five minutes.
+const TRASH_GATHERING: Duration = Duration::from_secs(120);
+/// Rows of photos that fit in one answer and arrive in time on a slow connection.
+const PHOTO_ROWS: u16 = 50;
 
 /// Rows one local page reads at most, so a search never holds the store for long.
 #[cfg(feature = "store")]
@@ -266,16 +274,23 @@ pub async fn empty_trash(client: &Client, confirmation: &str) -> Result<(BulkFil
     client.person_call(crate::LockedAction::MutateFiles)?;
     let mut cursor: Option<String> = None;
     let mut left_out = Vec::new();
+    let mut entries: Vec<FileEntry> = Vec::new();
+    let started = Instant::now();
     loop {
-        let listing: ListResponse = client
-            .execute(&api::list_page(None, true, cursor.as_deref(), Some(TRASH_BATCH)), &())
+        // One confirmation pays for a whole batch, however few rows fit in one answer.
+        let room = TRASH_BATCH
+            .saturating_sub(u16::try_from(entries.len()).unwrap_or(TRASH_BATCH))
+            .max(1);
+        let listing = client
+            .list_rows(None, room, |rows| {
+                api::list_page(None, true, cursor.as_deref(), Some(rows))
+            })
             .await?;
         let mut known = listing
             .files
             .iter()
             .map(|entry| (entry.id.clone(), entry.clone()))
             .collect();
-        let mut entries = Vec::new();
         for entry in listing.files {
             if refuse_managed(&entry).is_err() {
                 left_out.push(entry.id);
@@ -290,24 +305,26 @@ pub async fn empty_trash(client: &Client, confirmation: &str) -> Result<(BulkFil
                 Err(error) => return Err(error.into()),
             }
         }
-        if !entries.is_empty() {
-            let mut result = client.send_delete_forever(&entries, Some(confirmation)).await?;
-            let more = listing.next_cursor.is_some() && !result.completed.is_empty();
-            // The last call met all of them; an earlier one would name them twice.
-            if !more {
-                result.refused.extend(left_out);
-            }
-            return Ok((result, more));
-        }
         // A page with nothing to delete must not hide the pages after it.
-        match listing.next_cursor {
-            Some(next) if cursor.as_ref() != Some(&next) => cursor = Some(next),
-            _ => {
-                let mut result = bulk_result(&Value::Null, "", "", "");
-                result.refused = left_out;
-                return Ok((result, false));
-            }
+        let next = listing.next_cursor.filter(|next| cursor.as_ref() != Some(next));
+        // Nor may the pages take so long that the confirmation is worth nothing any more.
+        let in_time = entries.is_empty() || started.elapsed() < TRASH_GATHERING;
+        if next.is_some() && entries.len() < usize::from(TRASH_BATCH) && in_time {
+            cursor = next;
+            continue;
         }
+        if entries.is_empty() {
+            let mut result = bulk_result(&Value::Null, "", "", "");
+            result.refused = left_out;
+            return Ok((result, false));
+        }
+        let mut result = client.send_delete_forever(&entries, Some(confirmation)).await?;
+        let more = next.is_some() && !result.completed.is_empty();
+        // The last call met all of them; an earlier one would name them twice.
+        if !more {
+            result.refused.extend(left_out);
+        }
+        return Ok((result, more));
     }
 }
 
@@ -493,6 +510,36 @@ impl Client {
         Ok(answer)
     }
 
+    /// One page of a file list, of at most `most` rows. The row of a picture holds its thumbnail, so a folder full of
+    /// photos does not fit in one answer with that many rows, or does not arrive in time: then it is asked again with
+    /// fewer, and this process remembers how many fitted. A caller follows `next_cursor` and never counts on a full
+    /// page. Every try is for the same account.
+    pub(crate) async fn list_rows(
+        &self,
+        generation: Option<u64>,
+        most: u16,
+        page: impl Fn(u16) -> beebeeb_api::Endpoint<(), ListResponse>,
+    ) -> Result<ListResponse, ClientError> {
+        let generation = generation.unwrap_or_else(|| self.generation());
+        loop {
+            let rows = most.min(self.rows_at_once.load(Ordering::Relaxed)).max(1);
+            let fewer = if rows > PHOTO_ROWS {
+                PHOTO_ROWS
+            } else {
+                (rows / 4).max(1)
+            };
+            match self.execute_for_generation(&page(rows), &(), generation).await {
+                Err(ClientError::Transport(crate::TransportError::ResponseTooLarge)) if rows > 1 => {
+                    self.rows_at_once.fetch_min(fewer, Ordering::Relaxed);
+                }
+                Err(ClientError::Transport(crate::TransportError::Network)) if rows > PHOTO_ROWS => {
+                    self.rows_at_once.fetch_min(PHOTO_ROWS, Ordering::Relaxed);
+                }
+                answer => return answer,
+            }
+        }
+    }
+
     pub async fn list_file_records_page(
         &self,
         session: &Session,
@@ -506,8 +553,10 @@ impl Client {
             return Err(FileServiceError::ListingTooLarge);
         }
         let generation = self.generation();
-        let mut response: ListResponse = self
-            .execute(&api::list_page(parent_id, trashed, cursor, Some(limit)), &())
+        let mut response = self
+            .list_rows(Some(generation), limit, |rows| {
+                api::list_page(parent_id, trashed, cursor, Some(rows))
+            })
             .await?;
         if response.files.len() > usize::from(limit) {
             return Err(FileServiceError::ListingTooLarge);

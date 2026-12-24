@@ -83,7 +83,7 @@ fn answer_listing(flow: &mut FolderShare, first: FolderStep) -> (String, Value) 
         (m, p.as_str()),
         (
             Method::Get,
-            format!("/api/v1/files?parent_id={FOLDER}&limit=500").as_str()
+            format!("/api/v1/files?parent_id={FOLDER}&limit=50").as_str()
         )
     );
     let step = flow
@@ -93,7 +93,7 @@ fn answer_listing(flow: &mut FolderShare, first: FolderStep) -> (String, Value) 
         ))
         .unwrap();
     let (_, p, _, _) = sent(step);
-    assert_eq!(p, format!("/api/v1/files?parent_id={FOLDER}&limit=500&cursor=c%2F1+x"));
+    assert_eq!(p, format!("/api/v1/files?parent_id={FOLDER}&limit=50&cursor=c%2F1+x"));
     let step = flow
         .on_response(resp(
             200,
@@ -101,7 +101,7 @@ fn answer_listing(flow: &mut FolderShare, first: FolderStep) -> (String, Value) 
         ))
         .unwrap();
     let (_, p, _, _) = sent(step);
-    assert_eq!(p, format!("/api/v1/files?parent_id={CHILD_DIR}&limit=500"));
+    assert_eq!(p, format!("/api/v1/files?parent_id={CHILD_DIR}&limit=50"));
     let step = flow
         .on_response(resp(
             200,

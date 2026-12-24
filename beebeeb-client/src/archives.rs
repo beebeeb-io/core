@@ -710,12 +710,11 @@ impl Inner {
         let mut taken = TakenNames::new();
         let mut cursor: Option<String> = None;
         loop {
-            let page: api::ListResponse = self
+            let page = self
                 .client
-                .execute(
-                    &api::list_page(parent, false, cursor.as_deref(), Some(FILE_LIST_PAGE_CAP)),
-                    &(),
-                )
+                .list_rows(None, FILE_LIST_PAGE_CAP, |rows| {
+                    api::list_page(parent, false, cursor.as_deref(), Some(rows))
+                })
                 .await?;
             for entry in &page.files {
                 // A name this account cannot open still takes a name; it is

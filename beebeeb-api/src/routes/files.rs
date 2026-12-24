@@ -1,4 +1,4 @@
-use crate::{Endpoint, Method, request::component};
+use crate::{Endpoint, Method, endpoint::FILE_LIST_RESPONSE_LIMIT, request::component};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -132,7 +132,7 @@ fn list_from(
         path.push_str("&limit=");
         path.push_str(&limit.to_string());
     }
-    Endpoint::new(Method::Get, path, false).limits(0, 16 * 1024 * 1024)
+    Endpoint::new(Method::Get, path, false).limits(0, FILE_LIST_RESPONSE_LIMIT)
 }
 pub fn create_folder() -> Endpoint<CreateFolder, FileEntry> {
     Endpoint::new(Method::Post, "/api/v1/files/folder", true)

@@ -23,8 +23,9 @@ pub const FOLDER_CHILD_FILE: u8 = 1;
 pub const FOLDER_CHILD_FOLDER: u8 = 2;
 /// Web `MAX_ANCESTOR_WALK`.
 pub const MAX_ANCESTOR_WALK: usize = 64;
-/// Web `SHARE_PAGE_LIMIT`: the page size the descendant listing asks for.
-pub const SHARE_PAGE_LIMIT: usize = 500;
+/// The page size the descendant listing asks for. A photo's row holds its thumbnail, so a page of 500 of them is too
+/// large for one answer; the walk follows `next_cursor`.
+pub const SHARE_PAGE_LIMIT: usize = 50;
 /// Web `FILE_LIST_HARD_CAP`: more descendants than this is refused, never half-shared.
 pub const FILE_LIST_HARD_CAP: usize = 50_000;
 

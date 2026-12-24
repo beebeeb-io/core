@@ -8,7 +8,7 @@ use std::collections::HashSet;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use beebeeb_api::routes::{
-    files::{self as api, FileEntry, ListResponse},
+    files::{self as api, FileEntry},
     shared_folders,
 };
 use beebeeb_core::{
@@ -27,7 +27,7 @@ use crate::{
 const MAX_KEPT: usize = 10_000;
 const MAX_WALKED: usize = 50_000;
 /// The most pages of the Trash looked through for them.
-const MAX_TRASH_PAGES: usize = 1_000;
+const MAX_TRASH_PAGES: usize = 20_000;
 const MAX_ANCESTORS: usize = 64;
 
 /// How an item leaves the folder it is in.
@@ -167,9 +167,10 @@ impl Client {
         let mut found = Vec::new();
         let mut cursor: Option<String> = None;
         for _ in 0..MAX_TRASH_PAGES {
-            let endpoint = api::list_page(None, true, cursor.as_deref(), Some(FILE_LIST_PAGE_CAP));
-            let page: ListResponse = self
-                .execute_for_generation(&endpoint, &(), generation)
+            let page = self
+                .list_rows(Some(generation), FILE_LIST_PAGE_CAP, |rows| {
+                    api::list_page(None, true, cursor.as_deref(), Some(rows))
+                })
                 .await
                 .map_err(refused)?;
             let more = !page.files.is_empty();
@@ -212,9 +213,10 @@ impl Client {
         while let Some(folder) = folders.pop() {
             let mut cursor: Option<String> = None;
             loop {
-                let endpoint = api::list_page(Some(&folder), false, cursor.as_deref(), Some(FILE_LIST_PAGE_CAP));
-                let page: ListResponse = self
-                    .execute_for_generation(&endpoint, &(), generation)
+                let page = self
+                    .list_rows(Some(generation), FILE_LIST_PAGE_CAP, |rows| {
+                        api::list_page(Some(&folder), false, cursor.as_deref(), Some(rows))
+                    })
                     .await
                     .map_err(refused)?;
                 let more = !page.files.is_empty();
