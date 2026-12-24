@@ -171,19 +171,22 @@ impl UploadServiceHandle {
                 .map(|(name, value)| format!("{name}: {value}"))
                 .collect();
             let status = transport.upload_file(request.url, headers, request.body_path.to_string_lossy().into_owned());
-            self.root
-                .runtime
-                .block_on(self.service.transfer_finished(
-                    id,
-                    &request.ticket,
-                    status,
-                    None,
-                    None,
-                    &[],
-                    transfer_now_ms().map_err(map_client_error)?,
-                ))
-                .map_err(map_client_error)?;
+            let finished = self.root.runtime.block_on(self.service.transfer_finished(
+                id,
+                &request.ticket,
+                status,
+                None,
+                None,
+                &[],
+                transfer_now_ms().map_err(map_client_error)?,
+            ));
             completed = completed.saturating_add(1);
+            match finished {
+                Ok(_) => {}
+                // The other requests are of the session that is over. The next call begins the new one.
+                Err(UploadServiceError::SourceChangedRestarted) => break,
+                Err(error) => return Err(map_client_error(error)),
+            }
         }
         Ok(completed)
     }
