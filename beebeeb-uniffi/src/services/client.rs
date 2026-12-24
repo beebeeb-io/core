@@ -187,6 +187,8 @@ impl NativeClientHandle {
     /// Call it again with each new token. With the same account and key the generation stays and all work goes on, on
     /// the new token. Another account or another key is a new generation, and work of the session before it ends.
     ///
+    /// The lock stays as it is: a locked screen stays locked, and a fresh adopt with nobody signed in opens it for a host
+    /// that started the lock itself; for every other host `lock_screen` works from the first adopted session on.
     /// `InvalidInput`: an empty account or token, or a key handle that was cleared. `VaultClosed` on a closed vault.
     pub fn adopt_session(
         &self,
@@ -221,6 +223,23 @@ impl NativeClientHandle {
         // The session here holds the account key too. It goes whatever the client said.
         *kept = None;
         dropped.map_err(map_client_error)
+    }
+
+    /// Locks the screen of a session that the app keeps itself ("Lock now"), whatever app lock says. No store is asked
+    /// and `secret_access` is not called. The session, the key and the work stay: [`Self::product_key`],
+    /// [`Self::records_key`], [`Self::person_session`] and the other calls of a person answer `ScreenLocked`, and
+    /// [`Self::work_files`] goes on. `Unavailable` from a closed or signed-out app, where the lock does not change.
+    pub fn lock_screen(&self) -> Result<(), ServiceError> {
+        self.client.lock_screen_of_adopted_session().map_err(map_account_change_error)
+    }
+
+    /// Opens the screen of a session that the app keeps itself on the host's statement that the operating system
+    /// verified the current user. No store is asked and `secret_access` is not called. Only from `ScreenLocked`; it
+    /// never opens a closed vault or a signed-out app (`Unavailable`).
+    pub fn unlock_screen_platform_verified(&self) -> Result<(), ServiceError> {
+        self.client
+            .unlock_screen_platform_verified_without_store()
+            .map_err(map_account_change_error)
     }
 
     pub fn generation(&self) -> u64 {

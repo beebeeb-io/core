@@ -34,12 +34,15 @@ impl Client {
     ///   the old one may still be refused; that refusal ends nothing and raises no event. A live socket keeps the
     ///   session it was opened on until the server closes it.
     /// - **Another account, or another key** is a new session with a new generation: work of the one before it ends.
+    /// - **The lock** stays as it is, whatever happened elsewhere: a screen that was locked stays locked, and a fresh
+    ///   adopt with nobody signed in opens it (`SignedOut` to `Open`) for a host that started the lock itself; for every
+    ///   other host [`Client::lock_screen_of_adopted_session`] works from the first adopted session on.
     ///
     /// Refused on a closed vault (`VaultClosed`), as [`Client::set_session`] is, and for an empty account or token and an
     /// `api_url` that is none (`InvalidAuthentication`).
     ///
     /// With a lock the host started itself ([`Client::start_lock`]) a signed-out app is open afterwards; every other
-    /// lock state, and the lock of a host that never started it, stays as it is.
+    /// lock state stays as it is.
     pub fn adopt_session(
         &self,
         api_url: &str,

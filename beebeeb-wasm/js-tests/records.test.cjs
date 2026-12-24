@@ -9,7 +9,7 @@ const ACCOUNT = '0b3c7a52-5d0e-4f1a-9d2e-1c6f3a8b9e01';
 const master = () => new Uint8Array(32).fill(7);
 const none = new Uint8Array(0);
 const code = (expected) => (e) => e instanceof Error && e.message === expected;
-const run = (merge = () => null) => new wasm.RecordsRun(ACCOUNT, 'twofa', wasm.recordsNewId(), master(), merge);
+const run = (merge = () => null) => new wasm.RecordsRun(ACCOUNT, 'example', wasm.recordsNewId(), master(), merge);
 
 test('a run starts with a step and gives it again until it is answered', () => {
   const r = run();
@@ -22,9 +22,9 @@ test('a run starts with a step and gives it again until it is answered', () => {
 
 test('a key, a slug or a device id that cannot be one is bad_input', () => {
   const make = (product, device, key) => () => new wasm.RecordsRun(ACCOUNT, product, device, key, () => null);
-  assert.throws(make('twofa', wasm.recordsNewId(), new Uint8Array(31)), code('bad_input'));
+  assert.throws(make('example', wasm.recordsNewId(), new Uint8Array(31)), code('bad_input'));
   assert.throws(make('', wasm.recordsNewId(), master()), code('bad_input'));
-  assert.throws(make('twofa', 'phone', master()), code('bad_input'));
+  assert.throws(make('example', 'phone', master()), code('bad_input'));
 });
 
 test('only null is a delete: a missing body, a string or an upper-case id is refused', () => {
@@ -72,7 +72,7 @@ test('the first commit gives a state, and then the run asks the account', () => 
 });
 
 test('an account that was never read to the end is not emptied', () => {
-  assert.throws(() => wasm.recordsWipeRequest('twofa', null, true, 'a-token'), code('bad_state'));
+  assert.throws(() => wasm.recordsWipeRequest('example', null, true, 'a-token'), code('bad_state'));
 });
 
 test('a revision that a number cannot hold exactly is refused', () => {

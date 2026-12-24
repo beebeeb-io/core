@@ -34,6 +34,7 @@ use base64::Engine;
 use zeroize::Zeroizing;
 
 pub mod account_signin;
+pub mod continue_as;
 pub mod device;
 pub mod key_copy;
 pub mod key_proof_flow;
@@ -379,7 +380,7 @@ impl AuthFlowError {
         }
         match resp.status {
             429 => Self::RateLimited {
-                retry_after_secs: resp.retry_after_secs.unwrap_or(30),
+                retry_after_secs: resp.retry_after().unwrap_or(30),
             },
             401 => Self::InvalidCredentials,
             status => Self::Server { status },

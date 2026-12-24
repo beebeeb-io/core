@@ -98,9 +98,12 @@ fn state_survives_a_kill_and_duplicate_or_unknown_tickets_are_harmless() {
         restored.transfer_finished(&request.ticket, 200, None, None, b"", 0),
         TransferFinished::Ignored
     );
-    assert!(request.body_path.exists(), "kept until the state without it is stored");
-    restored.to_bytes().unwrap();
-    restored.delete_committed();
+    assert!(request.body_path.exists(), "deleted only after the new plan is written");
+    let deferred = restored.take_deferred_deletes();
+    assert_eq!(deferred, vec![request.body_path.clone()]);
+    for path in deferred {
+        fs::remove_file(path).unwrap();
+    }
     assert!(!request.body_path.exists());
 }
 

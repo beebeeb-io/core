@@ -793,7 +793,7 @@ mod tests {
 
     #[test]
     fn a_state_comes_back_and_another_version_does_not() {
-        let product = Product::new("twofa").unwrap();
+        let product = Product::new("example").unwrap();
         let mut state = State::new("account", &product, "k".into());
         state.unreadable.insert(Uuid::from_bytes([1; 16]), 4);
         state.since = Some(12);

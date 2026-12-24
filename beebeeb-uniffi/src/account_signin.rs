@@ -415,9 +415,7 @@ impl AccountApprovalFlow {
         Ok(Self::new_with(asi::Approval::from_scan(&scanned)?))
     }
 
-    /// From a typed code: only the first 4 of 12 characters (all 8 of a Station code) reach the server.
-    /// `invalid_input` for 8 that no Station code has, and for any two groups of a code of 12.
-    /// Ask whether the new device is a Station before giving 8.
+    /// A typed code: 12 characters, or a Station code of 8. Throws `invalid_input` for anything else.
     #[uniffi::constructor]
     pub fn from_typed(typed: String) -> Result<Arc<Self>, AccountSigninFfiError> {
         Ok(Self::new_with(asi::Approval::from_typed(&typed)?))

@@ -699,7 +699,7 @@ fn core_calls_the_ungated_twin_never_the_gated_call() {
         .collect();
     twins.sort();
     twins.dedup();
-    assert_eq!(twins.len(), 19, "{twins:?}");
+    assert_eq!(twins.len(), 20, "{twins:?}");
     let called: Vec<(String, usize)> = twins
         .into_iter()
         .map(|name| {

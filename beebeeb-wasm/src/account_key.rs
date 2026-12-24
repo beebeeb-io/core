@@ -8,14 +8,17 @@
 //! wipes it and throws `account_key_expired`. Free it as soon as it is done (`free()`, on approve,
 //! leave, sign-out and hide); the key is wiped on drop.
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as B64;
 use beebeeb_core::CoreError;
 use beebeeb_core::device_link::AccountKeyMaterial;
 use beebeeb_core::kdf::MasterKey;
 use beebeeb_core::key_proof::KeyProofBinding;
-use beebeeb_core::{passkey, password_wrap, recovery};
+use beebeeb_core::{opaque, passkey, password_wrap, recovery};
 use wasm_bindgen::prelude::*;
 
 use crate::device_security::answer;
+use crate::web_keys::WasmProductKeys;
 
 /// The longest a handle holds the key after it was opened: ten minutes.
 pub const ACCOUNT_KEY_MAX_AGE_MS: f64 = 600_000.0;
@@ -178,6 +181,40 @@ impl WasmAccountKey {
             nonce,
             server_public,
         )
+    }
+
+    /// The keys of the app named by `slug` for `account_id`, as a `WasmProductKeys` handle. The
+    /// master key is inside it only when `withDrive` is true; without it `driveKey()` throws
+    /// `drive_not_asked`. Throws `bad_input` for a slug that cannot name an app or an empty or
+    /// over-long account id, and `account_key_expired` when this handle is past its ten minutes.
+    #[wasm_bindgen(js_name = productKeys)]
+    pub fn product_keys(&mut self, slug: &str, account_id: &str, with_drive: bool) -> Result<WasmProductKeys, JsError> {
+        crate::web_keys::product_keys(self, slug, account_id, with_drive)
+    }
+
+    /// The recovery check of this key, base64 (standard, with padding), as
+    /// `AccountFlow.changePassword` and `AccountFlow.changeEmail` take it.
+    #[wasm_bindgen(js_name = recoveryCheck)]
+    pub fn recovery_check(&mut self) -> Result<String, JsError> {
+        let check = opaque::compute_recovery_check(self.master_key()?);
+        Ok(B64.encode(*check))
+    }
+
+    /// The X25519 public key for user-to-user sharing, base64 (standard, with padding), as
+    /// `AccountFlow.changePassword` and `AccountFlow.changeEmail` take it.
+    #[wasm_bindgen(js_name = sharingPublicKey)]
+    pub fn sharing_public_key(&mut self) -> Result<String, JsError> {
+        let private = opaque::derive_x25519_private(self.master_key()?);
+        Ok(B64.encode(opaque::derive_x25519_public(&private)))
+    }
+
+    /// Seal a passkey copy of this key under a passkey's PRF output (32 bytes): the escrow blob
+    /// `nonce(12) || ciphertext(32) || tag(16)`, for `POST /api/v1/auth/vault-key-escrow`. Throws
+    /// `invalid_input` for a PRF output that is not 32 bytes.
+    #[wasm_bindgen(js_name = toPasskeyCopy)]
+    pub fn to_passkey_copy(&mut self, prf_output: &[u8]) -> Result<Vec<u8>, JsError> {
+        let prf = passkey::PrfOutput::from_slice(prf_output).map_err(|_| JsError::new("invalid_input"))?;
+        passkey::wrap_vault_key(&prf, self.master_key()?).map_err(|_| JsError::new("trouble"))
     }
 }
 

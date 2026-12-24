@@ -72,17 +72,24 @@ owner. After an error it is called again.
 
 An account package that keeps the session in a store of its own does not use `load_session`, the sign-in calls of
 `AuthServiceHandle`, `change_password`, `change_email` or `leave_revoked_device`: those read and write core's store. The two
-changes are refused then, before anything is sent; the package makes them with its own `AccountFlow`. It has this pair, and neither call touches
+changes are refused then, before anything is sent; the package makes them with its own `AccountFlow`. It has this set, and none of these calls touches
 a store or sends anything:
 
 | `NativeClientHandle` | Swift | Kotlin | Meaning |
 |---|---|---|---|
-| `adopt_session(account_id, token, master_key: MasterKeyHandle) -> u64` | `adoptSession(accountId:token:masterKey:)` | `adoptSession(accountId, token, masterKey)` | Signs the handle in and gives the account generation. At every start, after every sign-in and with every new token. The key is copied. `InvalidInput`: no account, no token, or a key handle that was cleared; `VaultClosed` on a closed vault. |
+| `adopt_session(account_id, token, master_key: MasterKeyHandle) -> u64` | `adoptSession(accountId:token:masterKey:)` | `adoptSession(accountId, token, masterKey)` | Signs the handle in and gives the account generation. At every start, after every sign-in and with every new token. The key is copied. A fresh adopt with nobody signed in opens the lock for a host that started the lock itself; for every other host `lock_screen` works from the first adopted session on. A new token leaves the lock as it is. `InvalidInput`: no account, no token, or a key handle that was cleared; `VaultClosed` on a closed vault. |
 | `drop_adopted_session() -> u64` | `dropAdoptedSession()` | `dropAdoptedSession()` | The part of a sign-out in this process, and the new generation: the key is wiped, `work_stopped` goes out, every `WorkFiles`, live socket and transfer ends. The package ends the session at the server and empties its own store. Again does no harm. |
+| `lock_screen() -> void` | `lockScreen()` | `lockScreen()` | "Lock now" for a session the app keeps itself, whatever app lock says. The session, the key and the work stay: `product_key`, `records_key`, `person_session` and the other calls of a person answer `ScreenLocked`; what `WorkFiles` gives goes on. No store and no `secret_access`. `Unavailable` on a closed or signed-out app. |
+| `unlock_screen_platform_verified() -> void` | `unlockScreenPlatformVerified()` | `unlockScreenPlatformVerified()` | Opens the screen lock on the host's statement that the OS verified the current user. No store and no `secret_access`. Only from `ScreenLocked`; it never opens a closed vault or a signed-out app (`Unavailable`). |
 
 - **A new token for the same account and key** ends nothing: the generation stays, and the next request goes out with it. A
   refusal of the old token that comes in later raises no `session_expired` and does not set `device_revoked()`; the call it
   belongs to does fail. A live socket stays on the session it was opened on; when the server closes it, connect again.
+- **The lock** is not touched by a new token: a screen that was locked stays locked after `adopt_session`, and a fresh adopt
+  with nobody signed in opens it for a host that started the lock itself; for every other host `lock_screen` works from the
+  first adopted session on. While it is locked, `product_key`, `records_key`, `person_session` and the other calls of
+  a person answer `ScreenLocked`; `work_files` and the work of the product go on. `lock_screen` and
+  `unlock_screen_platform_verified` neither read nor write a store.
 - **Another account or another key** is a new session: the generation moves and the work of the one before it ends.
 - **After `session_expired`** the session stays in the handle until it is dropped or renewed. `device_revoked()` false: ask to
   sign in and adopt the new token. True: delete the data of the account, then `drop_adopted_session`.
@@ -956,7 +963,7 @@ hyphenated UUID and any other spelling is `bad_input`: an app looks its row up b
 ## Product keys
 
 Additive: removed 0, changed 0 signatures. The code of a product lives in its own crate and never gets the account master key: it
-gets a key of its own, by its slug (`twofa` in the examples; `beebeeb_core::product_keys::is_product_slug`). There are two, and
+gets a key of its own, by its slug (`example` in the examples; `beebeeb_core::product_keys::is_product_slug`). There are two, and
 neither opens anything of the other: the product key (HKDF `info` `beebeeb/product/<slug>/v1`), from which the product derives its
 own keys, and the records key (`beebeeb/records/v1/<slug>`), which seals its records.
 
@@ -979,7 +986,7 @@ own keys, and the records key (`beebeeb/records/v1/<slug>`), which seals its rec
   more than its own key. This module wipes its copies when the call returns; the page wipes the array (`fill(0)`) once it was
   handed over, and the product's module wipes what it was given.
 - **The files of a product's work** (`beebeeb_client::work_files`, Rust only and never to be exported): see the next section.
-- **While the screen is locked** `NativeClientHandle` gives no key. A product that works behind the lock keeps the key it got before.
+- **While the screen is locked** `NativeClientHandle` gives no key. A product that works behind the lock keeps the key it got before. For a session the app keeps itself, `lock_screen` locks the screen and `unlock_screen_platform_verified` opens it again, without a store.
 - **Another account.** Read `generation()` before the key and compare it again before something made with the key is sent or
   stored. When it changed, drop the key and ask again.
 
@@ -1019,6 +1026,9 @@ Additive, but for one new error (`UploadServiceError::OutsideFolder`) and a new 
   of that batch and call `next_transfers` again. After five times the next 404 fails the upload.
 - **An upload that waits** for an answer or for its next try no longer holds up those behind it. `next_transfers` gives an
   empty list only when every upload waits.
+- **Answers at the same time.** `next_transfers`, `transfer_finished` and every cancel of one `UploadService` take its plan
+  lock: answers may be given side by side, each is taken in whole. A piece file is deleted only after the plan without it is
+  saved. At a start, a missing file of a piece that was on its way begins that piece's upload again.
 - **The saved state** of an upload is core's own. Nobody else reads or writes it.
 - **One run.** After a sign-out or another sign-in every call answers `StaleAccount`: make a new `WorkFiles`.
 - **The files on the disk.** The pieces and the file that goes up are read while the device is locked too, so an iOS app keeps
@@ -1051,7 +1061,6 @@ are JSON with it. Never log a code, a QR text, a token, a key or a callback addr
   no answer while a typed code is checked, call `poll` again; the same code typed again is a second guess and ends the request.
   An error on the look-up ends the object: begin again with the same QR or code, nothing was guessed yet. `protocol` ends it too;
   once the look-up was answered, a typed code is used up then and the new device has to show another.
-  Ask whether the new device is a Station before giving a code of 8.
 - **`device_kind` / `deviceKind`** is one of `web`, `extension`, `desktop` (a Mac or Windows app too), `ios`, `android`, `cli`, `app`;
   the server refuses the start with any other.
 - **Coming back from the browser.** Another app can open the same return address. `invalid_input` means that the callback is

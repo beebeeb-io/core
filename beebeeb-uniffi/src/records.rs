@@ -532,7 +532,7 @@ mod tests {
     fn run() -> Arc<RecordsRun> {
         RecordsRun::new(
             "0b3c7a52-5d0e-4f1a-9d2e-1c6f3a8b9e01".into(),
-            "twofa".into(),
+            "example".into(),
             records_new_id().to_uppercase(),
             MasterKeyHandle::from_keychain_bytes(vec![7u8; 32]).unwrap(),
             Box::new(Fails),

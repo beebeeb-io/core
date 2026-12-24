@@ -392,7 +392,7 @@ mod tests {
     const OTHER: &str = "0b7c4b7e-31f1-4f0e-8d4a-6b6f0f0b1d22";
 
     fn key() -> RecordsKey {
-        RecordsKey::derive(&MasterKey::from_bytes([7; 32]), &Product::new("twofa").unwrap()).unwrap()
+        RecordsKey::derive(&MasterKey::from_bytes([7; 32]), &Product::new("example").unwrap()).unwrap()
     }
 
     fn answer(body: &Value) -> Answer {
@@ -526,19 +526,19 @@ mod tests {
 
     #[test]
     fn requests_follow_the_contract() {
-        let product = Product::new("twofa").unwrap();
+        let product = Product::new("example").unwrap();
         let store = id(STORE);
-        assert_eq!(list(&product, 0, None).path, "/api/v1/records/twofa?since=0&limit=200");
+        assert_eq!(list(&product, 0, None).path, "/api/v1/records/example?since=0&limit=200");
         assert_eq!(
             list(&product, 7, store).path,
-            format!("/api/v1/records/twofa?since=7&store={STORE}&limit=200")
+            format!("/api/v1/records/example?since=7&store={STORE}&limit=200")
         );
         let entries = [
             Entry::delete(id(OTHER).unwrap(), 41),
             Entry::put(id(ID).unwrap(), 0, &[1]),
         ];
         let first = batch(&product, None, &entries).unwrap();
-        assert_eq!(first.path, "/api/v1/records/twofa/batch");
+        assert_eq!(first.path, "/api/v1/records/example/batch");
         let body: Value = serde_json::from_str(first.body_json.as_deref().unwrap()).unwrap();
         assert_eq!(
             body,
@@ -548,7 +548,7 @@ mod tests {
             ] })
         );
         let wipe = wipe(&product, store.unwrap(), "secret-token".into());
-        assert_eq!(wipe.path, format!("/api/v1/records/twofa?store={STORE}"));
+        assert_eq!(wipe.path, format!("/api/v1/records/example?store={STORE}"));
         assert_eq!(format!("{wipe:?}"), "Request(DELETE, [REDACTED])");
     }
 

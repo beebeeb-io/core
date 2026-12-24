@@ -703,7 +703,7 @@ Wire conventions the server must match:
 - Typed code shown = `user_code` (4, from the server) + `-` + the device link's 8-character code. Only the 4 reach a request.
   A Station code is 8 characters of `BCDFGHJKLMNPQRSTVWXZ23456789`, all sent as `XXXX-XXXX`; 8 with any other character are
   refused before a request. Both groups of the 8-character code hold at least one of `A`, `E`, `U`, `Y` (`generate_signin_code`),
-  so any two groups of the 12 are refused too. The code of the plain device link (v2) is unchanged.
+  so any two groups of the 12 are refused too.
 - SPAKE2 relay: approver `POST …/{id}/pake {message}`; the device gets it as `pake_message` on a pending token answer and sends its
   answer as `pake_message` on EVERY later poll (keep the first, accept repeats); approver `GET …/{id}/pake` → `{message}` (the
   device's answer, or null). A failed confirmation sends `POST …/{id}/deny {reason: "wrong_code"}` at once. The server takes the

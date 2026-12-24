@@ -355,3 +355,33 @@ async fn an_abandoned_upload_is_over_here_first_and_then_at_the_server() {
     app.uploads.abandon(&file_id).await.unwrap();
     assert_eq!(app.server.count(&format!("/files/{file_id}/upload/abandon")), 2);
 }
+
+/// Three answers at the same time: the plan is read and written once each time, so no answer is lost.
+#[tokio::test]
+async fn three_answers_at_the_same_time_keep_every_piece() {
+    let app = app();
+    let source = app.root.path().join("three");
+    std::fs::write(&source, b"0123456789abcdef01234567").unwrap();
+    let mut request = UploadRequest::new(source, "three", None, None);
+    request.in_process = true;
+    let id = app.uploads.enqueue_work(request, 1).unwrap();
+    let (_, pieces) = app.next(2).await.unwrap();
+    assert_eq!(pieces.len(), 3);
+
+    let (a, b, c) = tokio::join!(
+        app.answered(id, &pieces[0], 200, 3),
+        app.answered(id, &pieces[1], 200, 3),
+        app.answered(id, &pieces[2], 200, 3),
+    );
+    let mut indices = Vec::new();
+    for answer in [a, b, c] {
+        match answer {
+            TransferFinished::Committed { index } => indices.push(index),
+            other => panic!("an answer was lost: {other:?}"),
+        }
+    }
+    indices.sort_unstable();
+    assert_eq!(indices, [0, 1, 2]);
+    app.next(5).await;
+    assert_eq!(app.state(id).0, TransferState::Succeeded);
+}

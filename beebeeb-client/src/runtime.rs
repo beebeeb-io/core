@@ -1,7 +1,27 @@
 use std::{future::Future, io, sync::Arc};
 
 pub struct ClientRuntime {
-    runtime: Arc<tokio::runtime::Runtime>,
+    runtime: Arc<Owned>,
+}
+
+/// The last one to let go may be one of its own tasks, or the main thread of an app. Tokio panics in the first and waits in the second, so it
+/// ends without waiting.
+struct Owned(Option<tokio::runtime::Runtime>);
+
+impl std::ops::Deref for Owned {
+    type Target = tokio::runtime::Runtime;
+
+    fn deref(&self) -> &Self::Target {
+        self.0.as_ref().expect("taken only in drop")
+    }
+}
+
+impl Drop for Owned {
+    fn drop(&mut self) {
+        if let Some(runtime) = self.0.take() {
+            runtime.shutdown_background();
+        }
+    }
 }
 
 impl ClientRuntime {
@@ -11,7 +31,7 @@ impl ClientRuntime {
             .enable_all()
             .build()
             .map(|runtime| Self {
-                runtime: Arc::new(runtime),
+                runtime: Arc::new(Owned(Some(runtime))),
             })
     }
 
@@ -20,7 +40,7 @@ impl ClientRuntime {
             .enable_all()
             .build()
             .map(|runtime| Self {
-                runtime: Arc::new(runtime),
+                runtime: Arc::new(Owned(Some(runtime))),
             })
     }
 

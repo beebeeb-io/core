@@ -23,6 +23,7 @@ impl UploadService {
             backup_lease: Mutex::new(std::sync::Weak::new()),
             run: uuid::Uuid::new_v4().to_string(),
             taken_over: Mutex::new(false),
+            plan_lock: PlanLock::new(),
             _marks: marks,
             running: std::sync::atomic::AtomicBool::new(false),
         })
@@ -229,6 +230,7 @@ impl UploadService {
         if limit == 0 {
             return Ok(None);
         }
+        let _plan = self.plan_lock.lock_async().await;
         let lease = if self.in_run() { run::RUN_LEASE_MS } else { LEASE_MS };
         let lease_until = now_ms.checked_add(lease).ok_or(UploadServiceError::State)?;
         self.take_over(now_ms)?;
@@ -388,7 +390,7 @@ impl UploadService {
                         };
                         if !unchanged {
                             let plan = planner.restart_plan();
-                            let current_source = source_identity(&record.source_path)?;
+                            let current_source = source_identity(&record.source_path).unwrap_or_else(|_| record.source_identity.clone());
                             self.begin_restart(transfer.id, &mut record, &plan, current_source, now_ms)
                                 .await?;
                             self.release(transfer.id, now_ms)?;
@@ -398,7 +400,7 @@ impl UploadService {
                         planner
                     }
                     BackgroundRestore::AbandonAndRestart(plan) => {
-                        let current_source = source_identity(&record.source_path)?;
+                        let current_source = source_identity(&record.source_path).unwrap_or_else(|_| record.source_identity.clone());
                         self.begin_restart(transfer.id, &mut record, &plan, current_source, now_ms)
                             .await?;
                         self.release(transfer.id, now_ms)?;
@@ -446,12 +448,14 @@ impl UploadService {
             if let Err(error) = planner.record_staged_plaintext_hash(source).map_err(map_background) {
                 record.planner = Some(planner.to_bytes().map_err(map_background)?);
                 self.persist(transfer.id, &mut record, now_ms)?;
+                self.delete_deferred(&mut planner);
                 self.record_attempt_failure(transfer.id, "upload source hashing failed", now_ms)?;
                 return Err(error);
             }
         }
         record.planner = Some(planner.to_bytes().map_err(map_background)?);
         self.persist(transfer.id, &mut record, now_ms)?;
+        self.delete_deferred(&mut planner);
         let stage_generation = match stage_result {
             Ok(generation) => generation,
             Err(error) => {
@@ -550,6 +554,7 @@ impl UploadService {
         }
         record.planner = Some(planner.to_bytes().map_err(map_background)?);
         self.persist(transfer.id, &mut record, now_ms)?;
+        self.delete_deferred(&mut planner);
         if requests.is_empty() {
             self.release(transfer.id, now_ms)?;
             self.emit(UploadEvent::Changed {
@@ -565,6 +570,13 @@ impl UploadService {
         Ok(Some(requests))
     }
 
+    /// Delete the piece files of commits that are in the saved plan now.
+    fn delete_deferred(&self, planner: &mut BackgroundUploadPlanner) {
+        for path in planner.take_deferred_deletes() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
     /// Takes in what was answered to a piece, or status 0 when nothing was. An answer nobody waits for is `Ignored`: to a
     /// piece that was handed out again since, or of an upload that began again or is over.
     #[allow(clippy::too_many_arguments)]
@@ -578,6 +590,7 @@ impl UploadService {
         body: &[u8],
         now_ms: i64,
     ) -> Result<TransferFinished, UploadServiceError> {
+        let _plan = self.plan_lock.lock_async().await;
         let transfer = self.transfer(id)?;
         if !matches!(
             transfer.state,
@@ -600,7 +613,7 @@ impl UploadService {
         let mut planner = match restored {
             BackgroundRestore::Resumed(planner) => planner,
             BackgroundRestore::AbandonAndRestart(plan) => {
-                let current = source_identity(&record.source_path)?;
+                let current = source_identity(&record.source_path).unwrap_or_else(|_| record.source_identity.clone());
                 self.begin_restart(id, &mut record, &plan, current, now_ms).await?;
                 self.release(id, now_ms)?;
                 return Err(UploadServiceError::SourceChangedRestarted);
@@ -726,7 +739,7 @@ impl UploadService {
         {
             record.planner = Some(planner.to_bytes().map_err(map_background)?);
             self.persist(id, &mut record, now_ms)?;
-            planner.delete_committed();
+            self.delete_deferred(&mut planner);
             if let Err(error) = self
                 .finish_completed_upload(id, &mut record, Some(&planner), now_ms)
                 .await
@@ -737,7 +750,7 @@ impl UploadService {
         } else {
             record.planner = Some(planner.to_bytes().map_err(map_background)?);
             self.persist(id, &mut record, now_ms)?;
-            planner.delete_committed();
+            self.delete_deferred(&mut planner);
             if self.in_run() {
                 self.renew_lease(id, now_ms)?;
             } else {
@@ -802,19 +815,23 @@ impl UploadService {
     /// here (it sweeps what it was not told about).
     pub async fn cancel_and_abandon(&self, id: i64, now_ms: i64) -> Result<(), UploadServiceError> {
         self.client.person_call(crate::LockedAction::MutateFiles)?;
-        let record = decode_record(&self.transfer(id)?.payload)?;
-        // A failed upload's staged chunks are gone, so its planner no longer reads.
-        if self.cancel_inner(id, now_ms).is_err() {
-            self.store
-                .lock()
-                .map_err(|_| UploadServiceError::State)?
-                .cancel_transfer(id, now_ms)
-                .map_err(|_| UploadServiceError::State)?;
-            self.emit(UploadEvent::Changed {
-                id,
-                state: TransferState::Cancelled,
-            });
-        }
+        let record = {
+            let _plan = self.plan_lock.lock_async().await;
+            let record = decode_record(&self.transfer(id)?.payload)?;
+            // A failed upload's staged chunks are gone, so its planner no longer reads.
+            if self.cancel_planned_inner(id, now_ms).is_err() {
+                self.store
+                    .lock()
+                    .map_err(|_| UploadServiceError::State)?
+                    .cancel_transfer(id, now_ms)
+                    .map_err(|_| UploadServiceError::State)?;
+                self.emit(UploadEvent::Changed {
+                    id,
+                    state: TransferState::Cancelled,
+                });
+            }
+            record
+        };
         let _ = std::fs::remove_dir_all(self.upload_directory(id));
         if let Some(session_id) = record.session_id.as_deref().filter(|_| !record.remote_completed) {
             let _ = self
@@ -869,6 +886,11 @@ impl UploadService {
     }
 
     pub(crate) fn cancel_inner(&self, id: i64, now_ms: i64) -> Result<SignOutPlan, UploadServiceError> {
+        let _plan = self.plan_lock.lock();
+        self.cancel_planned_inner(id, now_ms)
+    }
+
+    fn cancel_planned_inner(&self, id: i64, now_ms: i64) -> Result<SignOutPlan, UploadServiceError> {
         let transfer = self.transfer(id)?;
         let record = decode_record(&transfer.payload)?;
         let mut plan = SignOutPlan {

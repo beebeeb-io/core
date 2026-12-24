@@ -176,7 +176,7 @@ mod tests {
 
     #[test]
     fn a_handle_that_was_cleared_gives_no_records_key() {
-        let product = Product::new("twofa").unwrap();
+        let product = Product::new("example").unwrap();
         let handle = handle(7);
         assert!(handle.records_key(&product).is_ok());
         *handle.inner.lock().unwrap() = None;
@@ -188,8 +188,8 @@ mod tests {
 
     #[test]
     fn a_handle_gives_the_key_of_a_product_and_refuses_what_is_no_slug() {
-        let key = handle(7).product_key("twofa").unwrap();
-        let expected = derive_product_key_for(&MasterKey::from_bytes([7; 32]), "twofa").unwrap();
+        let key = handle(7).product_key("example").unwrap();
+        let expected = derive_product_key_for(&MasterKey::from_bytes([7; 32]), "example").unwrap();
         assert_eq!(key.as_bytes(), expected.as_bytes());
         assert!(matches!(
             handle(7).product_key("a/b"),
@@ -200,9 +200,9 @@ mod tests {
     #[test]
     fn nobody_signed_in_gives_no_key() {
         let native = native();
-        let product = Product::new("twofa").unwrap();
+        let product = Product::new("example").unwrap();
         assert!(matches!(
-            native.product_key("twofa"),
+            native.product_key("example"),
             Err(ServiceError::SessionRequired)
         ));
         assert!(matches!(
@@ -216,16 +216,16 @@ mod tests {
         let native = native();
         native.client().set_session(&session("one", 7)).unwrap();
         let generation = native.generation();
-        let one = native.product_key("twofa").unwrap();
-        assert_eq!(one.as_bytes(), handle(7).product_key("twofa").unwrap().as_bytes());
-        assert!(native.records_key(&Product::new("twofa").unwrap()).is_ok());
+        let one = native.product_key("example").unwrap();
+        assert_eq!(one.as_bytes(), handle(7).product_key("example").unwrap().as_bytes());
+        assert!(native.records_key(&Product::new("example").unwrap()).is_ok());
         assert!(matches!(native.product_key("2fa"), Err(ServiceError::InvalidInput)));
         assert_eq!(native.generation(), generation);
 
         native.client().set_session(&session("two", 8)).unwrap();
         assert_ne!(native.generation(), generation);
-        let two = native.product_key("twofa").unwrap();
-        assert_eq!(two.as_bytes(), handle(8).product_key("twofa").unwrap().as_bytes());
+        let two = native.product_key("example").unwrap();
+        assert_eq!(two.as_bytes(), handle(8).product_key("example").unwrap().as_bytes());
     }
 
     #[test]
@@ -254,6 +254,49 @@ mod tests {
     }
 
     #[test]
+    fn a_locked_screen_of_an_adopted_session_gives_no_key_to_a_person_and_lets_the_work_go_on() {
+        // The store of this handle fails off Apple, and nothing asks for it.
+        let native = native();
+        native.adopt_session("one".into(), "token".into(), handle(7)).unwrap();
+        assert!(native.product_key("example").is_ok());
+        assert!(native.records_key(&Product::new("example").unwrap()).is_ok());
+        assert_eq!(native.person_session().unwrap().owner(), "one");
+
+        native.lock_screen().unwrap();
+        assert_eq!(native.client().lock_state(), beebeeb_api::flows::LockState::ScreenLocked);
+        assert!(matches!(native.product_key("example"), Err(ServiceError::ScreenLocked)));
+        assert!(matches!(
+            native.records_key(&Product::new("example").unwrap()),
+            Err(ServiceError::ScreenLocked)
+        ));
+        assert!(matches!(native.person_session(), Err(ServiceError::ScreenLocked)));
+        assert_eq!(native.work_files("folder").unwrap().account_id(), "one");
+
+        // A new token of the same session leaves the lock as it is.
+        native.adopt_session("one".into(), "renewed".into(), handle(7)).unwrap();
+        assert_eq!(native.client().lock_state(), beebeeb_api::flows::LockState::ScreenLocked);
+        assert!(matches!(native.product_key("example"), Err(ServiceError::ScreenLocked)));
+
+        native.unlock_screen_platform_verified().unwrap();
+        assert_eq!(native.client().lock_state(), beebeeb_api::flows::LockState::Open);
+        assert!(native.product_key("example").is_ok());
+        assert_eq!(native.person_session().unwrap().owner(), "one");
+
+        // Again from Open is refused and changes nothing; a dropped session locks nothing.
+        assert!(matches!(
+            native.unlock_screen_platform_verified(),
+            Err(ServiceError::Unavailable)
+        ));
+        native.drop_adopted_session().unwrap();
+        assert_eq!(native.client().lock_state(), beebeeb_api::flows::LockState::SignedOut);
+        assert!(matches!(native.lock_screen(), Err(ServiceError::Unavailable)));
+        assert!(matches!(
+            native.unlock_screen_platform_verified(),
+            Err(ServiceError::Unavailable)
+        ));
+    }
+
+    #[test]
     fn a_session_the_app_keeps_itself_signs_in_and_a_new_token_of_it_ends_nothing() {
         // The store of this handle fails off Apple, and nothing asks for it.
         let native = native();
@@ -262,8 +305,8 @@ mod tests {
         let generation = adopt("one", "token", 7).unwrap();
         assert_eq!(native.generation(), generation);
         assert_eq!(native.person_session().unwrap().owner(), "one");
-        assert!(native.product_key("twofa").is_ok());
-        assert!(native.records_key(&Product::new("twofa").unwrap()).is_ok());
+        assert!(native.product_key("example").is_ok());
+        assert!(native.records_key(&Product::new("example").unwrap()).is_ok());
         assert_eq!(native.work_files("folder").unwrap().account_id(), "one");
 
         assert_eq!(adopt("one", "renewed", 7).unwrap(), generation);
@@ -299,7 +342,7 @@ mod tests {
         assert!(native.drop_adopted_session().unwrap() > generation);
         assert!(matches!(native.person_session(), Err(ServiceError::SessionRequired)));
         assert!(matches!(
-            native.product_key("twofa"),
+            native.product_key("example"),
             Err(ServiceError::SessionRequired)
         ));
         assert!(matches!(
@@ -309,6 +352,6 @@ mod tests {
         // Again does no harm, and the same session can come back.
         native.drop_adopted_session().unwrap();
         native.adopt_session("one".into(), "token".into(), handle(7)).unwrap();
-        assert!(native.product_key("twofa").is_ok());
+        assert!(native.product_key("example").is_ok());
     }
 }

@@ -254,9 +254,7 @@ impl WasmApproval {
         approval(Approval::from_scan(scanned))
     }
 
-    /// A typed code: 12 characters (only 4 are sent) or a Station code of 8. Throws `invalid_input`
-    /// for 8 that no Station code has, and for any two groups of a code of 12.
-    /// Ask whether the new device is a Station before giving 8.
+    /// A typed code: 12 characters, or a Station code of 8. Throws `invalid_input` for anything else.
     #[wasm_bindgen(js_name = fromTyped)]
     pub fn from_typed(typed: &str) -> Result<WasmApproval, JsError> {
         approval(Approval::from_typed(typed))
