@@ -1,4 +1,10 @@
+use std::future::Future;
+
+use beebeeb_core::auth_flow::{CAPABILITY_RESET_2FA, HttpRequest, HttpResponse, Method, RequestAuth};
+use beebeeb_core::kdf::MasterKey;
+
 use super::*;
+use crate::auth_flow::{AuthHttpRequest, AuthHttpResponse};
 
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct EngineEventData {
@@ -320,6 +326,7 @@ impl NativeClientHandle {
     ) -> Result<Arc<UploadServiceHandle>, ServiceError> {
         let service =
             UploadService::new(self.client.clone(), store.store.clone(), staging_root).map_err(map_client_error)?;
+        service.publish_for_client().map_err(map_client_error)?;
         Ok(Arc::new(UploadServiceHandle {
             root: self.clone(),
             service: Arc::new(service),
@@ -416,4 +423,86 @@ impl NativeClientHandle {
             engine: Mutex::new(engine),
         }))
     }
+}
+
+#[uniffi::export]
+impl NativeClientHandle {
+    /// Whether the owner ended this session from another device. Read it at the event `session_expired`
+    /// and at `ServiceError.SessionExpired`: when true, sign out and remove what the app keeps of the
+    /// account. False again once the next session is adopted or loaded. With `send_with_token` core
+    /// holds no session: there the answer itself says it, a 401 with the code `device_revoked`.
+    pub fn session_revoked(&self) -> bool {
+        self.client.session_revoked()
+    }
+
+    /// Core's request door (`Client::send_flow`) for the step flows' requests.
+    pub fn send(&self, request: AuthHttpRequest) -> Result<AuthHttpResponse, ServiceError> {
+        let (flow, confirm_token) = flow_request(request)?;
+        let confirm_token = confirm_token.as_ref().map(|token| token.as_str());
+        self.answer(self.client.send_flow(flow, confirm_token))
+    }
+
+    /// The same door with a token no session holds: `GET /api/v1/auth/me` for the user id
+    /// `adopt_session` wants, and the logout of a token whose key never arrived.
+    pub fn send_with_token(&self, request: AuthHttpRequest, token: String) -> Result<AuthHttpResponse, ServiceError> {
+        let token = Zeroizing::new(token);
+        let (flow, _) = flow_request(request)?;
+        self.answer(self.client.send_flow_with_token(flow, &token))
+    }
+}
+
+impl NativeClientHandle {
+    fn answer(
+        &self,
+        call: impl Future<Output = Result<HttpResponse, beebeeb_client::ClientError>>,
+    ) -> Result<AuthHttpResponse, ServiceError> {
+        let response = self.runtime.block_on(call).map_err(|error| match error {
+            beebeeb_client::ClientError::Transport(beebeeb_client::TransportError::Configuration) => {
+                ServiceError::InvalidInput
+            }
+            beebeeb_client::ClientError::InvalidAuthentication => ServiceError::SessionRequired,
+            other => map_client_error(other),
+        })?;
+        Ok(AuthHttpResponse {
+            status: response.status,
+            body_json: match response.body {
+                serde_json::Value::Null => String::new(),
+                // Only the breach range answer: its text, as the flow reads it.
+                serde_json::Value::String(text) => text,
+                body => body.to_string(),
+            },
+            retry_after_secs: response.retry_after_secs,
+        })
+    }
+}
+
+fn flow_request(request: AuthHttpRequest) -> Result<(HttpRequest, Option<Zeroizing<String>>), ServiceError> {
+    let body = request
+        .body_json
+        .map(|body| serde_json::from_str(&body))
+        .transpose()
+        .map_err(|_| ServiceError::InvalidInput)?;
+    let method = match request.method.as_str() {
+        "GET" => Method::Get,
+        "POST" => Method::Post,
+        "PUT" => Method::Put,
+        "PATCH" => Method::Patch,
+        "DELETE" => Method::Delete,
+        _ => return Err(ServiceError::InvalidInput),
+    };
+    let mut flow = HttpRequest::session_post(request.path, serde_json::Value::Null);
+    flow.method = method;
+    flow.body = body;
+    if !request.needs_session {
+        flow.auth = RequestAuth::None;
+    }
+    let capability = match request.capabilities.as_deref() {
+        None => None,
+        Some(text) if text == CAPABILITY_RESET_2FA => Some(CAPABILITY_RESET_2FA),
+        Some(_) => return Err(ServiceError::InvalidInput),
+    };
+    let flow = flow
+        .with_pilot_key(request.pilot_key.map(Zeroizing::new))
+        .with_capability(capability);
+    Ok((flow, request.confirm_token.map(Zeroizing::new)))
 }

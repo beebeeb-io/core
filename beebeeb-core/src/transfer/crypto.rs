@@ -47,6 +47,14 @@ pub fn derive_shared_secret(
     Ok(Zeroizing::new(*shared.as_bytes()))
 }
 
+/// [`derive_shared_secret`] for the peer's public key as the relay carries it.
+pub fn shared_secret_with(
+    my_secret: EphemeralSecret,
+    their_public: [u8; 32],
+) -> Result<Zeroizing<[u8; 32]>, CoreError> {
+    derive_shared_secret(my_secret, &PublicKey::from(their_public))
+}
+
 /// Derive the 32-byte AES-256 transfer key:
 /// `HKDF-SHA256(ikm = shared_secret, salt = session_id, info = "beebeeb-transfer-v1")`.
 pub fn derive_transfer_key(shared_secret: &[u8; 32], session_id: &[u8; 16]) -> [u8; 32] {
@@ -66,6 +74,12 @@ pub fn derive_sas(shared_secret: &[u8; 32], session_id: &[u8; 16]) -> [u8; 4] {
     hk.expand(SAS_INFO, &mut okm)
         .expect("HKDF-SHA256 expand for 4 bytes cannot fail");
     okm
+}
+
+/// The 16 salt bytes of both derivations: the raw bytes of the server's `session_id` UUID,
+/// not the text. A different salt gives different words and keys on the two devices.
+pub fn session_salt(session_id: &str) -> Option<[u8; 16]> {
+    uuid::Uuid::try_parse(session_id).ok().map(uuid::Uuid::into_bytes)
 }
 
 /// Map the 4 SAS bytes to 4 words from the 256-word wordlist (1 byte per word).

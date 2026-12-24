@@ -14,6 +14,7 @@
 //!                                                                         recovery_check, signup_ticket}
 //! SignupFlow::on_register_finish(r)  → Created { session_token, user_id, master_key }
 //! SignupFlow::terms_request()        POST /api/v1/account/terms-acceptance {version} (signed in)
+//! SignupFlow::key_entry_draft(..)    → the sealed key entry of the new account, once
 //! ```
 //!
 //! The password, the phrase, the signup ticket and the master key live in [`Zeroizing`] buffers
@@ -22,17 +23,23 @@
 use std::fmt;
 
 use base64::Engine;
-use serde_json::json;
+use serde_json::{Map, Value, json};
+use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::auth_flow::sign_in::{can_submit, canonical_email};
 use crate::auth_flow::{AuthFlowError, HttpRequest, HttpResponse, RequestAuth, b64, b64_decode};
 use crate::error::CoreError;
 use crate::kdf::MasterKey;
+use crate::key_entry::{
+    FixedIds, ItemKey, KeyEntry, KeyEntryError, KeyEntryUpdate, KeyVaultMeta, VaultKey, seal_item, seal_vault_meta,
+    wrap_vault_key,
+};
 use crate::onboarding::{
     BreachCheck, BreachPolicy, BreachResponse, BreachVerdict, CeremonyConfig, CeremonyError, PasswordEvaluation,
     PasswordPolicy, SignupCeremony, evaluate_password,
 };
+use crate::product_keys::ProductKey;
 
 pub const ONBOARDING_PATH: &str = "/api/v1/onboarding";
 pub const EMAIL_START_PATH: &str = "/api/v1/auth/signup/email-start";
@@ -57,6 +64,8 @@ pub struct SignupPolicy {
     pub terms_version: Option<String>,
     pub terms_url: Option<String>,
     pub privacy_url: Option<String>,
+    /// Sign-up needs a pilot key ([`SignupFlow::set_pilot_key`]).
+    pub pilot_key_required: bool,
 }
 
 impl Default for SignupPolicy {
@@ -72,6 +81,7 @@ impl Default for SignupPolicy {
             terms_version: None,
             terms_url: None,
             privacy_url: None,
+            pilot_key_required: false,
         }
     }
 }
@@ -145,6 +155,11 @@ impl SignupPolicy {
                 .map(str::to_owned),
             terms_url: own_https_url(terms.and_then(|t| t.get("url"))),
             privacy_url: own_https_url(terms.and_then(|t| t.get("privacy_url"))),
+            pilot_key_required: p
+                .get("pilot_key")
+                .and_then(|v| v.get("required"))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
         })
     }
 
@@ -409,6 +424,104 @@ pub fn evaluate(policy: &SignupPolicy, password: &str) -> PasswordEvaluation {
     evaluate_password(password, &policy.password_policy())
 }
 
+/// The account fields of the key entry, known once the account exists.
+#[derive(Clone, Copy)]
+pub struct KeyEntryAccount<'a> {
+    pub email: &'a str,
+    pub api_base: &'a str,
+    pub user_id: &'a str,
+    /// Unix milliseconds (core has no clock on every platform).
+    pub now_ms: i64,
+}
+
+impl fmt::Debug for KeyEntryAccount<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("KeyEntryAccount([REDACTED])")
+    }
+}
+
+/// The key entry of a new account, already sealed: the vault "Personal" (its wrapped key and sealed
+/// name) and the item. It holds no readable word, so a client may keep
+/// [`to_bytes`](Self::to_bytes) on the device until the write succeeds.
+#[derive(Clone, PartialEq, Eq)]
+pub struct KeyEntryDraft {
+    pub vault_id: Uuid,
+    pub item_id: Uuid,
+    pub wrapped_key: Vec<u8>,
+    pub encrypted_meta: Vec<u8>,
+    pub ciphertext: Vec<u8>,
+}
+
+impl fmt::Debug for KeyEntryDraft {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("KeyEntryDraft([SEALED])")
+    }
+}
+
+impl KeyEntryDraft {
+    /// Only the sign-up ceremony makes one: it holds the words.
+    pub(crate) fn seal(root: &ProductKey, words: &str, account: &KeyEntryAccount<'_>) -> Result<Self, KeyEntryError> {
+        let ids = FixedIds::derive(root);
+        let (vault_id, item_id) = (ids.vault_id(), ids.item_id());
+        let vault_key = VaultKey::generate();
+        let entry = KeyEntry::new(
+            &KeyEntryUpdate {
+                words: Some(words),
+                email: Some(account.email),
+                password: None,
+                api_base: Some(account.api_base),
+                user_id: Some(account.user_id),
+            },
+            &ids,
+            account.now_ms,
+        );
+        let meta = KeyVaultMeta {
+            name: "Personal".into(),
+            icon: String::new(),
+            color: String::new(),
+            extra: Map::new(),
+        };
+        Ok(Self {
+            vault_id,
+            item_id,
+            wrapped_key: wrap_vault_key(root, &vault_id, &vault_key)?,
+            encrypted_meta: seal_vault_meta(&vault_key, &vault_id, &meta)?,
+            ciphertext: seal_item(&vault_key, &ItemKey::generate(), &vault_id, &item_id, &entry)?,
+        })
+    }
+
+    /// For keeping on the device until it is stored.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        json!({
+            "v": 1,
+            "vault_id": self.vault_id.to_string(),
+            "item_id": self.item_id.to_string(),
+            "wrapped_key": b64().encode(&self.wrapped_key),
+            "encrypted_meta": b64().encode(&self.encrypted_meta),
+            "ciphertext": b64().encode(&self.ciphertext),
+        })
+        .to_string()
+        .into_bytes()
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, KeyEntryError> {
+        let v: Value = serde_json::from_slice(bytes).map_err(|_| KeyEntryError::Format)?;
+        if v["v"] != 1 {
+            return Err(KeyEntryError::Format);
+        }
+        let text = |k: &str| v[k].as_str().ok_or(KeyEntryError::Format);
+        let id = |k: &str| Uuid::parse_str(text(k)?).map_err(|_| KeyEntryError::Format);
+        let raw = |k: &str| b64_decode(text(k)?).map_err(|_| KeyEntryError::Format);
+        Ok(Self {
+            vault_id: id("vault_id")?,
+            item_id: id("item_id")?,
+            wrapped_key: raw("wrapped_key")?,
+            encrypted_meta: raw("encrypted_meta")?,
+            ciphertext: raw("ciphertext")?,
+        })
+    }
+}
+
 /// The account exists: what the caller stores (credential store, vault) and then wipes.
 pub struct Created {
     pub session_token: Zeroizing<String>,
@@ -440,6 +553,9 @@ pub struct SignupFlow {
     breach: BreachSlot,
     hardware_id: Option<String>,
     registering: Registering,
+    /// Of the account that was made, for the key entry.
+    user_id: String,
+    pilot_key: Option<Zeroizing<String>>,
 }
 
 impl fmt::Debug for SignupFlow {
@@ -462,7 +578,19 @@ impl SignupFlow {
             breach: BreachSlot::default(),
             hardware_id: None,
             registering: Registering::No,
+            user_id: String::new(),
+            pilot_key: None,
         }
+    }
+
+    /// The pilot key the person typed, for the three requests that need it. Empty takes it back.
+    pub fn set_pilot_key(&mut self, key: &str) {
+        let key = key.trim();
+        self.pilot_key = (!key.is_empty()).then(|| Zeroizing::new(key.to_owned()));
+    }
+
+    fn with_pilot_key(&self, request: HttpRequest) -> HttpRequest {
+        request.with_pilot_key(self.pilot_key.clone().filter(|_| self.policy.pilot_key_required))
     }
 
     pub fn policy(&self) -> &SignupPolicy {
@@ -488,7 +616,7 @@ impl SignupFlow {
         }
         let req = HttpRequest::post(EMAIL_START_PATH, json!({ "email": email }), RequestAuth::None);
         self.email = Some(email);
-        Ok(req)
+        Ok(self.with_pilot_key(req))
     }
 
     /// The same answer for any address (anti-enumeration): only a rate limit, a failure or a refusal
@@ -502,6 +630,7 @@ impl SignupFlow {
         match resp.status {
             s if (200..300).contains(&s) => Ok(()),
             400 | 422 => Err(SignupError::InvalidEmail),
+            403 if resp.error_code() == Some("pilot_key_required") => Err(SignupError::PilotKeyRequired),
             _ => Err(SignupError::from_status(resp)),
         }
     }
@@ -620,7 +749,7 @@ impl SignupFlow {
         let ticket = self.ticket.as_ref().ok_or(SignupError::TicketExpired)?;
         let start = self.ceremony.start_registration()?;
         self.registering = Registering::Started;
-        Ok(HttpRequest::post(
+        let request = HttpRequest::post(
             REGISTER_START_PATH,
             json!({
                 "email": email,
@@ -628,7 +757,8 @@ impl SignupFlow {
                 "signup_ticket": ticket.as_str(),
             }),
             RequestAuth::None,
-        ))
+        );
+        Ok(self.with_pilot_key(request))
     }
 
     fn registration_refused(&mut self, resp: &HttpResponse) -> SignupError {
@@ -688,7 +818,7 @@ impl SignupFlow {
         if let (Some(id), Some(map)) = (self.hardware_id.as_ref(), body.as_object_mut()) {
             map.insert("hardware_id".to_string(), json!(id));
         }
-        Ok(HttpRequest::post(REGISTER_FINISH_PATH, body, RequestAuth::None))
+        Ok(self.with_pilot_key(HttpRequest::post(REGISTER_FINISH_PATH, body, RequestAuth::None)))
     }
 
     /// The account exists: the session and the master key for the caller to store.
@@ -738,7 +868,9 @@ impl SignupFlow {
             .to_owned();
         let master_key = self.ceremony.account_created()?;
         self.ticket = None;
+        self.pilot_key = None;
         self.registering = Registering::No;
+        self.user_id = user_id.clone();
         Ok(Created {
             session_token,
             user_id,
@@ -757,6 +889,23 @@ impl SignupFlow {
         ))
     }
 
+    /// The sealed key entry of the account just made, once: `None` before the account exists, after
+    /// [`wipe`](Self::wipe) and on every later call. See [`SignupCeremony::key_entry_draft`].
+    pub fn key_entry_draft(&mut self, api_base: &str, now_ms: i64) -> Result<Option<KeyEntryDraft>, SignupError> {
+        let account = KeyEntryAccount {
+            email: self.email.as_deref().unwrap_or_default(),
+            api_base,
+            user_id: &self.user_id,
+            now_ms,
+        };
+        Ok(self.ceremony.key_entry_draft(&account)?)
+    }
+
+    /// For a client that makes no key entry: wipes what is kept for [`Self::key_entry_draft`].
+    pub fn skip_key_entry(&mut self) {
+        self.ceremony.skip_key_entry();
+    }
+
     /// Forget everything (the person left the flow).
     pub fn wipe(&mut self) {
         self.ceremony.wipe();
@@ -764,6 +913,8 @@ impl SignupFlow {
         self.breach = BreachSlot::default();
         self.hardware_id = None;
         self.registering = Registering::No;
+        self.user_id.clear();
+        self.pilot_key = None;
     }
 }
 

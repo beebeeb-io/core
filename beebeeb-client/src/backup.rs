@@ -879,8 +879,26 @@ impl BackupService {
         for outcome in self.uploads.pending_backup_outcomes()? {
             match outcome.kind {
                 BackupUploadOutcomeKind::Completed => {
-                    self.upload_completed(&outcome.local_identifier, &outcome.file_id)
-                        .await?;
+                    // Until the server took it the asset stays queued, so it is not uploaded
+                    // again, and the next pass sends it again.
+                    let marked = mark_upload_completed(
+                        &self.client,
+                        &self.manifest,
+                        &self.events,
+                        &self.device_id()?,
+                        &outcome.local_identifier,
+                        &outcome.file_id,
+                    )
+                    .await;
+                    match marked {
+                        Ok(Marked::Active) => {}
+                        Ok(Marked::FileGone) => {
+                            self.manifest
+                                .mark_upload_removed_elsewhere(&outcome.local_identifier, &outcome.file_id)?;
+                            let _ = self.events.send(BackupEvent::ManifestChanged);
+                        }
+                        Err(_) => continue,
+                    }
                 }
                 BackupUploadOutcomeKind::Failed | BackupUploadOutcomeKind::Cancelled => {
                     self.manifest
@@ -895,7 +913,7 @@ impl BackupService {
 
     pub async fn upload_completed(&self, local_identifier: &str, file_id: &str) -> Result<(), BackupError> {
         let device_id = self.device_id()?;
-        mark_upload_completed(
+        let marked = mark_upload_completed(
             &self.client,
             &self.manifest,
             &self.events,
@@ -903,7 +921,11 @@ impl BackupService {
             local_identifier,
             file_id,
         )
-        .await
+        .await?;
+        match marked {
+            Marked::Active => Ok(()),
+            Marked::FileGone => Err(BackupError::InvalidAnswer),
+        }
     }
 
     pub fn sign_out(&self) -> Result<(), BackupError> {
@@ -928,7 +950,7 @@ impl UploadCompletionHandler for BackupUploadCompletion {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), ()>> + Send + 'a>> {
         Box::pin(async move {
             let device_id = self.configuration.lock().map_err(|_| ())?.device_id.as_str().to_owned();
-            mark_upload_completed(
+            let marked = mark_upload_completed(
                 &self.client,
                 &self.manifest,
                 &self.events,
@@ -936,10 +958,21 @@ impl UploadCompletionHandler for BackupUploadCompletion {
                 local_identifier,
                 file_id,
             )
-            .await
-            .map_err(|_| ())
+            .await;
+            match marked {
+                Ok(Marked::Active) => Ok(()),
+                // The next pass closes an upload whose file is gone.
+                Ok(Marked::FileGone) | Err(_) => Err(()),
+            }
         })
     }
+}
+
+/// What the server said to the mark of an uploaded copy.
+enum Marked {
+    Active,
+    /// The account has no such file any more: it was deleted for good.
+    FileGone,
 }
 
 async fn mark_upload_completed(
@@ -949,9 +982,9 @@ async fn mark_upload_completed(
     device_id: &str,
     local_identifier: &str,
     file_id: &str,
-) -> Result<(), BackupError> {
+) -> Result<Marked, BackupError> {
     let generation = client.generation();
-    let result: beebeeb_api::routes::photo_backup::MarkResult = client
+    let answer: Result<beebeeb_api::routes::photo_backup::MarkResult, _> = client
         .execute(
             &beebeeb_api::routes::photo_backup::mark(device_id),
             &beebeeb_api::routes::photo_backup::Mark {
@@ -959,8 +992,16 @@ async fn mark_upload_completed(
                 file_id: file_id.to_owned(),
             },
         )
-        .await
-        .map_err(|_| BackupError::InvalidAnswer)?;
+        .await;
+    let result = match answer {
+        Ok(result) => result,
+        Err(crate::ClientError::Api(beebeeb_api::ApiError::Server(server)))
+            if server.status == 404 && generation == client.generation() =>
+        {
+            return Ok(Marked::FileGone);
+        }
+        Err(_) => return Err(BackupError::InvalidAnswer),
+    };
     // The server echoes the device id it keyed the row by: anything else
     // means the row landed in another device's map (or the shared `''` one).
     if result.local_identifier != local_identifier || result.file_id != file_id || result.device_id != device_id {
@@ -971,7 +1012,7 @@ async fn mark_upload_completed(
     }
     manifest.remember(local_identifier, file_id, BackupCopyState::Active)?;
     let _ = events.send(BackupEvent::ManifestChanged);
-    Ok(())
+    Ok(Marked::Active)
 }
 
 fn validate_assets(assets: &[Asset]) -> Result<(), BackupError> {

@@ -22,6 +22,7 @@ mod archives;
 mod auth;
 mod client;
 mod files;
+mod item_keys;
 mod settings;
 mod sharing;
 mod transfers;
@@ -76,6 +77,8 @@ pub enum ServiceErrorKind {
     ShareRefused,
     ScreenLocked,
     VaultClosed,
+    KeyUnavailable,
+    StaleBaseVersion,
     StoreRenewalUnconfirmed,
 }
 
@@ -107,6 +110,8 @@ impl ServiceErrorKind {
             Self::ShareRefused => "share_refused",
             Self::ScreenLocked => "screen_locked",
             Self::VaultClosed => "vault_closed",
+            Self::KeyUnavailable => "key_unavailable",
+            Self::StaleBaseVersion => "stale_base_version",
             Self::StoreRenewalUnconfirmed => "store_renewal_unconfirmed",
         }
     }
@@ -195,6 +200,14 @@ pub enum ServiceError {
     /// on this answer.
     #[error("the vault is closed until the account password is proven")]
     VaultClosed,
+    /// The file came through a file request or a shared folder, and the key it was sealed with
+    /// cannot be read on this account. The other items are unaffected.
+    #[error("the key of this item is not available")]
+    KeyUnavailable,
+    /// A newer version of the file was saved than the one this upload replaces. The upload is
+    /// failed, with "stale_base_version" as its `last_error`.
+    #[error("a newer version of the file was saved")]
+    StaleBaseVersion,
     /// The delete request was refused because the plan renews through a store, and deleting the
     /// account does not stop that. Nothing was sent. Tell the person; when they go on, call the
     /// `..._knowing_store_renewal` version. That gets past this refusal; others can follow, such
@@ -234,6 +247,8 @@ impl ServiceError {
             ServiceErrorKind::ShareRefused => Self::ShareRefused { code: String::new() },
             ServiceErrorKind::ScreenLocked => Self::ScreenLocked,
             ServiceErrorKind::VaultClosed => Self::VaultClosed,
+            ServiceErrorKind::KeyUnavailable => Self::KeyUnavailable,
+            ServiceErrorKind::StaleBaseVersion => Self::StaleBaseVersion,
             ServiceErrorKind::StoreRenewalUnconfirmed => Self::StoreRenewalUnconfirmed,
         }
     }
@@ -243,9 +258,43 @@ impl ServiceError {
     }
 }
 
+/// Whether `error` says a row's own key cannot be read, by itself or inside the service error
+/// that hands it on (whose source skips it).
+fn key_unavailable(error: &(dyn std::error::Error + 'static)) -> bool {
+    use beebeeb_client::{
+        archives::ArchiveServiceError, downloads::DownloadServiceError, files::FileServiceError,
+        uploads::UploadServiceError,
+    };
+    matches!(
+        error.downcast_ref(),
+        Some(FileServiceError::KeyUnavailable | FileServiceError::Download(DownloadServiceError::KeyUnavailable))
+    ) || matches!(error.downcast_ref(), Some(DownloadServiceError::KeyUnavailable))
+        || matches!(error.downcast_ref(), Some(UploadServiceError::SharedWithMe))
+        || matches!(
+            error.downcast_ref(),
+            Some(ArchiveServiceError::Download(DownloadServiceError::KeyUnavailable))
+        )
+}
+
+/// Whether `error` says the person who shares the item has another key than this device remembers,
+/// by itself or inside the service error that hands it on.
+fn sender_key_changed(error: &(dyn std::error::Error + 'static)) -> bool {
+    use beebeeb_client::{downloads::DownloadServiceError, files::FileServiceError};
+    matches!(error.downcast_ref(), Some(FileServiceError::SenderKeyChanged))
+        || matches!(error.downcast_ref(), Some(DownloadServiceError::SenderKeyChanged))
+}
+
 pub(crate) fn map_client_error(error: impl std::error::Error + 'static) -> ServiceError {
     let mut current: &(dyn std::error::Error + 'static) = &error;
     loop {
+        if key_unavailable(current) {
+            return ServiceError::KeyUnavailable;
+        }
+        if sender_key_changed(current) {
+            return ServiceError::ShareRefused {
+                code: "peer_key_changed".to_owned(),
+            };
+        }
         if let Some(file) = current.downcast_ref::<beebeeb_client::files::FileServiceError>() {
             match file {
                 beebeeb_client::files::FileServiceError::ManagedByService { .. } => {
@@ -256,6 +305,17 @@ pub(crate) fn map_client_error(error: impl std::error::Error + 'static) -> Servi
                         detail: protected.message.to_string(),
                     };
                 }
+                beebeeb_client::files::FileServiceError::ShareEnded => {
+                    return ServiceError::ShareRefused {
+                        code: "share_ended".to_owned(),
+                    };
+                }
+                beebeeb_client::files::FileServiceError::SharedFolderGone => {
+                    return ServiceError::ShareRefused {
+                        code: "folder_gone".to_owned(),
+                    };
+                }
+                beebeeb_client::files::FileServiceError::CustodyNotRecorded => return ServiceError::Storage,
                 _ => {}
             }
         }
@@ -294,6 +354,12 @@ pub(crate) fn map_client_error(error: impl std::error::Error + 'static) -> Servi
             return ServiceError::Protected {
                 detail: protected.message.to_string(),
             };
+        }
+        if let Some(beebeeb_client::thumbnails::ThumbnailServiceError::Waiting { seconds }) = current.downcast_ref() {
+            return ServiceError::RetryAfter { seconds: *seconds };
+        }
+        if let Some(beebeeb_client::uploads::UploadServiceError::StaleBaseVersion) = current.downcast_ref() {
+            return ServiceError::StaleBaseVersion;
         }
         if let Some(sync) = current.downcast_ref::<beebeeb_core::sync::SyncEngineError>()
             && matches!(sync, beebeeb_core::sync::SyncEngineError::AnchorExpired { .. })

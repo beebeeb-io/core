@@ -18,16 +18,24 @@ mod account_key_flows;
 mod account_keys;
 mod account_services;
 mod account_signin;
+mod account_steps;
 mod archives;
 mod auth_flow;
 mod backup;
 mod chunk_decryptor;
 mod contacts;
+mod drive_rules;
+mod key_entry;
+mod key_owner;
+mod linking;
 mod live_rules;
+mod lock;
 mod offers;
 mod passkey;
+mod plan_state;
 mod platform_services;
 mod products;
+mod received_link;
 mod records;
 mod request_seal;
 mod secret_types;
@@ -41,6 +49,7 @@ mod version_seal;
 pub use account_services::*;
 pub use chunk_decryptor::*;
 pub use contacts::*;
+pub use drive_rules::*;
 pub use platform_services::*;
 pub use secret_types::*;
 pub use services::*;
@@ -2174,6 +2183,24 @@ impl FileKeyHandle {
     /// switch). The ONLY way to open a thumbnail — not `decrypt_chunk`.
     pub fn decrypt_thumbnail(&self, frame: Vec<u8>) -> Result<Vec<u8>, CryptoError> {
         self.with_key(|fk| encrypt::decrypt_thumbnail(fk, &frame))?
+            .map_err(Into::into)
+    }
+
+    /// Seal this file's BlurHash into the text for `preview_sealed`: always 124
+    /// base64url characters. This is the key the thumbnail is sealed with;
+    /// `file_id` is the server's id in lowercase text (Swift's `uuidString` is
+    /// uppercase and is refused). `InvalidInput` when `blurhash` is not a
+    /// BlurHash of at most 64 characters: upload the thumbnail without a preview.
+    pub fn seal_photo_preview(&self, file_id: String, blurhash: String) -> Result<String, CryptoError> {
+        let blurhash = Zeroizing::new(blurhash);
+        self.with_key(|fk| beebeeb_core::photo_preview::seal_photo_preview(fk, &file_id, &blurhash))?
+            .map_err(Into::into)
+    }
+
+    /// Open a `preview_sealed` text and return the BlurHash. An error means it
+    /// is not this file's preview: show none.
+    pub fn open_photo_preview(&self, file_id: String, preview_sealed: String) -> Result<String, CryptoError> {
+        self.with_key(|fk| beebeeb_core::photo_preview::open_photo_preview(fk, &file_id, &preview_sealed))?
             .map_err(Into::into)
     }
 
@@ -5007,7 +5034,14 @@ impl SignupCeremonyHandle {
     /// The server accepted `register-finish`. Returns the master key as a
     /// handle (the bytes never cross FFI); the ceremony wipes everything else.
     pub fn account_created(&self) -> Result<Arc<MasterKeyHandle>, OnboardingError> {
-        let key = self.with(|c| c.account_created())?;
+        // This handle gives no key entry draft: nothing is kept for one.
+        let key = self.with(|c| {
+            let key = c.account_created();
+            if key.is_ok() {
+                c.skip_key_entry();
+            }
+            key
+        })?;
         Ok(MasterKeyHandle::new(key))
     }
 }

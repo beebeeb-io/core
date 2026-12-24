@@ -1,9 +1,13 @@
 use crate::{
-    AssetClass, BackupAsset, BoundedInsert, CacheEntry, CacheInsertOutcome, ContactKey, Device, Node, OpLogEntry,
-    Result, SignOutDirectories, StoreError, Transfer, TransferState, VersionObservation, error::io_error, migrations,
+    AssetClass, BackupAsset, BoundedInsert, CacheEntry, CacheInsertOutcome, ContactKey, Device, KindTotals,
+    ListedFacts, MediaDay, Node, NodeScope, NodeSort, OpLogEntry, Result, SignOutDirectories, StoreError, Tally,
+    Transfer, TransferState, VersionObservation, error::io_error, migrations,
 };
-use beebeeb_core::sync::{StoredSyncMetadata, StoredSyncState, SyncStore, SyncStoreChanges, SyncStoreError, TreeNode};
-use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use beebeeb_core::{
+    media::storage_kind,
+    sync::{StoredSyncMetadata, StoredSyncState, SyncStore, SyncStoreChanges, SyncStoreError, TreeNode},
+};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params, types::Value};
 use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
@@ -163,11 +167,12 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         {
             let mut stmt = tx.prepare_cached(
-                "INSERT INTO nodes (id,parent_id,encrypted_name,decrypted_name,mime_type,size_bytes,is_folder,created_at,updated_at,payload)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)
+                "INSERT INTO nodes (id,parent_id,encrypted_name,decrypted_name,mime_type,size_bytes,is_folder,created_at,updated_at,payload,kind,share_count,managed_by)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)
                  ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id, encrypted_name=excluded.encrypted_name,
                  decrypted_name=excluded.decrypted_name, mime_type=excluded.mime_type, size_bytes=excluded.size_bytes,
-                 is_folder=excluded.is_folder, created_at=excluded.created_at, updated_at=excluded.updated_at, payload=excluded.payload",
+                 is_folder=excluded.is_folder, created_at=excluded.created_at, updated_at=excluded.updated_at, payload=excluded.payload,
+                 kind=excluded.kind, share_count=excluded.share_count, managed_by=excluded.managed_by",
             )?;
             for node in nodes {
                 stmt.execute(params![
@@ -181,6 +186,12 @@ impl Store {
                     node.created_at,
                     node.updated_at,
                     node.payload,
+                    storage_kind(
+                        node.decrypted_name.as_deref().unwrap_or_default(),
+                        node.mime_type.as_deref()
+                    ) as u8,
+                    sql_u64(node.share_count, "share count exceeds SQLite integer range")?,
+                    node.managed_by,
                 ])?;
             }
         }
@@ -213,6 +224,309 @@ impl Store {
             None => stmt.query_map([], row_to_node)?,
         };
         mapped.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+    }
+
+    /// One page of the tree, folders first. Rows are read one by one until `limit` of them pass
+    /// `keep` or `max_read` were read, so a folder or an account of any size is never loaded whole
+    /// and no call holds the store for long (a page may be empty and still have a next one).
+    /// `after` is the last page's cursor: the sort keys of the last row read, so a change between
+    /// pages neither skips nor repeats a row that did not move.
+    pub fn node_page(
+        &self,
+        scope: NodeScope<'_>,
+        sort: NodeSort,
+        after: Option<&str>,
+        limit: usize,
+        max_read: usize,
+        keep: impl Fn(&Node) -> bool,
+    ) -> Result<(Vec<Node>, Option<String>)> {
+        // `(expression, descending)`; `id` breaks every tie. The name order is indexed (schema 5).
+        const NAME: (&str, bool) = ("COALESCE(decrypted_name,'') COLLATE NOCASE", false);
+        let keys: &[(&str, bool)] = match sort {
+            NodeSort::Name => &[NAME],
+            NodeSort::Modified => &[("COALESCE(updated_at,'')", true)],
+            NodeSort::Size => &[("size_bytes", true), NAME],
+            NodeSort::Kind => &[("COALESCE(mime_type,'')", false), NAME],
+        };
+        let columns: String = keys.iter().map(|(key, _)| format!(",{key}")).collect();
+        let order: String = keys
+            .iter()
+            .map(|(key, desc)| format!("{key}{},", if *desc { " DESC" } else { "" }))
+            .collect();
+        let after = after.map(|cursor| decode_cursor(cursor, keys.len())).transpose()?;
+        let mut page = Vec::new();
+        let mut read = 0;
+        let mut last = Vec::new();
+        // Folders, then files.
+        for folder in [1, 0] {
+            let mut values = vec![Value::Integer(folder)];
+            let mut filter = format!("is_folder = ?1 AND NOT {TRASHED}");
+            if let NodeScope::Children(parent) = scope {
+                values.push(parent.map_or(Value::Null, |parent| Value::Text(parent.to_owned())));
+                filter.push_str(" AND parent_id IS ?2");
+            }
+            if let Some((group, position)) = &after {
+                if folder > *group {
+                    continue;
+                }
+                if folder == *group {
+                    let base = values.len() + 1;
+                    let mut beyond = format!("id > ?{}", base + keys.len());
+                    for (index, (key, desc)) in keys.iter().enumerate().rev() {
+                        let (from, past) = if *desc { ("<=", "<") } else { (">=", ">") };
+                        let at = base + index;
+                        beyond = format!("{key} {from} ?{at} AND ({key} {past} ?{at} OR {beyond})");
+                    }
+                    filter = format!("{filter} AND {beyond}");
+                    values.extend(position.iter().cloned());
+                }
+            }
+            let sql = format!("SELECT {NODE_COLUMNS}{columns} FROM nodes WHERE {filter} ORDER BY {order}id");
+            let mut statement = self.conn().prepare_cached(&sql)?;
+            let mut rows = statement.query(rusqlite::params_from_iter(values))?;
+            while let Some(row) = rows.next()? {
+                if page.len() >= limit || read >= max_read {
+                    return Ok((page, Some(serde_json::Value::Array(last).to_string())));
+                }
+                read += 1;
+                let node = row_to_node(row)?;
+                last = vec![folder.into()];
+                for index in 0..keys.len() {
+                    last.push(match row.get(NODE_COLUMN_COUNT + index)? {
+                        Value::Integer(number) => number.into(),
+                        Value::Text(text) => text.into(),
+                        _ => return Err(StoreError::InvalidValue("unexpected sort key")),
+                    });
+                }
+                last.push(node.id.clone().into());
+                if keep(&node) && (matches!(scope, NodeScope::Children(_)) || self.in_live_tree(&node)?) {
+                    page.push(node);
+                }
+            }
+        }
+        Ok((page, None))
+    }
+
+    /// Keeps what a server listing said about rows the store holds. Rows it does not hold are
+    /// left to the sync.
+    pub fn remember_listed(&mut self, listed: &[ListedFacts]) -> Result<()> {
+        let tx = self
+            .conn_mut()
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for facts in listed {
+            let payload: Option<Vec<u8>> = tx
+                .query_row("SELECT payload FROM nodes WHERE id=?1", [&facts.id], |row| row.get(0))
+                .optional()?;
+            let Some(payload) = payload else {
+                continue;
+            };
+            let share_count = facts
+                .share_count
+                .map(|count| sql_u64(count, "share count exceeds SQLite integer range"))
+                .transpose()?;
+            tx.execute(
+                "UPDATE nodes SET share_count=COALESCE(?2,share_count), managed_by=?3 WHERE id=?1",
+                params![facts.id, share_count, facts.managed_by],
+            )?;
+            // The payload is the sync engine's row; one it did not write stays as it is.
+            let Ok(mut node) = serde_json::from_slice::<TreeNode>(&payload) else {
+                continue;
+            };
+            if let Some(created) = facts
+                .created_at
+                .as_deref()
+                .and_then(|text| serde_json::from_value(serde_json::Value::from(text)).ok())
+            {
+                node.created_at = Some(created);
+            }
+            node.system_role = facts.system_role.clone();
+            node.preview_sealed = facts.preview_sealed.clone();
+            if let Some(has_preview) = facts.has_preview {
+                node.has_preview = has_preview;
+                node.preview_format = facts.preview_format.clone();
+                node.preview_px = facts.preview_px;
+            }
+            let payload =
+                serde_json::to_vec(&node).map_err(|_| StoreError::InvalidValue("node could not be encoded"))?;
+            tx.execute(
+                "UPDATE nodes SET payload=?2, created_ms=?3 WHERE id=?1",
+                params![facts.id, payload, node.created_at.map(|date| date.timestamp_millis())],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// One page of photos and videos, newest first, under `folders` (empty: the whole live tree)
+    /// and inside `from_ms..until_ms`. Only the rows of the page are loaded. `after` is the last
+    /// page's cursor.
+    pub fn media_page(
+        &self,
+        folders: &[String],
+        from_ms: Option<i64>,
+        until_ms: Option<i64>,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<(Vec<Node>, Option<String>)> {
+        let after = after
+            .map(serde_json::from_str::<(i64, String)>)
+            .transpose()
+            .map_err(|_| StoreError::InvalidValue("invalid page cursor"))?;
+        let (after_ms, after_id) = after.unwrap_or((i64::MAX, String::new()));
+        let sql = format!(
+            "{MEDIA_SCOPE} SELECT {NODE_COLUMNS},COALESCE(created_ms,0) FROM nodes \
+             WHERE {MEDIA_FILTER} AND COALESCE(created_ms,0) >= ?2 AND COALESCE(created_ms,0) < ?3 \
+             AND COALESCE(created_ms,0) <= ?4 AND (COALESCE(created_ms,0) < ?4 OR id < ?5) \
+             ORDER BY COALESCE(created_ms,0) DESC, id DESC LIMIT ?6"
+        );
+        let mut statement = self.conn().prepare_cached(&sql)?;
+        // One row more says whether another page follows.
+        let take = i64::try_from(limit).unwrap_or(i64::MAX).saturating_add(1);
+        let mut rows = statement.query(params![
+            folder_list(folders),
+            from_ms.unwrap_or(i64::MIN),
+            until_ms.unwrap_or(i64::MAX),
+            after_ms,
+            after_id,
+            take
+        ])?;
+        let mut page = Vec::new();
+        let mut last = None;
+        while let Some(row) = rows.next()? {
+            if page.len() >= limit {
+                let cursor = serde_json::to_string(&last).map_err(|_| StoreError::InvalidValue("page cursor"))?;
+                return Ok((page, Some(cursor)));
+            }
+            let node = row_to_node(row)?;
+            last = Some((row.get::<_, i64>(NODE_COLUMN_COUNT)?, node.id.clone()));
+            page.push(node);
+        }
+        Ok((page, None))
+    }
+
+    /// The days [`Self::media_page`] has something in, newest first, in the device's time zone.
+    pub fn media_days(&self, folders: &[String]) -> Result<Vec<MediaDay>> {
+        let sql = format!(
+            "{MEDIA_SCOPE} SELECT MAX(COALESCE(created_ms,0)), COUNT(*) FROM nodes \
+             WHERE {MEDIA_FILTER} \
+             GROUP BY date(COALESCE(created_ms,0)/1000,'unixepoch','localtime') ORDER BY 1 DESC"
+        );
+        let mut statement = self.conn().prepare_cached(&sql)?;
+        let days = statement.query_map([folder_list(folders)], |row| {
+            Ok(MediaDay {
+                newest_ms: row.get(0)?,
+                count: row_u64(row, 1)?,
+            })
+        })?;
+        days.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+    }
+
+    /// Counts the files of the live tree by group. The Backups folder is the one the server
+    /// marks; without a mark, the top folder named "Backups".
+    pub fn kind_totals(&self) -> Result<KindTotals> {
+        let backups: Option<String> = self
+            .conn()
+            .query_row(
+                &format!(
+                    "SELECT id FROM nodes WHERE is_folder=1 AND NOT {TRASHED} \
+                     AND ({ROLE}='backups_root' OR (parent_id IS NULL AND lower(trim(decrypted_name))='backups')) \
+                     ORDER BY {ROLE}='backups_root' DESC, id LIMIT 1"
+                ),
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        // Group 4 is Backups; the others are `StorageKind`'s numbers.
+        let sql = format!(
+            "WITH RECURSIVE live(id,backup) AS (\
+             SELECT id, id IS ?1 FROM nodes WHERE parent_id IS NULL AND is_folder=1 AND NOT {TRASHED} \
+             UNION SELECT nodes.id, live.backup OR nodes.id IS ?1 FROM live CROSS JOIN nodes ON nodes.parent_id=live.id \
+             WHERE +nodes.is_folder=1 AND NOT {TRASHED}) \
+             SELECT CASE WHEN live.backup THEN 4 ELSE nodes.kind END, COUNT(*), COALESCE(SUM(size_bytes),0) \
+             FROM nodes LEFT JOIN live ON live.id=nodes.parent_id \
+             WHERE nodes.is_folder=0 AND NOT {TRASHED} AND (nodes.parent_id IS NULL OR live.id IS NOT NULL) \
+             GROUP BY 1"
+        );
+        let mut statement = self.conn().prepare(&sql)?;
+        let mut rows = statement.query([backups])?;
+        let mut totals = KindTotals::default();
+        while let Some(row) = rows.next()? {
+            let tally = Tally {
+                count: row_u64(row, 1)?,
+                bytes: row_u64(row, 2)?,
+            };
+            match row.get::<_, i64>(0)? {
+                1 => totals.photos = tally,
+                2 => totals.videos = tally,
+                3 => totals.documents = tally,
+                4 => totals.backups = tally,
+                _ => totals.other = tally,
+            }
+        }
+        Ok(totals)
+    }
+
+    /// Whether every folder above `node` is there and none is in the Trash.
+    fn in_live_tree(&self, node: &Node) -> Result<bool> {
+        let mut statement = self
+            .conn()
+            .prepare_cached(&format!("SELECT parent_id, {TRASHED} FROM nodes WHERE id = ?1"))?;
+        let mut parent = node.parent_id.clone();
+        // The bound ends a loop two racing moves could leave.
+        for _ in 0..1024 {
+            let Some(id) = parent else {
+                return Ok(true);
+            };
+            match statement
+                .query_row([id], |row| {
+                    Ok((row.get::<_, Option<String>>(0)?, row.get::<_, bool>(1)?))
+                })
+                .optional()?
+            {
+                Some((next, false)) => parent = next,
+                _ => return Ok(false),
+            }
+        }
+        Ok(false)
+    }
+
+    /// The names a folder already holds, without the item `except` (the one being renamed).
+    pub fn child_names(&self, parent_id: Option<&str>, except: Option<&str>) -> Result<Vec<String>> {
+        let mut statement = self.conn().prepare(&format!(
+            "SELECT decrypted_name FROM nodes WHERE parent_id IS ?1 AND id IS NOT ?2 AND NOT {TRASHED} \
+             AND decrypted_name IS NOT NULL"
+        ))?;
+        let names = statement.query_map([parent_id, except], |row| row.get(0))?;
+        names.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+    }
+
+    /// The ids of everything below a folder, each with whether it is in the Trash, itself or in a
+    /// folder that is.
+    pub fn ids_below(&self, folder_id: &str) -> Result<Vec<(String, bool)>> {
+        let mut statement = self.conn().prepare(&format!(
+            "WITH RECURSIVE below(id,trashed) AS (SELECT ?1, 0 \
+             UNION SELECT nodes.id, below.trashed OR {TRASHED} FROM below CROSS JOIN nodes ON nodes.parent_id=below.id) \
+             SELECT id, trashed FROM below WHERE id IS NOT ?1"
+        ))?;
+        let ids = statement.query_map([folder_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        ids.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+    }
+
+    /// Everything live below a folder, down through live folders: id, parent and whether it is a
+    /// folder. `None` before the account's tree was read to its end once.
+    pub fn shown_below(&self, folder_id: &str) -> Result<Option<Vec<(String, String, bool)>>> {
+        let metadata = SyncStore::load_metadata(self).map_err(|_| StoreError::InvalidValue("invalid sync metadata"))?;
+        if metadata.position.seq_id <= 0 {
+            return Ok(None);
+        }
+        let mut statement = self.conn().prepare(&format!(
+            "WITH RECURSIVE below(id,parent_id,is_folder) AS (SELECT ?1, NULL, 1 \
+             UNION SELECT nodes.id, nodes.parent_id, nodes.is_folder FROM below CROSS JOIN nodes ON nodes.parent_id=below.id \
+             WHERE below.is_folder AND NOT {TRASHED}) \
+             SELECT id, parent_id, is_folder FROM below WHERE parent_id IS NOT NULL"
+        ))?;
+        let rows = statement.query_map([folder_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+        rows.collect::<rusqlite::Result<Vec<_>>>().map(Some).map_err(Into::into)
     }
 
     pub fn delete_node(&mut self, id: &str) -> Result<bool> {
@@ -271,6 +585,22 @@ impl Store {
             .map_err(Into::into)
     }
 
+    /// The positions whose scope starts with `prefix`.
+    pub fn sync_positions(&self, prefix: &str) -> Result<Vec<(String, Vec<u8>)>> {
+        let mut statement = self
+            .conn()
+            .prepare("SELECT scope,value FROM sync_positions WHERE substr(scope,1,length(?1))=?1 ORDER BY scope")?;
+        let rows = statement.query_map([prefix], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+    }
+
+    pub fn remove_sync_position(&mut self, scope: &str) -> Result<bool> {
+        Ok(self
+            .conn_mut()
+            .execute("DELETE FROM sync_positions WHERE scope=?1", [scope])?
+            != 0)
+    }
+
     pub fn enqueue_transfer(&mut self, kind: &str, payload: &[u8], max_attempts: u32, now: i64) -> Result<i64> {
         if max_attempts == 0 {
             return Err(StoreError::InvalidValue("transfer retry limit must be positive"));
@@ -279,9 +609,26 @@ impl Store {
         Ok(self.conn().last_insert_rowid())
     }
 
-    /// Atomically leases the oldest queued or expired transfer.
+    /// The transfer of `kind` for this file and variant that still waits or runs. The payload of the
+    /// kind names both (`file_id`, `variant`).
+    pub fn open_transfer_of_file(&self, kind: &str, file_id: &str, variant: &str) -> Result<Option<i64>> {
+        self.conn()
+            .query_row(
+                "SELECT id FROM transfers WHERE state IN ('queued','running') AND kind=?1 \
+                 AND CASE WHEN json_valid(CAST(payload AS TEXT)) \
+                 THEN json_extract(CAST(payload AS TEXT),'$.file_id')=?2 \
+                 AND json_extract(CAST(payload AS TEXT),'$.variant')=?3 ELSE 0 END ORDER BY id LIMIT 1",
+                [kind, file_id, variant],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
+    /// Atomically leases the oldest queued or expired transfer. One put off with
+    /// [`Self::postpone_transfer`] is passed over until its time.
     pub fn claim_transfer(&mut self, now: i64, lease_until: i64) -> Result<Option<Transfer>> {
-        self.claim_transfer_where(now, lease_until, None, 0)
+        self.claim_transfer_where(now, lease_until, None, 0, false)
     }
 
     pub fn claim_transfer_kind(&mut self, kind: &str, now: i64, lease_until: i64) -> Result<Option<Transfer>> {
@@ -296,7 +643,30 @@ impl Store {
         now: i64,
         lease_until: i64,
     ) -> Result<Option<Transfer>> {
-        self.claim_transfer_where(now, lease_until, Some((kind, None)), after_id)
+        self.claim_transfer_where(now, lease_until, Some((kind, None)), after_id, false)
+    }
+
+    /// [`Self::claim_transfer_kind`] without Wi-Fi: one whose payload keeps it for Wi-Fi
+    /// (`wifi_only`) is passed over.
+    pub fn claim_transfer_kind_without_wifi(
+        &mut self,
+        kind: &str,
+        now: i64,
+        lease_until: i64,
+    ) -> Result<Option<Transfer>> {
+        self.claim_transfer_where(now, lease_until, Some((kind, None)), 0, true)
+    }
+
+    /// [`Self::claim_transfer_kind_after`] without Wi-Fi: past a transfer that only waits, and
+    /// past one whose payload keeps it for Wi-Fi (`wifi_only`).
+    pub fn claim_transfer_kind_after_without_wifi(
+        &mut self,
+        kind: &str,
+        after_id: i64,
+        now: i64,
+        lease_until: i64,
+    ) -> Result<Option<Transfer>> {
+        self.claim_transfer_where(now, lease_until, Some((kind, None)), after_id, true)
     }
 
     pub fn claim_transfer_kinds(
@@ -306,7 +676,7 @@ impl Store {
         now: i64,
         lease_until: i64,
     ) -> Result<Option<Transfer>> {
-        self.claim_transfer_where(now, lease_until, Some((first_kind, Some(second_kind))), 0)
+        self.claim_transfer_where(now, lease_until, Some((first_kind, Some(second_kind))), 0, false)
     }
 
     fn claim_transfer_where(
@@ -315,6 +685,7 @@ impl Store {
         lease_until: i64,
         kinds: Option<(&str, Option<&str>)>,
         after_id: i64,
+        without_wifi: bool,
     ) -> Result<Option<Transfer>> {
         if lease_until <= now {
             return Err(StoreError::InvalidValue("transfer lease must end after it starts"));
@@ -323,9 +694,9 @@ impl Store {
             .conn_mut()
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let id: Option<i64> = match kinds {
-            None => tx.query_row("SELECT id FROM transfers WHERE id>?2 AND (state='queued' OR (state='running' AND lease_until <= ?1)) ORDER BY id LIMIT 1", params![now, after_id], |row| row.get(0)).optional()?,
-            Some((first, None)) => tx.query_row("SELECT id FROM transfers WHERE kind=?2 AND id>?3 AND (state='queued' OR (state='running' AND lease_until <= ?1)) ORDER BY id LIMIT 1", params![now, first, after_id], |row| row.get(0)).optional()?,
-            Some((first, Some(second))) => tx.query_row("SELECT id FROM transfers WHERE kind IN (?2,?3) AND id>?4 AND (state='queued' OR (state='running' AND lease_until <= ?1)) ORDER BY id LIMIT 1", params![now, first, second, after_id], |row| row.get(0)).optional()?,
+            None => tx.query_row("SELECT id FROM transfers WHERE id>?2 AND ((state='queued' AND (lease_until IS NULL OR lease_until <= ?1)) OR (state='running' AND lease_until <= ?1)) ORDER BY id LIMIT 1", [now, after_id], |row| row.get(0)).optional()?,
+            Some((first, None)) => tx.query_row("SELECT id FROM transfers WHERE kind=?2 AND id>?3 AND ((state='queued' AND (lease_until IS NULL OR lease_until <= ?1)) OR (state='running' AND lease_until <= ?1)) AND (NOT ?4 OR CASE WHEN json_valid(CAST(payload AS TEXT)) THEN json_extract(CAST(payload AS TEXT),'$.wifi_only') IS NOT 1 ELSE 1 END) ORDER BY id LIMIT 1", params![now, first, after_id, without_wifi], |row| row.get(0)).optional()?,
+            Some((first, Some(second))) => tx.query_row("SELECT id FROM transfers WHERE kind IN (?2,?3) AND id>?4 AND ((state='queued' AND (lease_until IS NULL OR lease_until <= ?1)) OR (state='running' AND lease_until <= ?1)) ORDER BY id LIMIT 1", params![now, first, second, after_id], |row| row.get(0)).optional()?,
         };
         let Some(id) = id else {
             tx.commit()?;
@@ -389,6 +760,31 @@ impl Store {
         )? != 0)
     }
 
+    /// Puts a leased transfer back in the queue without counting a try, not to be leased again
+    /// before `until`.
+    pub fn postpone_transfer(&mut self, id: i64, until: i64, now: i64) -> Result<bool> {
+        Ok(self.conn_mut().execute(
+            "UPDATE transfers SET state='queued',lease_until=?1,updated_at=?2 WHERE id=?3 AND state='running'",
+            params![until, now, id],
+        )? != 0)
+    }
+
+    /// [`Self::postpone_transfer`], with the reason kept as its `last_error`.
+    pub fn postpone_transfer_because(&mut self, id: i64, until: i64, reason: &str, now: i64) -> Result<bool> {
+        Ok(self.conn_mut().execute(
+            "UPDATE transfers SET state='queued',lease_until=?1,last_error=?2,updated_at=?3 WHERE id=?4 AND state='running'",
+            params![until, reason, now, id],
+        )? != 0)
+    }
+
+    /// Extends the lease of a transfer whose work goes on; `false` when it no longer runs.
+    pub fn renew_transfer_lease(&mut self, id: i64, lease_until: i64, now: i64) -> Result<bool> {
+        Ok(self.conn_mut().execute(
+            "UPDATE transfers SET lease_until=?1,updated_at=?2 WHERE id=?3 AND state='running'",
+            params![lease_until, now, id],
+        )? != 0)
+    }
+
     pub fn pause_transfer(&mut self, id: i64, now: i64) -> Result<bool> {
         Ok(self.conn_mut().execute(
             "UPDATE transfers SET state='paused',lease_until=NULL,updated_at=?1 WHERE id=?2 AND state IN ('queued','running')",
@@ -405,8 +801,24 @@ impl Store {
 
     pub fn cancel_transfer(&mut self, id: i64, now: i64) -> Result<bool> {
         Ok(self.conn_mut().execute(
-            "UPDATE transfers SET state='cancelled',lease_until=NULL,updated_at=?1 WHERE id=?2 AND state IN ('queued','running','paused')",
+            "UPDATE transfers SET state='cancelled',lease_until=NULL,updated_at=?1 WHERE id=?2 AND state IN ('queued','running','paused','failed')",
             params![now, id],
+        )? != 0)
+    }
+
+    /// Queues a failed transfer again, with all its tries.
+    pub fn retry_transfer(&mut self, id: i64, now: i64) -> Result<bool> {
+        Ok(self.conn_mut().execute(
+            "UPDATE transfers SET state='queued',attempts=0,lease_until=NULL,last_error=NULL,updated_at=?1 WHERE id=?2 AND state='failed'",
+            params![now, id],
+        )? != 0)
+    }
+
+    /// Gives an unfinished transfer all its tries back.
+    pub fn reset_transfer_attempts(&mut self, id: i64) -> Result<bool> {
+        Ok(self.conn_mut().execute(
+            "UPDATE transfers SET attempts=0 WHERE id=?1 AND state IN ('queued','running','paused')",
+            params![id],
         )? != 0)
     }
 
@@ -438,8 +850,9 @@ impl Store {
         Ok(rows)
     }
 
+    /// Marks a transfer done. One that was paused while its last step was under way is done too.
     pub fn mark_transfer_succeeded(&mut self, id: i64, now: i64) -> Result<bool> {
-        Ok(self.conn_mut().execute("UPDATE transfers SET state='succeeded',lease_until=NULL,last_error=NULL,updated_at=?1 WHERE id=?2 AND state='running'", params![now, id])? != 0)
+        Ok(self.conn_mut().execute("UPDATE transfers SET state='succeeded',lease_until=NULL,last_error=NULL,updated_at=?1 WHERE id=?2 AND state IN ('queued','running','paused')", params![now, id])? != 0)
     }
 
     pub fn transfer(&self, id: i64) -> Result<Option<Transfer>> {
@@ -584,19 +997,28 @@ impl Store {
             .query_row(
                 "SELECT key,file_id,version_id,path,size_bytes,last_accessed FROM cache_index WHERE class=?1 AND key=?2",
                 params![class.as_str(), key],
-                |row| {
-                    Ok(CacheEntry {
-                        key: row.get(0)?,
-                        file_id: row.get(1)?,
-                        version_id: row.get(2)?,
-                        path: row.get(3)?,
-                        size_bytes: row_u64(row, 4)?,
-                        last_accessed: row.get(5)?,
-                    })
-                },
+                row_to_cache_entry,
             )
             .optional()
             .map_err(Into::into)
+    }
+
+    /// The entries whose key starts with `prefix`.
+    pub fn cache_entries(&self, class: AssetClass, prefix: &str) -> Result<Vec<CacheEntry>> {
+        let mut statement = self.conn().prepare(
+            "SELECT key,file_id,version_id,path,size_bytes,last_accessed FROM cache_index \
+             WHERE class=?1 AND substr(key,1,length(?2))=?2 ORDER BY key",
+        )?;
+        let rows = statement.query_map(params![class.as_str(), prefix], row_to_cache_entry)?;
+        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+    }
+
+    /// Takes one entry out of the index; its file is the caller's to remove.
+    pub fn remove_cache_entry(&mut self, class: AssetClass, key: &str) -> Result<bool> {
+        Ok(self.conn_mut().execute(
+            "DELETE FROM cache_index WHERE class=?1 AND key=?2",
+            params![class.as_str(), key],
+        )? != 0)
     }
 
     pub fn clear_cache_index(&mut self, class: AssetClass) -> Result<Vec<String>> {
@@ -752,7 +1174,30 @@ impl Store {
     }
 }
 
+/// Whether a row is in the Trash. Only the sync payload records it.
+const TRASHED: &str = "COALESCE(json_extract(CAST(nodes.payload AS TEXT), '$.is_trashed'), 0)";
+
 const CORE_SYNC_METADATA_SCOPE: &str = "core-sync-metadata-v1";
+/// Written by schema 6 into a store that had rows.
+const SNAPSHOT_DUE_SCOPE: &str = "node-snapshot-due";
+
+const ROLE: &str = "json_extract(CAST(nodes.payload AS TEXT), '$.system_role')";
+
+/// The live folders at and under the ids in `?1` (a JSON list; empty: under the root).
+const MEDIA_SCOPE: &str = "WITH RECURSIVE scope(id) AS (\
+ SELECT id FROM nodes WHERE is_folder=1 AND NOT COALESCE(json_extract(CAST(nodes.payload AS TEXT), '$.is_trashed'), 0) \
+ AND CASE WHEN ?1='[]' THEN parent_id IS NULL ELSE id IN (SELECT value FROM json_each(?1)) END \
+ UNION SELECT nodes.id FROM scope CROSS JOIN nodes ON nodes.parent_id=scope.id \
+ WHERE +nodes.is_folder=1 AND NOT COALESCE(json_extract(CAST(nodes.payload AS TEXT), '$.is_trashed'), 0))";
+
+/// `kind IN (1,2)` as `nodes_media` has it: photos and videos.
+const MEDIA_FILTER: &str = "kind IN (1,2) AND +is_folder=0 \
+ AND NOT COALESCE(json_extract(CAST(nodes.payload AS TEXT), '$.is_trashed'), 0) \
+ AND (+parent_id IN (SELECT id FROM scope) OR (parent_id IS NULL AND ?1='[]'))";
+
+fn folder_list(folders: &[String]) -> String {
+    serde_json::Value::from(folders.to_vec()).to_string()
+}
 
 impl SyncStore for Store {
     fn load(&self) -> std::result::Result<StoredSyncState, SyncStoreError> {
@@ -806,6 +1251,37 @@ impl SyncStore for Store {
             || Ok(StoredSyncMetadata::default()),
             |bytes| serde_json::from_slice(&bytes).map_err(|_| SyncStoreError::new("invalid stored sync metadata")),
         )
+    }
+
+    fn snapshot_due(&self) -> std::result::Result<bool, SyncStoreError> {
+        Ok(self
+            .sync_position(SNAPSHOT_DUE_SCOPE)
+            .map_err(|_| SyncStoreError::new("local sync store operation failed"))?
+            .is_some())
+    }
+
+    fn mark_snapshot_due(&mut self) -> std::result::Result<(), SyncStoreError> {
+        self.set_sync_position(SNAPSHOT_DUE_SCOPE, b"1")
+            .map_err(|_| SyncStoreError::new("local sync store operation failed"))
+    }
+
+    fn snapshot_done(&mut self) -> std::result::Result<(), SyncStoreError> {
+        self.conn_mut()
+            .execute("DELETE FROM sync_positions WHERE scope=?1", [SNAPSHOT_DUE_SCOPE])
+            .map_err(sync_store_error)?;
+        Ok(())
+    }
+
+    fn node_ids(&self) -> std::result::Result<Vec<uuid::Uuid>, SyncStoreError> {
+        let mut statement = self.conn().prepare("SELECT id FROM nodes").map_err(sync_store_error)?;
+        let rows = statement
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(sync_store_error)?;
+        rows.map(|id| {
+            uuid::Uuid::parse_str(&id.map_err(sync_store_error)?)
+                .map_err(|_| SyncStoreError::new("invalid stored sync node"))
+        })
+        .collect()
     }
 
     fn get_node(&self, id: uuid::Uuid) -> std::result::Result<Option<TreeNode>, SyncStoreError> {
@@ -891,11 +1367,12 @@ impl SyncStore for Store {
             let payload =
                 serde_json::to_vec(node).map_err(|_| SyncStoreError::new("sync node could not be encoded"))?;
             tx.execute(
-                "INSERT INTO nodes (id,parent_id,encrypted_name,decrypted_name,mime_type,size_bytes,is_folder,created_at,updated_at,payload)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,NULL,?8,?9)
+                "INSERT INTO nodes (id,parent_id,encrypted_name,decrypted_name,mime_type,size_bytes,is_folder,created_at,updated_at,payload,kind,created_ms)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,NULL,?8,?9,?10,?11)
                  ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id,encrypted_name=excluded.encrypted_name,
                  decrypted_name=excluded.decrypted_name,mime_type=excluded.mime_type,size_bytes=excluded.size_bytes,
-                 is_folder=excluded.is_folder,updated_at=excluded.updated_at,payload=excluded.payload",
+                 is_folder=excluded.is_folder,updated_at=excluded.updated_at,payload=excluded.payload,
+                 kind=excluded.kind,created_ms=excluded.created_ms",
                 params![
                     node.id.to_string(),
                     node.parent_id.map(|id| id.to_string()),
@@ -906,6 +1383,8 @@ impl SyncStore for Store {
                     node.is_folder,
                     node.updated_at.to_rfc3339(),
                     payload,
+                    storage_kind(&node.name, node.mime_type.as_deref()) as u8,
+                    node.created_at.map(|date| date.timestamp_millis()),
                 ],
             )
             .map_err(sync_store_error)?;
@@ -928,8 +1407,28 @@ fn sync_store_error(_error: rusqlite::Error) -> SyncStoreError {
     SyncStoreError::new("local sync store operation failed")
 }
 
-const NODE_SELECT: &str = "SELECT id,parent_id,encrypted_name,decrypted_name,mime_type,size_bytes,is_folder,created_at,updated_at,payload FROM nodes";
-const NODE_SELECT_BY_ID: &str = "SELECT id,parent_id,encrypted_name,decrypted_name,mime_type,size_bytes,is_folder,created_at,updated_at,payload FROM nodes WHERE id=?1";
+const NODE_COLUMNS: &str = "id,parent_id,encrypted_name,decrypted_name,mime_type,size_bytes,is_folder,created_at,updated_at,payload,share_count,managed_by";
+const NODE_COLUMN_COUNT: usize = 12;
+const NODE_SELECT: &str = "SELECT id,parent_id,encrypted_name,decrypted_name,mime_type,size_bytes,is_folder,created_at,updated_at,payload,share_count,managed_by FROM nodes";
+const NODE_SELECT_BY_ID: &str = "SELECT id,parent_id,encrypted_name,decrypted_name,mime_type,size_bytes,is_folder,created_at,updated_at,payload,share_count,managed_by FROM nodes WHERE id=?1";
+
+/// A [`Store::node_page`] cursor: whether the row was a folder, and its `keys` sort keys and id.
+fn decode_cursor(cursor: &str, keys: usize) -> Result<(i64, Vec<Value>)> {
+    let invalid = || StoreError::InvalidValue("invalid page cursor");
+    let parts: Vec<serde_json::Value> = serde_json::from_str(cursor).map_err(|_| invalid())?;
+    if parts.len() != keys + 2 {
+        return Err(invalid());
+    }
+    let group = parts[0].as_i64().ok_or_else(invalid)?;
+    let values = parts[1..]
+        .iter()
+        .map(|part| match part {
+            serde_json::Value::String(text) => Ok(Value::Text(text.clone())),
+            number => number.as_i64().map(Value::Integer).ok_or_else(invalid),
+        })
+        .collect::<Result<_>>()?;
+    Ok((group, values))
+}
 
 fn row_to_node(row: &rusqlite::Row<'_>) -> rusqlite::Result<Node> {
     Ok(Node {
@@ -943,6 +1442,19 @@ fn row_to_node(row: &rusqlite::Row<'_>) -> rusqlite::Result<Node> {
         created_at: row.get(7)?,
         updated_at: row.get(8)?,
         payload: row.get(9)?,
+        share_count: row_u64(row, 10)?,
+        managed_by: row.get(11)?,
+    })
+}
+
+fn row_to_cache_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<CacheEntry> {
+    Ok(CacheEntry {
+        key: row.get(0)?,
+        file_id: row.get(1)?,
+        version_id: row.get(2)?,
+        path: row.get(3)?,
+        size_bytes: row_u64(row, 4)?,
+        last_accessed: row.get(5)?,
     })
 }
 

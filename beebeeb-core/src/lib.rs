@@ -28,6 +28,8 @@ pub mod hash;
 mod invisible;
 pub mod item_id;
 pub mod kdf;
+pub mod key_entry;
+pub mod key_owner;
 pub mod key_proof;
 #[cfg(test)]
 mod label_table_tests;
@@ -47,6 +49,7 @@ pub mod passkey_seal;
 pub mod password_wrap;
 pub mod path_safety;
 pub mod pdf;
+pub mod photo_preview;
 pub mod product_keys;
 pub mod recovery;
 pub mod recovery_flow;

@@ -23,6 +23,20 @@ pub struct StatusResponse {
 pub fn incoming() -> Endpoint<(), List> {
     Endpoint::new(Method::Get, "/api/v1/shares/invites/incoming", false)
 }
+/// The keys of the items of a shared folder, sealed under the folder's key.
+#[derive(Debug, Clone, Deserialize)]
+pub struct FolderKeys {
+    #[serde(default)]
+    pub keys: Vec<super::shared_folders::ItemKey>,
+}
+pub fn folder_keys(id: &str) -> Endpoint<(), FolderKeys> {
+    Endpoint::new(
+        Method::Get,
+        format!("/api/v1/shares/invites/{}/folder-keys", component(id)),
+        false,
+    )
+    .limits(0, 32 * 1024 * 1024)
+}
 pub fn sent() -> Endpoint<(), List> {
     Endpoint::new(Method::Get, "/api/v1/shares/invites/sent", false)
 }

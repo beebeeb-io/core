@@ -23,7 +23,8 @@ use std::path::{Path, PathBuf};
 
 use crate::{
     app_pin, backup, chunk_stream, cli_auth, client_meta, device_link, device_seal, encrypt, file_request,
-    folder_digest, folder_key, item_id, kdf, key_proof, local_seal, pair_kdf, passkey, passkey_seal, password_wrap,
+    folder_digest, folder_key, item_id, kdf, key_entry, key_proof, local_seal, pair_kdf, passkey, passkey_seal,
+    password_wrap, photo_preview,
     product_keys, recovery, screen_lock, transfer,
 };
 
@@ -209,6 +210,13 @@ const LABELS: &[Label] = &[
         encrypt::NOTE_KEY_INFO,
         Slot::Info,
         "per-file key",
+    ),
+    // photo_preview
+    label(
+        "photo_preview::PREVIEW_AAD_DOMAIN",
+        photo_preview::PREVIEW_AAD_DOMAIN,
+        Slot::Aad,
+        "AAD under the thumbnail subkey; || 16-byte file id",
     ),
     // chunk_stream
     label(
@@ -560,6 +568,55 @@ const LABELS: &[Label] = &[
         Slot::Info,
         "pair key, connection-nonce salt -> app-to-extension channel key",
     ),
+    // Pass key entry: the ids of new things, and Pass's own envelope labels
+    label(
+        "key_entry::VAULT_ID_LABEL",
+        key_entry::VAULT_ID_LABEL,
+        Slot::Info,
+        "Pass product key (no salt) -> first vault id",
+    ),
+    label(
+        "key_entry::ITEM_ID_LABEL",
+        key_entry::ITEM_ID_LABEL,
+        Slot::Info,
+        "Pass product key -> key entry item id",
+    ),
+    label(
+        "key_entry::FIELD_ID_LABEL",
+        key_entry::FIELD_ID_LABEL,
+        Slot::InfoWithId,
+        "Pass product key; || field name",
+    ),
+    label(
+        "key_entry::AAD_ITEM_V1",
+        key_entry::AAD_ITEM_V1,
+        Slot::Aad,
+        "Pass envelope v1 AAD; || vault id || item id",
+    ),
+    label(
+        "key_entry::AAD_ITEM_V2",
+        key_entry::AAD_ITEM_V2,
+        Slot::Aad,
+        "Pass envelope v2 AAD under the item key; || vault id || item id",
+    ),
+    label(
+        "key_entry::AAD_ITEM_KEY_V1",
+        key_entry::AAD_ITEM_KEY_V1,
+        Slot::Aad,
+        "Pass item-key wrap AAD under the vault key; || vault id || item id",
+    ),
+    label(
+        "key_entry::AAD_VAULT_META_V1",
+        key_entry::AAD_VAULT_META_V1,
+        Slot::Aad,
+        "Pass vault name AAD under the vault key; || vault id",
+    ),
+    label(
+        "key_entry::AAD_VAULT_KEY_V1",
+        key_entry::AAD_VAULT_KEY_V1,
+        Slot::Aad,
+        "Pass vault-key wrap AAD under the Pass product key; || vault id",
+    ),
     // folder digest: BLAKE3 `derive_key` contexts (str consts, not `b"..."` literals)
     label(
         "folder_digest::DIGEST_CONTEXT",
@@ -703,7 +760,7 @@ fn find(name: &str) -> &'static Label {
 
 #[test]
 fn every_label_is_distinct_and_no_id_carrying_info_is_a_prefix_of_another_info() {
-    assert_eq!(LABELS.len(), 80, "a label was added or removed: review the slot rules");
+    assert_eq!(LABELS.len(), 89, "a label was added or removed: review the slot rules");
     for (i, a) in LABELS.iter().enumerate() {
         assert!(!a.with.is_empty());
         for b in &LABELS[i + 1..] {

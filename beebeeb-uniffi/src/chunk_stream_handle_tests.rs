@@ -146,6 +146,19 @@ fn handle_file_metadata_refuses_plaintext_folder_reader_keeps_it() {
 }
 
 #[test]
+fn handle_photo_preview_opens_only_for_its_own_file() {
+    let id = "11111111-2222-4333-8444-555555555555";
+    let other = "11111111-2222-4333-8444-555555555556";
+    let hash = "LEHV6nWB2yk8pyo0adR*.7kCMdnj";
+    let fk = mk_handle().derive_file_key(id.as_bytes().to_vec()).unwrap();
+    let sealed = fk.seal_photo_preview(id.into(), hash.into()).unwrap();
+    assert_eq!(sealed.len(), 124);
+    assert_eq!(fk.open_photo_preview(id.into(), sealed.clone()).unwrap(), hash);
+    assert!(fk.open_photo_preview(other.into(), sealed).is_err());
+    assert!(fk.seal_photo_preview(id.into(), "not a blurhash".into()).is_err());
+}
+
+#[test]
 fn handle_thumbnail_roundtrip_and_resume_policy() {
     let mk = mk_handle();
     let fk = mk.derive_file_key(b"ffi-thumb".to_vec()).unwrap();

@@ -559,6 +559,12 @@ fn node(id: Uuid, parent_id: Option<Uuid>, name: String) -> TreeNode {
         is_trashed: false,
         is_starred: false,
         updated_at: Utc::now(),
+        created_at: None,
+        system_role: None,
+        has_preview: false,
+        preview_format: None,
+        preview_px: None,
+        preview_sealed: None,
     }
 }
 
@@ -684,6 +690,7 @@ async fn file_provider_fetch_uses_download_service_and_finishes_ready() {
         chunk_size_bytes: 6,
         chunk_count: 1,
         object_version_id: "unused".into(),
+        shared_with_me: false,
     };
 
     let outcome = provider.fetch_contents(&downloads, &file, 1).await.unwrap();
@@ -1002,6 +1009,7 @@ async fn duplicate_downloads_plaintext_then_queues_a_new_core_minted_id() {
         chunk_size_bytes: 7,
         chunk_count: 1,
         object_version_id: "unused".into(),
+        shared_with_me: false,
     };
 
     let duplicated = duplicate_file(

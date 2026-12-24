@@ -18,6 +18,8 @@ fn node(id: &str, parent_id: Option<&str>, name: &str) -> Node {
         created_at: Some("2026-11-03T00:00:00Z".into()),
         updated_at: Some("2026-11-03T00:00:00Z".into()),
         payload: vec![1, 2, 3],
+        share_count: 0,
+        managed_by: None,
     }
 }
 
@@ -228,6 +230,12 @@ fn sync_store_applies_only_the_changed_node_in_a_large_tree() {
                 is_trashed: false,
                 is_starred: false,
                 updated_at: Utc::now(),
+                created_at: None,
+                system_role: None,
+                has_preview: false,
+                preview_format: None,
+                preview_px: None,
+                preview_sealed: None,
             },
         );
     }

@@ -212,6 +212,7 @@ fn request_out(request: Request) -> AuthHttpRequest {
         needs_session: true,
         confirm_token: request.confirm_token,
         capabilities: None,
+        pilot_key: None,
     }
 }
 

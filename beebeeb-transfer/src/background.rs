@@ -154,6 +154,7 @@ pub struct BackgroundRestartPlan {
 
 /// Result of restoring persisted background-upload state.
 #[derive(Debug)]
+#[allow(clippy::large_enum_variant)]
 pub enum BackgroundRestore {
     Resumed(BackgroundUploadPlanner),
     AbandonAndRestart(BackgroundRestartPlan),
@@ -447,6 +448,16 @@ impl BackgroundUploadPlanner {
         Ok(bytes)
     }
 
+    /// Deletes the ciphertext of the chunks committed so far. Only once the
+    /// state from [`Self::to_bytes`] is stored: the state before it still names
+    /// these files, and a restore refuses a state with a missing file. Without
+    /// this call the next restore deletes them.
+    pub fn delete_committed(&mut self) {
+        for path in self.take_deferred_deletes() {
+            let _ = fs::remove_file(path);
+        }
+    }
+
     /// Extend the persisted hash chain through every plaintext chunk staged so
     /// far. The chain retains one 32-byte value regardless of source size.
     pub fn record_staged_plaintext_hash<R: Read + Seek>(&mut self, mut reader: R) -> Result<(), BackgroundError> {
@@ -731,6 +742,12 @@ impl BackgroundUploadPlanner {
         back
     }
 
+    /// How many chunks the server has.
+    pub fn committed_chunks(&self) -> u32 {
+        let waiting = u32::try_from(self.state.chunks.len()).unwrap_or(u32::MAX);
+        self.state.next_encrypt_index.saturating_sub(waiting)
+    }
+
     /// Dequeue ready work. The token is deliberately absent from serialized
     /// state and is copied only into API-route requests that ask for it.
     /// Frames staged after the last [`Self::to_bytes`] are held back until the
@@ -770,6 +787,30 @@ impl BackgroundUploadPlanner {
             });
         }
         requests
+    }
+
+    /// Makes the chunks that were handed out and never reported back ready again. Only for a
+    /// caller that knows nothing is still sending them. Each gets a new ticket when it is handed
+    /// out, so a late report of the old one is ignored.
+    pub fn take_back_unreported(&mut self) {
+        for chunk in &mut self.state.chunks {
+            if matches!(chunk.phase, Phase::InFlight { .. }) {
+                chunk.phase = Phase::Ready;
+            }
+        }
+    }
+
+    /// Makes one handed-out chunk ready again after an attempt that says nothing about the chunk
+    /// (no network, a busy server): the retry limit is not asked. Its index, or `None` for a
+    /// ticket that is not in flight.
+    pub fn take_back(&mut self, ticket: &str) -> Option<u32> {
+        let chunk = self
+            .state
+            .chunks
+            .iter_mut()
+            .find(|chunk| matches!(&chunk.phase, Phase::InFlight { ticket: current } if current == ticket))?;
+        chunk.phase = Phase::Ready;
+        Some(chunk.index)
     }
 
     /// Report a PUT, or report the direct commit using the same ticket. Late

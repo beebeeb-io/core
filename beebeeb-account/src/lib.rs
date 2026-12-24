@@ -5,6 +5,7 @@ pub mod delete;
 pub mod error;
 mod flow;
 pub mod http;
+pub mod key_entry;
 pub mod offers;
 pub mod plan_state;
 pub mod recovery;
