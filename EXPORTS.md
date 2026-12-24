@@ -88,8 +88,7 @@ a store or sends anything:
 - **The lock** is not touched by a new token: a screen that was locked stays locked after `adopt_session`, and a fresh adopt
   with nobody signed in opens it. While it is locked, `product_key`, `records_key`, `person_session` and the other calls of
   a person answer `ScreenLocked`; `work_files` and the work of the product go on. `lock_screen` and
-  `unlock_screen_platform_verified` neither read nor write a store, and the committed Swift and Kotlin bindings do not have
-  them until they are regenerated.
+  `unlock_screen_platform_verified` neither read nor write a store.
 - **Another account or another key** is a new session: the generation moves and the work of the one before it ends.
 - **After `session_expired`** the session stays in the handle until it is dropped or renewed. `device_revoked()` false: ask to
   sign in and adopt the new token. True: delete the data of the account, then `drop_adopted_session`.
