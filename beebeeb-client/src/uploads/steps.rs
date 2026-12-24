@@ -108,7 +108,10 @@ impl UploadService {
         let directory = self.upload_directory(id);
         std::fs::create_dir_all(&directory).map_err(|_| UploadServiceError::State)?;
         let planner = BackgroundUploadPlanner::new(
-            id.to_string(),
+            match record.restarts {
+                0 => id.to_string(),
+                again => format!("{id}.{again}"),
+            },
             response.upload_session_id.clone(),
             record.file_id.clone(),
             directory,
@@ -273,11 +276,7 @@ impl UploadService {
         self.client
             .execute_for_generation(&beebeeb_api::routes::uploads::abandon(&record.file_id), &(), generation)
             .await?;
-        let directory = self.upload_directory(id);
-        for path in staged_files(&directory) {
-            let _ = std::fs::remove_file(path);
-        }
-        let _ = std::fs::remove_dir(directory);
+        self.remove_staging(id);
         Err(UploadServiceError::OutsideFolder)
     }
 
@@ -390,12 +389,7 @@ impl UploadService {
         now_ms: i64,
     ) -> Result<(), UploadServiceError> {
         let intent = record.restart_intent.clone().ok_or(UploadServiceError::State)?;
-        if let Err(error) = self
-            .client
-            .execute(&beebeeb_api::routes::uploads::abandon(&intent.file_id), &())
-            .await
-            .map(|_: beebeeb_api::routes::uploads::AbandonResponse| ())
-        {
+        if let Err(error) = self.abandon_at_server(&intent.file_id, self.client.generation()).await {
             if client_upgrade_required(&error) {
                 self.mark_upgrade_required(id, now_ms)?;
             } else {
@@ -412,6 +406,8 @@ impl UploadService {
         record.chunk_count = None;
         record.planner = None;
         record.restart_intent = None;
+        record.handed_out = None;
+        record.restarts = record.restarts.saturating_add(1);
         self.persist(id, record, now_ms)
     }
 
@@ -469,7 +465,7 @@ impl UploadService {
         self.mark_failed(id, "client upgrade required (HTTP 426)", now_ms)
     }
 
-    fn mark_failed(&self, id: i64, message: &str, now_ms: i64) -> Result<(), UploadServiceError> {
+    pub(super) fn mark_failed(&self, id: i64, message: &str, now_ms: i64) -> Result<(), UploadServiceError> {
         self.store
             .lock()
             .map_err(|_| UploadServiceError::State)?

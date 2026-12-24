@@ -11,11 +11,15 @@
 //! - **The body** is read from its file while it goes out. A slow line has all the time it needs, a line on which nothing
 //!   moves has not.
 //! - **Sent once.** An error means that no answer came: say `transfer_finished` the status 0, and the queue tries again.
+//! - **Broken off.** The queue is told that this process sends the pieces of that upload itself. When nobody can answer for
+//!   one any more, because the process was ended or the call was dropped, the queue hands it out again.
 //! - **The lock.** This is work: it runs while the screen is locked and not on a closed vault. It ends when the account
 //!   changes or signs out.
 
+use std::collections::HashSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use beebeeb_api::{ApiError, Header};
 use beebeeb_transfer::background::TransferRequest;
@@ -98,6 +102,58 @@ impl fmt::Debug for TransferCall {
     }
 }
 
+/// Told of every piece just before it goes out from this process.
+pub(crate) trait SentHere: Send + Sync {
+    fn sent_here(&self, request: &TransferRequest);
+}
+
+/// The pieces that go out from this process now, and the queues that want to know of them.
+#[derive(Default)]
+pub(crate) struct Sending {
+    pieces: Mutex<HashSet<(PathBuf, String)>>,
+    queues: Mutex<Vec<Weak<dyn SentHere>>>,
+}
+
+fn held<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Sending {
+    #[cfg(feature = "store")]
+    pub(crate) fn tell(&self, queue: Weak<dyn SentHere>) {
+        let mut queues = held(&self.queues);
+        queues.retain(|queue| queue.strong_count() > 0);
+        queues.push(queue);
+    }
+
+    #[cfg(feature = "store")]
+    pub(crate) fn is_going_out(&self, body_path: &Path, ticket: &str) -> bool {
+        held(&self.pieces).contains(&(body_path.to_owned(), ticket.to_owned()))
+    }
+
+    fn begin(&self, request: &TransferRequest) -> GoingOut<'_> {
+        let queues: Vec<Arc<dyn SentHere>> = held(&self.queues).iter().filter_map(Weak::upgrade).collect();
+        for queue in queues {
+            queue.sent_here(request);
+        }
+        let piece = (request.body_path.clone(), request.ticket.clone());
+        held(&self.pieces).insert(piece.clone());
+        GoingOut { sending: self, piece }
+    }
+}
+
+/// One piece on its way, for as long as this lives.
+struct GoingOut<'a> {
+    sending: &'a Sending,
+    piece: (PathBuf, String),
+}
+
+impl Drop for GoingOut<'_> {
+    fn drop(&mut self) {
+        held(&self.sending.pieces).remove(&self.piece);
+    }
+}
+
 impl Client {
     /// Sends one request of `UploadService::next_transfers` and gives back what was answered, whatever its status:
     /// `status`, `header("content-type")`, `header("retry-after")` and `body` are what `transfer_finished` asks for. A
@@ -135,6 +191,8 @@ impl Client {
             return Err(ClientError::StaleAccount);
         }
         let call = checked_call(request)?;
+        // Before the first byte: after a crash only what the queue has saved is left.
+        let _going_out = self.sending.begin(request);
         let mut answer = tokio::select! {
             biased;
             () = self.account_moved(events, generation) => return Err(ClientError::StaleAccount),

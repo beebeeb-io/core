@@ -193,7 +193,14 @@ struct StagedChunk {
     commit_path: Option<String>,
     requires_upload_token: bool,
     attempts: u32,
+    /// How often its sender was gone without an answer. Part of the ticket, and no failed attempt.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    resent: u32,
     phase: Phase,
+}
+
+fn is_zero(value: &u32) -> bool {
+    *value == 0
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -617,6 +624,7 @@ impl BackgroundUploadPlanner {
                 commit_path: grant.commit_path.clone(),
                 requires_upload_token: grant.requires_upload_token,
                 attempts: 0,
+                resent: 0,
                 phase: Phase::Ready,
             });
             if index == 0 {
@@ -671,6 +679,41 @@ impl BackgroundUploadPlanner {
         self.state.chunks.len()
     }
 
+    /// Whether [`Self::next_transfers`] would give anything now. When it would not, no token is needed either.
+    pub fn has_ready_transfers(&self, now_ms: u64) -> bool {
+        self.state.failed.is_none()
+            && self
+                .state
+                .chunks
+                .iter()
+                .any(|chunk| chunk.index < self.persisted_through && is_ready(&chunk.phase, now_ms))
+    }
+
+    /// Whether an answer to `ticket` is still waited for.
+    pub fn awaits(&self, ticket: &str) -> bool {
+        self.position_of(ticket).is_some()
+    }
+
+    /// The sender of the pieces that were handed out is gone, and nobody will answer for them: they are ready again, as
+    /// the same sealed frames, under a new ticket. All but those `still_out` (the file and the ticket) says are on their
+    /// way. Never for pieces that the queue of an operating system sends: it answers after a restart too.
+    pub fn sender_gone(&mut self, still_out: impl Fn(&Path, &str) -> bool) -> usize {
+        let mut back = 0;
+        for chunk in &mut self.state.chunks {
+            let Phase::InFlight { ticket } = &chunk.phase else {
+                continue;
+            };
+            if still_out(&self.state.directory.join(&chunk.file_name), ticket) {
+                continue;
+            }
+            chunk.phase = Phase::Ready;
+            chunk.attempts = chunk.attempts.saturating_sub(1);
+            chunk.resent = chunk.resent.saturating_add(1);
+            back += 1;
+        }
+        back
+    }
+
     /// Dequeue ready work. The token is deliberately absent from serialized
     /// state and is copied only into API-route requests that ask for it.
     /// Frames staged after the last [`Self::to_bytes`] are held back until the
@@ -684,13 +727,14 @@ impl BackgroundUploadPlanner {
             if requests.len() >= limit || chunk.index >= self.persisted_through {
                 break;
             }
-            let ready = matches!(chunk.phase, Phase::Ready)
-                || matches!(chunk.phase, Phase::RetryAt { at_ms } if at_ms <= now_ms);
-            if !ready {
+            if !is_ready(&chunk.phase, now_ms) {
                 continue;
             }
             chunk.attempts = chunk.attempts.saturating_add(1);
-            let ticket = format!("{}:{}:{}", self.state.upload_id, chunk.index, chunk.attempts);
+            let mut ticket = format!("{}:{}:{}", self.state.upload_id, chunk.index, chunk.attempts);
+            if chunk.resent > 0 {
+                ticket = format!("{ticket}:{}", chunk.resent);
+            }
             chunk.phase = Phase::InFlight { ticket: ticket.clone() };
             let mut headers = chunk.headers.clone();
             headers.retain(|(name, _)| !name.eq_ignore_ascii_case(crate::V2_CAPABILITIES_HEADER));
@@ -722,10 +766,7 @@ impl BackgroundUploadPlanner {
         body: &[u8],
         now_ms: u64,
     ) -> TransferFinished {
-        let Some(position) = self.state.chunks.iter().position(|chunk| match &chunk.phase {
-            Phase::InFlight { ticket: current } | Phase::AwaitingCommit { ticket: current, .. } => current == ticket,
-            _ => false,
-        }) else {
+        let Some(position) = self.position_of(ticket) else {
             return TransferFinished::Ignored;
         };
         let awaiting_commit = matches!(self.state.chunks[position].phase, Phase::AwaitingCommit { .. });
@@ -758,6 +799,13 @@ impl BackgroundUploadPlanner {
             return self.mark_committed(position);
         }
         self.failed_attempt(position, status, retry_after, now_ms)
+    }
+
+    fn position_of(&self, ticket: &str) -> Option<usize> {
+        self.state.chunks.iter().position(|chunk| match &chunk.phase {
+            Phase::InFlight { ticket: current } | Phase::AwaitingCommit { ticket: current, .. } => current == ticket,
+            _ => false,
+        })
     }
 
     pub fn sign_out(&mut self) -> SignOutPlan {
@@ -917,6 +965,14 @@ impl BackgroundUploadPlanner {
         }
         self.state.disk_used = 0;
         TransferFinished::Failed { index, reason }
+    }
+}
+
+fn is_ready(phase: &Phase, now_ms: u64) -> bool {
+    match phase {
+        Phase::Ready => true,
+        Phase::RetryAt { at_ms } => *at_ms <= now_ms,
+        Phase::InFlight { .. } | Phase::AwaitingCommit { .. } => false,
     }
 }
 

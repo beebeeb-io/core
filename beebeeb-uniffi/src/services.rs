@@ -8,7 +8,7 @@ use beebeeb_client::files::{FileRecord, FileRecordPage};
 use beebeeb_client::search::SearchService;
 use beebeeb_client::settings::DeviceSettings;
 use beebeeb_client::thumbnails::{ImageCodec, ImageCodecError, ThumbnailJob, ThumbnailService};
-use beebeeb_client::uploads::{NetworkKind, UploadRequest, UploadService, transfer_now_ms};
+use beebeeb_client::uploads::{NetworkKind, UploadRequest, UploadService, UploadServiceError, transfer_now_ms};
 use beebeeb_client::{Client, ClientConfig, ClientRuntime, EngineEvent, KeychainSecretStore, Session};
 use beebeeb_core::kdf::MasterKey;
 use beebeeb_core::thumbnail::{Platform, ThumbnailFormat, ThumbnailVariant};

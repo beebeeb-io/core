@@ -154,6 +154,8 @@ pub struct Client {
     /// ([`Client::set_app_lock_device`]): what an absent app lock entry reads as follows it.
     mac_without_touch_id: std::sync::atomic::AtomicBool,
     events: EngineEvents,
+    #[cfg(feature = "uploads")]
+    pub(crate) sending: crate::transfers::Sending,
     /// The two-level lock of this app process. Taken alone, or after `authentication` by the
     /// steps that change the session and the lock as one ([`Client::with_session`]); never
     /// before it.
@@ -217,6 +219,8 @@ impl Client {
             password_change_in_flight: std::sync::atomic::AtomicBool::new(false),
             device_revoked: std::sync::atomic::AtomicBool::new(false),
             mac_without_touch_id: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(feature = "uploads")]
+            sending: Default::default(),
             lock: Mutex::new(LockCell {
                 flow: LockFlow::at_start(StartFacts {
                     session_stored: false,

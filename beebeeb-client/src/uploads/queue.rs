@@ -9,6 +9,9 @@ impl UploadService {
         let staging_root = staging_root.into();
         std::fs::create_dir_all(&staging_root).map_err(|_| UploadServiceError::State)?;
         let (events, _) = broadcast::channel(64);
+        let marks = Arc::new(in_process::Marks::new(store.clone(), staging_root.clone()));
+        let told: Arc<dyn crate::transfers::SentHere> = marks.clone();
+        client.sending.tell(Arc::downgrade(&told));
         Ok(Self {
             client,
             store,
@@ -16,6 +19,9 @@ impl UploadService {
             events,
             completion_handler: Mutex::new(None),
             backup_lease: Mutex::new(std::sync::Weak::new()),
+            run: uuid::Uuid::new_v4().to_string(),
+            taken_over: Mutex::new(false),
+            _marks: marks,
         })
     }
 
@@ -173,6 +179,10 @@ impl UploadService {
             remote_completed: false,
             complete_name_encrypted: None,
             backup_outcome_applied: false,
+            in_process: request.in_process,
+            handed_out: None,
+            restarts: 0,
+            lost_sessions: 0,
         };
         let payload = encode_record(&record)?;
         let id = self
@@ -188,8 +198,11 @@ impl UploadService {
         Ok((id, file_id))
     }
 
-    /// Claim and prepare the oldest upload. Initialization, scoped-token
+    /// Claim and prepare the oldest upload that has something to send. Initialization, scoped-token
     /// minting, v2 encryption and staging all happen here, not in the platform.
+    ///
+    /// An upload that only waits, for an answer or for the time of its next try, lets those behind it go first. When
+    /// every one of them waits, the answer is the first of them without requests; `None` when nothing is queued.
     pub async fn next_transfers(
         &self,
         limit: usize,
@@ -201,15 +214,36 @@ impl UploadService {
             return Ok(None);
         }
         let lease_until = now_ms.checked_add(LEASE_MS).ok_or(UploadServiceError::State)?;
-        let transfer = self
-            .store
-            .lock()
-            .map_err(|_| UploadServiceError::State)?
-            .claim_transfer_kind(UPLOAD_KIND, now_ms, lease_until)
-            .map_err(|_| UploadServiceError::State)?;
-        let Some(transfer) = transfer else {
-            return Ok(None);
-        };
+        self.take_over(now_ms)?;
+        let mut first_waiting = None;
+        let mut after = 0;
+        loop {
+            let transfer = self
+                .store
+                .lock()
+                .map_err(|_| UploadServiceError::State)?
+                .claim_transfer_kind_after(UPLOAD_KIND, after, now_ms, lease_until)
+                .map_err(|_| UploadServiceError::State)?;
+            let Some(transfer) = transfer else {
+                return Ok(first_waiting.map(|id| (id, Vec::new())));
+            };
+            let id = transfer.id;
+            if let Some(requests) = self.prepare(transfer, limit, network, now_ms).await? {
+                return Ok(Some((id, requests)));
+            }
+            first_waiting.get_or_insert(id);
+            after = id;
+        }
+    }
+
+    /// The next requests of an upload that was just claimed. `None` when it only waits.
+    async fn prepare(
+        &self,
+        transfer: beebeeb_store::Transfer,
+        limit: usize,
+        network: NetworkKind,
+        now_ms: i64,
+    ) -> Result<Option<Vec<TransferRequest>>, UploadServiceError> {
         let mut record = match decode_record(&transfer.payload) {
             Ok(record) => record,
             Err(error) => {
@@ -223,7 +257,7 @@ impl UploadService {
         .allows(network)
         {
             self.release(transfer.id, now_ms)?;
-            return Ok(Some((transfer.id, Vec::new())));
+            return Ok(Some(Vec::new()));
         }
 
         // An upload whose completion was sent (or done) finishes from its
@@ -237,7 +271,7 @@ impl UploadService {
                 self.completion_failed(transfer.id, &error, now_ms)?;
                 return Err(error);
             }
-            return Ok(Some((transfer.id, Vec::new())));
+            return Ok(Some(Vec::new()));
         }
         if record.restart_intent.is_some() {
             let _current_source = match source_identity(&record.source_path) {
@@ -345,6 +379,7 @@ impl UploadService {
             },
         };
 
+        self.take_back(&record, &mut planner, now_ms);
         let stage_result = self.stage_more(&record, &mut planner, &session_key);
         if stage_result.is_ok() && !planner.staged_plaintext_hash_complete() {
             let source = File::open(&record.source_path).map_err(|_| UploadServiceError::Source)?;
@@ -372,7 +407,16 @@ impl UploadService {
                 self.completion_failed(transfer.id, &error, now_ms)?;
                 return Err(error);
             }
-            return Ok(Some((transfer.id, Vec::new())));
+            return Ok(Some(Vec::new()));
+        }
+        let planner_now_ms = u64::try_from(now_ms).unwrap_or(0);
+        if !planner.has_ready_transfers(planner_now_ms) {
+            self.release(transfer.id, now_ms)?;
+            self.emit(UploadEvent::Changed {
+                id: transfer.id,
+                state: TransferState::Queued,
+            });
+            return Ok(None);
         }
         let token = match self
             .client
@@ -387,7 +431,15 @@ impl UploadService {
         {
             Ok(token) => token,
             Err(error) => {
-                if client_upgrade_required(&error) {
+                if client_not_found(&error) {
+                    if self
+                        .session_lost(transfer.id, &mut record, &planner.restart_plan(), now_ms)
+                        .await?
+                    {
+                        return Err(UploadServiceError::SourceChangedRestarted);
+                    }
+                    self.mark_failed(transfer.id, "the server lost the upload too often", now_ms)?;
+                } else if client_upgrade_required(&error) {
                     self.mark_upgrade_required(transfer.id, now_ms)?;
                 } else {
                     self.record_attempt_failure(transfer.id, "upload token mint failed", now_ms)?;
@@ -399,8 +451,11 @@ impl UploadService {
             self.record_attempt_failure(transfer.id, "upload token did not match its session", now_ms)?;
             return Err(UploadServiceError::HostileChunkPlan);
         }
-        let mut requests = planner.next_transfers(limit, &token.token, u64::try_from(now_ms).unwrap_or(0));
+        let mut requests = planner.next_transfers(limit, &token.token, planner_now_ms);
         self.label_transfers(&mut requests);
+        if !requests.is_empty() {
+            self.note_handed_out(&mut record, now_ms);
+        }
         record.planner = Some(planner.to_bytes().map_err(map_background)?);
         self.persist(transfer.id, &record, now_ms)?;
         if requests.is_empty() {
@@ -415,9 +470,11 @@ impl UploadService {
                 state: TransferState::Running,
             });
         }
-        Ok(Some((transfer.id, requests)))
+        Ok(Some(requests))
     }
 
+    /// Takes in what was answered to a piece, or status 0 when nothing was. An answer nobody waits for is `Ignored`: to a
+    /// piece that was handed out again since, or of an upload that began again or is over.
     #[allow(clippy::too_many_arguments)]
     pub async fn transfer_finished(
         &self,
@@ -430,8 +487,19 @@ impl UploadService {
         now_ms: i64,
     ) -> Result<TransferFinished, UploadServiceError> {
         let transfer = self.transfer(id)?;
+        if !matches!(
+            transfer.state,
+            TransferState::Queued | TransferState::Running | TransferState::Paused
+        ) {
+            return Ok(TransferFinished::Ignored);
+        }
         let mut record = decode_record(&transfer.payload)?;
-        let bytes = record.planner.as_deref().ok_or(UploadServiceError::State)?;
+        if record.restart_intent.is_some() {
+            return Ok(TransferFinished::Ignored);
+        }
+        let Some(bytes) = record.planner.as_deref() else {
+            return Ok(TransferFinished::Ignored);
+        };
         let restored = match source_identity(&record.source_path) {
             Ok(current) => BackgroundUploadPlanner::from_bytes(bytes, &self.upload_directory(id), &current),
             Err(_) => BackgroundUploadPlanner::from_bytes_after_staging(bytes, &self.upload_directory(id)),
@@ -442,9 +510,19 @@ impl UploadService {
             BackgroundRestore::AbandonAndRestart(plan) => {
                 let current = source_identity(&record.source_path)?;
                 self.begin_restart(id, &mut record, &plan, current, now_ms).await?;
+                self.release(id, now_ms)?;
                 return Err(UploadServiceError::SourceChangedRestarted);
             }
         };
+        // Before the planner hears it: for the planner this is the end, and it would delete the pieces.
+        if status == 404
+            && planner.awaits(ticket)
+            && self
+                .session_lost(id, &mut record, &planner.restart_plan(), now_ms)
+                .await?
+        {
+            return Err(UploadServiceError::SourceChangedRestarted);
+        }
         let result = planner.transfer_finished(
             ticket,
             status,
@@ -453,6 +531,13 @@ impl UploadService {
             body,
             u64::try_from(now_ms).unwrap_or(0),
         );
+        if result == TransferFinished::Ignored {
+            // Whoever holds the upload now keeps it.
+            return Ok(result);
+        }
+        if let Some(handed) = record.handed_out.as_mut() {
+            handed.until_ms = now_ms.saturating_add(LEASE_MS);
+        }
         if matches!(result, TransferFinished::UploadTokenExpired { .. }) {
             self.emit(UploadEvent::TokenExpired { id });
         }

@@ -20,6 +20,7 @@ use tokio::sync::broadcast;
 
 use crate::{Client, ClientError};
 
+mod in_process;
 mod queue;
 mod steps;
 
@@ -33,6 +34,8 @@ const UPLOAD_KIND: &str = "upload-v1";
 const DEFAULT_MAX_ATTEMPTS: u32 = 5;
 const DEFAULT_DISK_LIMIT: u64 = 512 * 1024 * 1024;
 const LEASE_MS: i64 = 10 * 60 * 1000;
+/// How often one upload begins again because the server no longer has its session.
+const MAX_LOST_SESSIONS: u32 = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NetworkKind {
@@ -60,6 +63,10 @@ pub struct UploadRequest {
     pub parent_id: Option<String>,
     pub wifi_only: bool,
     pub disk_limit: u64,
+    /// This process sends the pieces itself, with [`Client::send_transfer`] or a sender of its own, and not the queue of
+    /// the operating system. Then a piece whose sender is gone is handed out again: after a start, or ten minutes after
+    /// the last sign of life. `send_transfer` sets this too; set here it holds from the first piece that is handed out.
+    pub in_process: bool,
     pub(crate) backup_local_identifier: Option<String>,
     /// The file to replace must still be in this folder when the upload begins and when it is completed
     /// ([`crate::work_files`]).
@@ -91,6 +98,7 @@ impl UploadRequest {
             parent_id,
             wifi_only: true,
             disk_limit: DEFAULT_DISK_LIMIT,
+            in_process: false,
             backup_local_identifier: None,
             only_in_folder: None,
             replacement: None,
@@ -112,6 +120,7 @@ impl UploadRequest {
             parent_id: None,
             wifi_only: true,
             disk_limit: DEFAULT_DISK_LIMIT,
+            in_process: false,
             backup_local_identifier: None,
             only_in_folder: None,
             replacement: Some(ReplacementUpload {
@@ -172,7 +181,9 @@ pub enum UploadServiceError {
     HostileChunkPlan,
     #[error("the account has no storage space for this upload")]
     QuotaFull,
-    #[error("the upload source changed; the old session was abandoned")]
+    /// The next call goes on with a new session for the same file. Its source changed, or the server no longer had the
+    /// session. No failure, and no attempt lost.
+    #[error("the upload begins again")]
     SourceChangedRestarted,
     #[error("upload encryption failed")]
     Encryption,
@@ -236,6 +247,30 @@ struct UploadRecord {
     complete_name_encrypted: Option<String>,
     #[serde(default)]
     backup_outcome_applied: bool,
+    /// [`UploadRequest::in_process`], or a piece of it went out through [`Client::send_transfer`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    in_process: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    handed_out: Option<HandedOut>,
+    /// How often it began again, for any reason. The tickets carry it, so an answer to an earlier session fits none.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    restarts: u32,
+    /// How often the server no longer had the session.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    lost_sessions: u32,
+}
+
+fn is_zero(value: &u32) -> bool {
+    *value == 0
+}
+
+/// Who handed out the pieces that wait for an answer, and until when their sender is believed to be at work.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HandedOut {
+    /// [`UploadService::run`]
+    run: String,
+    until_ms: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -270,6 +305,12 @@ pub struct UploadService {
     completion_handler: Mutex<Option<Arc<dyn UploadCompletionHandler>>>,
     /// The live backup service's lease ([`Self::lease_backup`]).
     backup_lease: Mutex<std::sync::Weak<()>>,
+    /// Another one for every service, so that what an earlier run handed out is known as such.
+    run: String,
+    /// Whether the uploads an earlier run was busy with were taken over. Held while that is done.
+    taken_over: Mutex<bool>,
+    /// The client keeps it weakly and tells it what it sends.
+    _marks: Arc<in_process::Marks>,
 }
 
 /// The part of a planner's state that says how far it is; the planner itself reads the rest.
@@ -387,6 +428,14 @@ fn client_upgrade_required(error: &ClientError) -> bool {
     matches!(
         error,
         ClientError::Api(beebeeb_api::ApiError::Server(server)) if server.status == 426
+    )
+}
+
+/// The server answers it for a session that is over, and for a file it has nothing of.
+fn client_not_found(error: &ClientError) -> bool {
+    matches!(
+        error,
+        ClientError::Api(beebeeb_api::ApiError::Server(server)) if server.status == 404
     )
 }
 

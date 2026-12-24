@@ -281,11 +281,22 @@ impl Store {
 
     /// Atomically leases the oldest queued or expired transfer.
     pub fn claim_transfer(&mut self, now: i64, lease_until: i64) -> Result<Option<Transfer>> {
-        self.claim_transfer_where(now, lease_until, None)
+        self.claim_transfer_where(now, lease_until, None, 0)
     }
 
     pub fn claim_transfer_kind(&mut self, kind: &str, now: i64, lease_until: i64) -> Result<Option<Transfer>> {
-        self.claim_transfer_where(now, lease_until, Some((kind, None)))
+        self.claim_transfer_kind_after(kind, 0, now, lease_until)
+    }
+
+    /// [`Self::claim_transfer_kind`] among the transfers that were queued after `after_id`: past one that only waits.
+    pub fn claim_transfer_kind_after(
+        &mut self,
+        kind: &str,
+        after_id: i64,
+        now: i64,
+        lease_until: i64,
+    ) -> Result<Option<Transfer>> {
+        self.claim_transfer_where(now, lease_until, Some((kind, None)), after_id)
     }
 
     pub fn claim_transfer_kinds(
@@ -295,7 +306,7 @@ impl Store {
         now: i64,
         lease_until: i64,
     ) -> Result<Option<Transfer>> {
-        self.claim_transfer_where(now, lease_until, Some((first_kind, Some(second_kind))))
+        self.claim_transfer_where(now, lease_until, Some((first_kind, Some(second_kind))), 0)
     }
 
     fn claim_transfer_where(
@@ -303,6 +314,7 @@ impl Store {
         now: i64,
         lease_until: i64,
         kinds: Option<(&str, Option<&str>)>,
+        after_id: i64,
     ) -> Result<Option<Transfer>> {
         if lease_until <= now {
             return Err(StoreError::InvalidValue("transfer lease must end after it starts"));
@@ -311,9 +323,9 @@ impl Store {
             .conn_mut()
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let id: Option<i64> = match kinds {
-            None => tx.query_row("SELECT id FROM transfers WHERE state='queued' OR (state='running' AND lease_until <= ?1) ORDER BY id LIMIT 1", [now], |row| row.get(0)).optional()?,
-            Some((first, None)) => tx.query_row("SELECT id FROM transfers WHERE kind=?2 AND (state='queued' OR (state='running' AND lease_until <= ?1)) ORDER BY id LIMIT 1", params![now, first], |row| row.get(0)).optional()?,
-            Some((first, Some(second))) => tx.query_row("SELECT id FROM transfers WHERE kind IN (?2,?3) AND (state='queued' OR (state='running' AND lease_until <= ?1)) ORDER BY id LIMIT 1", params![now, first, second], |row| row.get(0)).optional()?,
+            None => tx.query_row("SELECT id FROM transfers WHERE id>?2 AND (state='queued' OR (state='running' AND lease_until <= ?1)) ORDER BY id LIMIT 1", params![now, after_id], |row| row.get(0)).optional()?,
+            Some((first, None)) => tx.query_row("SELECT id FROM transfers WHERE kind=?2 AND id>?3 AND (state='queued' OR (state='running' AND lease_until <= ?1)) ORDER BY id LIMIT 1", params![now, first, after_id], |row| row.get(0)).optional()?,
+            Some((first, Some(second))) => tx.query_row("SELECT id FROM transfers WHERE kind IN (?2,?3) AND id>?4 AND (state='queued' OR (state='running' AND lease_until <= ?1)) ORDER BY id LIMIT 1", params![now, first, second, after_id], |row| row.get(0)).optional()?,
         };
         let Some(id) = id else {
             tx.commit()?;
