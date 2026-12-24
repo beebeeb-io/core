@@ -77,7 +77,7 @@ a store or sends anything:
 
 | `NativeClientHandle` | Swift | Kotlin | Meaning |
 |---|---|---|---|
-| `adopt_session(account_id, token, master_key: MasterKeyHandle) -> u64` | `adoptSession(accountId:token:masterKey:)` | `adoptSession(accountId, token, masterKey)` | Signs the handle in and gives the account generation. At every start, after every sign-in and with every new token. The key is copied. A fresh adopt with nobody signed in opens the lock; a new token leaves the lock as it is. `InvalidInput`: no account, no token, or a key handle that was cleared; `VaultClosed` on a closed vault. |
+| `adopt_session(account_id, token, master_key: MasterKeyHandle) -> u64` | `adoptSession(accountId:token:masterKey:)` | `adoptSession(accountId, token, masterKey)` | Signs the handle in and gives the account generation. At every start, after every sign-in and with every new token. The key is copied. A fresh adopt with nobody signed in opens the lock for a host that started the lock itself; for every other host `lock_screen` works from the first adopted session on. A new token leaves the lock as it is. `InvalidInput`: no account, no token, or a key handle that was cleared; `VaultClosed` on a closed vault. |
 | `drop_adopted_session() -> u64` | `dropAdoptedSession()` | `dropAdoptedSession()` | The part of a sign-out in this process, and the new generation: the key is wiped, `work_stopped` goes out, every `WorkFiles`, live socket and transfer ends. The package ends the session at the server and empties its own store. Again does no harm. |
 | `lock_screen() -> void` | `lockScreen()` | `lockScreen()` | "Lock now" for a session the app keeps itself, whatever app lock says. The session, the key and the work stay: `product_key`, `records_key`, `person_session` and the other calls of a person answer `ScreenLocked`; what `WorkFiles` gives goes on. No store and no `secret_access`. `Unavailable` on a closed or signed-out app. |
 | `unlock_screen_platform_verified() -> void` | `unlockScreenPlatformVerified()` | `unlockScreenPlatformVerified()` | Opens the screen lock on the host's statement that the OS verified the current user. No store and no `secret_access`. Only from `ScreenLocked`; it never opens a closed vault or a signed-out app (`Unavailable`). |
@@ -86,7 +86,8 @@ a store or sends anything:
   refusal of the old token that comes in later raises no `session_expired` and does not set `device_revoked()`; the call it
   belongs to does fail. A live socket stays on the session it was opened on; when the server closes it, connect again.
 - **The lock** is not touched by a new token: a screen that was locked stays locked after `adopt_session`, and a fresh adopt
-  with nobody signed in opens it. While it is locked, `product_key`, `records_key`, `person_session` and the other calls of
+  with nobody signed in opens it for a host that started the lock itself; for every other host `lock_screen` works from the
+  first adopted session on. While it is locked, `product_key`, `records_key`, `person_session` and the other calls of
   a person answer `ScreenLocked`; `work_files` and the work of the product go on. `lock_screen` and
   `unlock_screen_platform_verified` neither read nor write a store.
 - **Another account or another key** is a new session: the generation moves and the work of the one before it ends.

@@ -128,6 +128,8 @@ struct LockCell {
     flow: LockFlow,
     /// The host started the lock itself ([`Client::start_lock`]): a session it hands over opens a signed-out app.
     host_started: bool,
+    /// The screen lock was opened for a session the host keeps itself, and that host never started the lock: a refused session does not close the vault.
+    kept_by_host: bool,
     /// A screen lock that was asked for while an install held the app closed, as the account
     /// generation it was asked at. The install of that generation applies it
     /// ([`Client::install_session_at`]); no install of another generation ever does.
@@ -259,6 +261,7 @@ impl Client {
                     app_lock: Some(true),
                 }),
                 host_started: false,
+                kept_by_host: false,
                 screen_lock_pending: None,
             }),
             #[cfg(feature = "auth")]
@@ -321,6 +324,25 @@ impl Client {
     #[cfg(feature = "auth")]
     pub(crate) fn ask_screen_lock(&self) -> Result<Result<(), beebeeb_api::flows::FlowError>, ClientError> {
         self.with_session_cell(|authentication, cell| {
+            let answer = cell.flow.lock(beebeeb_api::flows::LockLevel::Screen);
+            if answer.is_err() && cell.flow.state() == LockState::VaultClosed && authentication.is_some() {
+                cell.screen_lock_pending = Some(self.generation());
+            }
+            answer
+        })
+    }
+
+    /// [`Self::ask_screen_lock`] for a session the host keeps itself: a host that never started the lock has it opened here first.
+    #[cfg(feature = "auth")]
+    pub(crate) fn ask_screen_lock_of_adopted(&self) -> Result<Result<(), beebeeb_api::flows::FlowError>, ClientError> {
+        self.with_session_cell(|authentication, cell| {
+            let holds = authentication
+                .as_ref()
+                .is_some_and(|held| held.master_key.is_some() && held.generation == self.generation());
+            if holds && !cell.host_started && cell.flow.state() == LockState::SignedOut {
+                let _ = cell.flow.known_device_unlocked();
+                cell.kept_by_host = true;
+            }
             let answer = cell.flow.lock(beebeeb_api::flows::LockLevel::Screen);
             if answer.is_err() && cell.flow.state() == LockState::VaultClosed && authentication.is_some() {
                 cell.screen_lock_pending = Some(self.generation());
@@ -481,6 +503,7 @@ impl Client {
             }
             cell.flow = LockFlow::at_start(facts);
             cell.host_started = true;
+            cell.kept_by_host = false;
             Ok(())
         })?
     }
@@ -627,6 +650,7 @@ impl Client {
             if self.generation() != expected {
                 return Err(ClientError::StaleAccount);
             }
+            cell.kept_by_host = false;
             let generation = self.put_session(authentication, session);
             opened(&mut cell.flow);
             // A screen lock asked for while these credentials held the app closed
@@ -759,10 +783,11 @@ impl Client {
     }
 
     fn drop_session(&self, lock: impl FnOnce(&mut LockFlow)) -> Result<u64, ClientError> {
-        let generation = self.with_session(|authentication, flow| {
+        let generation = self.with_session_cell(|authentication, cell| {
             *authentication = None;
             let generation = self.advance_generation();
-            lock(flow);
+            cell.kept_by_host = false;
+            lock(&mut cell.flow);
             generation
         })?;
         self.events.emit(EngineEvent::WorkStopped);
@@ -821,7 +846,7 @@ impl Client {
         if self.password_change_in_flight.load(Ordering::Acquire) {
             return;
         }
-        let dropped = self.with_session(|authentication, flow| {
+        let dropped = self.with_session_cell(|authentication, cell| {
             let held = authentication.as_ref().map(Authentication::sent_on);
             let held = held.filter(|held| held.generation == sent_on.generation);
             if held.is_some_and(|held| held != sent_on) {
@@ -830,11 +855,13 @@ impl Client {
             if held.is_some() && revoked {
                 self.session_revoked.store(true, Ordering::Release);
             }
-            let current = matches!(flow.state(), LockState::Open | LockState::ScreenLocked) && held.is_some();
+            let current = !cell.kept_by_host
+                && matches!(cell.flow.state(), LockState::Open | LockState::ScreenLocked)
+                && held.is_some();
             if current {
                 *authentication = None;
                 self.advance_generation();
-                flow.session_ended();
+                cell.flow.session_ended();
             }
             Some(current)
         });

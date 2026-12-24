@@ -187,7 +187,8 @@ impl NativeClientHandle {
     /// Call it again with each new token. With the same account and key the generation stays and all work goes on, on
     /// the new token. Another account or another key is a new generation, and work of the session before it ends.
     ///
-    /// The lock stays as it is: a locked screen stays locked, and a fresh adopt with nobody signed in opens it.
+    /// The lock stays as it is: a locked screen stays locked, and a fresh adopt with nobody signed in opens it for a host
+    /// that started the lock itself; for every other host `lock_screen` works from the first adopted session on.
     /// `InvalidInput`: an empty account or token, or a key handle that was cleared. `VaultClosed` on a closed vault.
     pub fn adopt_session(
         &self,
@@ -229,7 +230,7 @@ impl NativeClientHandle {
     /// [`Self::records_key`], [`Self::person_session`] and the other calls of a person answer `ScreenLocked`, and
     /// [`Self::work_files`] goes on. `Unavailable` from a closed or signed-out app, where the lock does not change.
     pub fn lock_screen(&self) -> Result<(), ServiceError> {
-        self.client.lock_screen().map_err(map_account_change_error)
+        self.client.lock_screen_of_adopted_session().map_err(map_account_change_error)
     }
 
     /// Opens the screen of a session that the app keeps itself on the host's statement that the operating system
