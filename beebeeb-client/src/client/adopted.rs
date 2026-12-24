@@ -37,6 +37,9 @@ impl Client {
     ///
     /// Refused on a closed vault (`VaultClosed`), as [`Client::set_session`] is, and for an empty account or token and an
     /// `api_url` that is none (`InvalidAuthentication`).
+    ///
+    /// With a lock the host started itself ([`Client::start_lock`]) a signed-out app is open afterwards; every other
+    /// lock state, and the lock of a host that never started it, stays as it is.
     pub fn adopt_session(
         &self,
         api_url: &str,
@@ -46,12 +49,12 @@ impl Client {
     ) -> Result<(Session, u64), ClientError> {
         let session = Session::from_authenticated(api_url, token.to_string(), account_id.to_owned(), master_key, 0)
             .map_err(|_| ClientError::InvalidAuthentication)?;
-        let generation = self.with_session(|authentication, flow| {
-            if flow.state() == LockState::VaultClosed {
+        let generation = self.with_session_cell(|authentication, cell| {
+            if cell.flow.state() == LockState::VaultClosed {
                 return Err(ClientError::VaultClosed);
             }
             let current = self.generation();
-            match authentication
+            let generation = match authentication
                 .as_mut()
                 .filter(|held| held.generation == current && held.is_same_account_and_key(&session))
             {
@@ -60,11 +63,19 @@ impl Client {
                         held.token = Zeroizing::new(session.token().to_owned());
                         held.renewal += 1;
                         self.device_revoked.store(false, Ordering::Release);
+                        self.session_revoked.store(false, Ordering::Release);
+                        // The new token ends the wait of a password change ([`Client::send_flow`]): a late refusal
+                        // of the old one is told apart by its renewal.
+                        self.password_change_in_flight.store(false, Ordering::Release);
                     }
-                    Ok(current)
+                    current
                 }
-                None => Ok(self.put_session(authentication, &session)),
+                None => self.put_session(authentication, &session),
+            };
+            if cell.host_started && cell.flow.state() == LockState::SignedOut {
+                let _ = cell.flow.known_device_unlocked();
             }
+            Ok(generation)
         })??;
         Ok((session.at_generation(generation), generation))
     }

@@ -126,6 +126,8 @@ impl Drop for PasswordChangeFinishing<'_> {
 /// done outside the step that reads or moves the lock.
 struct LockCell {
     flow: LockFlow,
+    /// The host started the lock itself ([`Client::start_lock`]): a session it hands over opens a signed-out app.
+    host_started: bool,
     /// A screen lock that was asked for while an install held the app closed, as the account
     /// generation it was asked at. The install of that generation applies it
     /// ([`Client::install_session_at`]); no install of another generation ever does.
@@ -256,6 +258,7 @@ impl Client {
                     vault_closed: Some(false),
                     app_lock: Some(true),
                 }),
+                host_started: false,
                 screen_lock_pending: None,
             }),
             #[cfg(feature = "auth")]
@@ -472,11 +475,12 @@ impl Client {
     /// The start of the lock for a host that keeps the key itself ([`Self::adopt_session`]);
     /// `start_from_store` is the one for core's store. Once, before any session is installed.
     pub fn start_lock(&self, facts: StartFacts) -> Result<(), ClientError> {
-        self.with_session(|authentication, flow| {
-            if flow.state() != LockState::SignedOut || authentication.is_some() {
+        self.with_session_cell(|authentication, cell| {
+            if cell.flow.state() != LockState::SignedOut || authentication.is_some() {
                 return Err(ClientError::InvalidAuthentication);
             }
-            *flow = LockFlow::at_start(facts);
+            cell.flow = LockFlow::at_start(facts);
+            cell.host_started = true;
             Ok(())
         })?
     }
@@ -515,8 +519,8 @@ impl Client {
             builder = builder.with_confirmation(confirm_token);
         }
         // A password change ends this session at the server before the new one is installed: until
-        // then a refusal of the old one says nothing ([`Self::session_expired`]). The next account
-        // generation (`adopt_session`, a sign-out, a lock) ends the wait.
+        // then a refusal of the old one says nothing ([`Self::session_expired`]). The new token
+        // (`adopt_session`) or the next account generation (a sign-out, a lock) ends the wait.
         let changes_password = request.path == "/api/v1/auth/change-password-finish";
         let onboarding = is_onboarding_path(&request.path);
         let breach_range = request.path.starts_with(BREACH_RANGE_PATH);
