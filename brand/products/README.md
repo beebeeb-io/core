@@ -28,9 +28,9 @@ The tile is 512 x 512 with `rx` 102, the same as `../logo-mark.svg`, and the "b"
 | VPN | globe | `vpn-{light,dark}.svg` | `vpn-full-{light,dark}.svg` |
 | Mail | envelope | `mail-{light,dark}.svg` | `mail-full-{light,dark}.svg` |
 | Chat | speech bubble | `chat-{light,dark}.svg` | `chat-full-{light,dark}.svg` |
-| 2FA | the digit 2 | `twofa-{light,dark}.svg` | `twofa-full-{light,dark}.svg` |
+| 2FA | shield | `twofa-{light,dark}.svg` | `twofa-full-{light,dark}.svg` |
 
-**The shield is reserved for encryption state.** VPN uses a globe so the shield keeps meaning "encrypted" everywhere it appears. Never use it as a product glyph.
+**As a product glyph the shield belongs to 2FA only** (Guus, 2026-12-24). Inside the apps it keeps meaning "encrypted". VPN uses a globe: never give it, or another product, the shield.
 
 ## Regenerating
 

@@ -56,15 +56,15 @@ LABEL_GAP = 4 / 52
 INTER_ASCENT, INTER_DESCENT = 0.96875, 0.2412
 MONO_ASCENT, MONO_DESCENT = 1.02, 0.3
 
-# 24-grid stroke glyphs: Drive, Pass and Mail are the shipped icon set (folder, key, mail); VPN,
-# Chat and 2FA are new. The shield is NOT used for VPN: it is reserved for encryption state.
+# 24-grid stroke glyphs: Drive, Pass, Mail and 2FA are the shipped icon set (folder, key, mail, shield);
+# VPN and Chat are new. As a product glyph the shield is 2FA only (Guus, 2026-12-24), never VPN.
 GLYPHS = {
     "drive": "M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z",
     "pass": "M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4",
     "vpn": "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9M12 3c-2.5 2.6-3.8 5.6-3.8 9s1.3 6.4 3.8 9",
     "mail": "M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2zM22 6l-10 7L2 6",
     "chat": "M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 21l2.1-5.6A8.4 8.4 0 1 1 21 11.5z",
-    "twofa": "M6.2 7.8a5.8 5.8 0 0 1 11.6 .2c0 2-1 3.4-2.5 4.9L6 22H18.2",
+    "twofa": "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z",
 }
 
 
