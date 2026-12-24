@@ -23,6 +23,9 @@ pub struct BackupManifestRecord {
     pub size_bytes: Option<u64>,
 }
 
+/// The date of a record whose asset must count as changed ([`BackupManifest::mark_retryable`]).
+const UNKNOWN_MODIFIED_MS: i64 = -1;
+
 /// Whether `asset` changed on the device since `record` saw it: a side both
 /// know that differs.
 pub(super) fn asset_changed(record: &BackupManifestRecord, asset: &Asset) -> bool {
@@ -352,7 +355,7 @@ impl BackupManifest {
         };
         match entry.state {
             BackupCopyState::UploadFailed => Ok(true),
-            BackupCopyState::Active => Ok(check_active || asset_changed(entry, asset)),
+            BackupCopyState::Active => Ok(check_active),
             BackupCopyState::Queued => Ok(false),
             BackupCopyState::Trashed | BackupCopyState::Deleted | BackupCopyState::RemovedElsewhere => {
                 if asset_changed(entry, asset) {
@@ -457,9 +460,16 @@ impl BackupManifest {
                 size_bytes: None,
             });
         entry.file_id = file_id.to_owned();
-        if let Some((modified_ms, size_bytes)) = previous {
-            entry.modified_ms = modified_ms;
-            entry.size_bytes = size_bytes;
+        match previous {
+            Some((modified_ms, size_bytes)) => {
+                entry.modified_ms = modified_ms;
+                entry.size_bytes = size_bytes;
+            }
+            // The app started again since the upload was queued, so what the
+            // server's copy was made from is not known any more. A date no
+            // asset has makes the next pass look at the copy itself: there,
+            // the asset goes up as its new version; not there, as a new file.
+            None => entry.modified_ms = entry.modified_ms.map(|_| UNKNOWN_MODIFIED_MS),
         }
         entry.state = BackupCopyState::UploadFailed;
         entry.retry_count = entry.retry_count.saturating_add(1);

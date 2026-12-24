@@ -778,7 +778,8 @@ impl BackupService {
             if !export_path.is_file() {
                 return Err(BackupError::InvalidAnswer);
             }
-            let request = if let Some(plan) = replacement {
+            let is_replacement = replacement.is_some();
+            let mut request = if let Some(plan) = replacement {
                 UploadRequest::replacement(
                     export_path,
                     plan.name,
@@ -797,8 +798,6 @@ impl BackupService {
                 )
                 .for_backup(&asset.local_identifier)
             };
-            let is_replacement = replacement.is_some();
-            let mut request = request;
             request.wifi_only = configuration.wifi_only;
             let upload_id = self.uploads.enqueue_inner(request, now_ms)?;
             let summary = self
