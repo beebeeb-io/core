@@ -143,6 +143,12 @@ impl HttpRequest {
         self
     }
 
+    /// The same request declaring what a binding record carries (bindings rebuild a request from their record with it).
+    pub fn with_capability(mut self, capability: Option<&'static str>) -> Self {
+        self.capabilities = capability;
+        self
+    }
+
     /// The `X-Beebeeb-Pilot-Key` header value, for the platform transport that sends this request.
     pub fn pilot_key_header(&self) -> Option<&str> {
         self.pilot_key.as_ref().map(|key| key.as_str())

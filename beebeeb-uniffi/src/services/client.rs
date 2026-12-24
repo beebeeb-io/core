@@ -1,6 +1,6 @@
 use std::future::Future;
 
-use beebeeb_core::auth_flow::{HttpRequest, HttpResponse, Method, RequestAuth};
+use beebeeb_core::auth_flow::{CAPABILITY_RESET_2FA, HttpRequest, HttpResponse, Method, RequestAuth};
 use beebeeb_core::kdf::MasterKey;
 
 use super::*;
@@ -478,6 +478,13 @@ fn flow_request(request: AuthHttpRequest) -> Result<(HttpRequest, Option<Zeroizi
     if !request.needs_session {
         flow.auth = RequestAuth::None;
     }
-    let flow = flow.with_pilot_key(request.pilot_key.map(Zeroizing::new));
+    let capability = match request.capabilities.as_deref() {
+        None => None,
+        Some(text) if text == CAPABILITY_RESET_2FA => Some(CAPABILITY_RESET_2FA),
+        Some(_) => return Err(ServiceError::InvalidInput),
+    };
+    let flow = flow
+        .with_pilot_key(request.pilot_key.map(Zeroizing::new))
+        .with_capability(capability);
     Ok((flow, request.confirm_token.map(Zeroizing::new)))
 }
