@@ -6144,7 +6144,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_archives() != 21689.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_adopt_session() != 41846.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_adopt_session() != 20828.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_auth() != 15199.toShort()) {
@@ -6780,7 +6780,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_constructor_accountapprovalflow_from_scan() != 57161.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_constructor_accountapprovalflow_from_typed() != 21249.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_constructor_accountapprovalflow_from_typed() != 65489.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_constructor_accountsigninflow_new() != 13162.toShort()) {
@@ -7834,9 +7834,7 @@ open class AccountApprovalFlow: Disposable, AutoCloseable, AccountApprovalFlowIn
 
         
     /**
-     * From a typed code: only the first 4 of 12 characters (all 8 of a Station code) reach the server.
-     * `invalid_input` for 8 that no Station code has, and for any two groups of a code of 12.
-     * Ask whether the new device is a Station before giving 8.
+     * A typed code: 12 characters, or a Station code of 8. Throws `invalid_input` for anything else.
      */
     @Throws(AccountSigninFfiException::class) fun `fromTyped`(`typed`: kotlin.String): AccountApprovalFlow {
             return FfiConverterTypeAccountApprovalFlow.lift(
@@ -26536,7 +26534,8 @@ public interface NativeClientHandleInterface {
      * Call it again with each new token. With the same account and key the generation stays and all work goes on, on
      * the new token. Another account or another key is a new generation, and work of the session before it ends.
      *
-     * The lock stays as it is: a locked screen stays locked, and a fresh adopt with nobody signed in opens it.
+     * The lock stays as it is: a locked screen stays locked, and a fresh adopt with nobody signed in opens it for a host
+     * that started the lock itself; for every other host `lock_screen` works from the first adopted session on.
      * `InvalidInput`: an empty account or token, or a key handle that was cleared. `VaultClosed` on a closed vault.
      */
     fun `adoptSession`(`accountId`: kotlin.String, `token`: kotlin.String, `masterKey`: MasterKeyHandle): kotlin.ULong
@@ -26882,7 +26881,8 @@ open class NativeClientHandle: Disposable, AutoCloseable, NativeClientHandleInte
      * Call it again with each new token. With the same account and key the generation stays and all work goes on, on
      * the new token. Another account or another key is a new generation, and work of the session before it ends.
      *
-     * The lock stays as it is: a locked screen stays locked, and a fresh adopt with nobody signed in opens it.
+     * The lock stays as it is: a locked screen stays locked, and a fresh adopt with nobody signed in opens it for a host
+     * that started the lock itself; for every other host `lock_screen` works from the first adopted session on.
      * `InvalidInput`: an empty account or token, or a key handle that was cleared. `VaultClosed` on a closed vault.
      */
     @Throws(ServiceException::class)override fun `adoptSession`(`accountId`: kotlin.String, `token`: kotlin.String, `masterKey`: MasterKeyHandle): kotlin.ULong {

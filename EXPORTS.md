@@ -1061,7 +1061,6 @@ are JSON with it. Never log a code, a QR text, a token, a key or a callback addr
   no answer while a typed code is checked, call `poll` again; the same code typed again is a second guess and ends the request.
   An error on the look-up ends the object: begin again with the same QR or code, nothing was guessed yet. `protocol` ends it too;
   once the look-up was answered, a typed code is used up then and the new device has to show another.
-  Ask whether the new device is a Station before giving a code of 8.
 - **`device_kind` / `deviceKind`** is one of `web`, `extension`, `desktop` (a Mac or Windows app too), `ios`, `android`, `cli`, `app`;
   the server refuses the start with any other.
 - **Coming back from the browser.** Another app can open the same return address. `invalid_input` means that the callback is
