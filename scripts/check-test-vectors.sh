@@ -77,5 +77,83 @@ python3 "$vector_tmp/test-vectors/tools/make_records_vectors.py" --self-test tes
 # The v3 device-link QR and scan seal, and the Approval key proof: same pair of checks.
 python3 "$vector_tmp/test-vectors/tools/make_device_link_v3_vectors.py" --check test-vectors/device_link_v3.json
 python3 "$vector_tmp/test-vectors/tools/make_device_link_v3_vectors.py" --self-test test-vectors/device_link_v3.json
+# The Pass key entry: an independent HKDF / AES-GCM read of the envelopes Pass wrote, and the fixed ids.
+python3 - test-vectors/key_entry_v1.json --check <<'PY'
+import base64, copy, hashlib, hmac, json, sys, uuid
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+
+def hkdf(ikm, info, n=32):
+    prk = hmac.new(bytes(32), ikm, hashlib.sha256).digest()
+    return hmac.new(prk, info + b"\x01", hashlib.sha256).digest()[:n]
+
+
+def fixed_id(root, info):
+    b = bytearray(hkdf(root, info, 16))
+    b[6] = (b[6] & 0x0F) | 0x80
+    b[8] = (b[8] & 0x3F) | 0x80
+    return str(uuid.UUID(bytes=bytes(b)))
+
+
+def check(d):
+    root = hkdf(bytes.fromhex(d["master_key_hex"]), b"beebeeb/product/pass/v1")
+    vault = uuid.UUID(d["vault_id"]).bytes
+    b64 = base64.b64decode
+
+    def frame(key, raw, aad):
+        return AESGCM(key).decrypt(raw[:12], raw[12:], aad)
+
+    def v1(key, env, aad):
+        assert env[0] == 1
+        return frame(key, env[1:], aad)
+
+    key = v1(root, b64(d["wrapped_vault_key_b64"]), b"beebeeb/pass/vault-key/v1" + vault)
+    assert key.hex() == d["vault_key_hex"]
+    meta = v1(key, b64(d["vault_meta_envelope_b64"]), b"beebeeb/pass/vault-meta/v1" + vault)
+    assert meta.decode() == d["vault_meta_json"]
+    for e in d["entries"]:
+        ids = vault + uuid.UUID(e["item_id"]).bytes
+        env = b64(e["envelope_b64"])
+        if env[0] == 2:
+            n = int.from_bytes(env[1:3], "big")
+            item_key = frame(key, env[3 : 3 + n], b"beebeeb/pass/item-key/v1" + ids)
+            plain = frame(item_key, env[3 + n :], b"beebeeb/pass/item/v2" + ids)
+        else:
+            plain = v1(key, env, b"beebeeb/pass/item/v1" + ids)
+        assert plain.decode() == e["item_json"], e["name"]
+    names = ["Master key", "Email", "Password", "API base", "User ID", "Created"]
+    label = b"beebeeb/pass/key-entry/"
+    want = {
+        "vault_id": fixed_id(root, label + b"vault-id/v1"),
+        "item_id": fixed_id(root, label + b"item-id/v1"),
+        "field_ids": {n: fixed_id(root, label + b"field-id/v1" + n.encode()) for n in names},
+    }
+    return want
+
+
+path, mode = sys.argv[1], sys.argv[2]
+with open(path) as f:
+    doc = json.load(f)
+if mode == "--write-ids":
+    doc["fixed_ids"] = check(doc)
+    with open(path, "w") as f:
+        f.write(json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
+else:
+    assert check(doc) == doc["fixed_ids"], "fixed ids differ"
+    # The check must be able to go red.
+    for change in (
+        lambda d: d["fixed_ids"].update(item_id=d["fixed_ids"]["vault_id"]),
+        lambda d: d.update(vault_id=str(uuid.UUID(int=1))),
+        lambda d: d["entries"][0].update(item_id=str(uuid.UUID(int=1))),
+    ):
+        bad = copy.deepcopy(doc)
+        change(bad)
+        try:
+            ok = check(bad) == bad["fixed_ids"]
+        except (InvalidTag, AssertionError):
+            ok = False
+        assert not ok, "a changed vector passed"
+PY
 
 echo "all test-vector Python tools passed; generated files are unchanged"

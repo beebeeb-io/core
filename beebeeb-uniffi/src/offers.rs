@@ -32,6 +32,7 @@ pub fn catalog_request() -> AuthHttpRequest {
         needs_session: false,
         confirm_token: None,
         capabilities: None,
+        pilot_key: None,
     }
 }
 

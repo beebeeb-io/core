@@ -88,6 +88,9 @@ pub enum ExtractDestination {
 pub struct ExtractOptions {
     pub selection: Selection,
     pub destination: ExtractDestination,
+    /// The shared folder the person was shown: the destination itself or a folder above it. The keys
+    /// of what is extracted go to its members only when this says so.
+    pub shared_folder_id: Option<String>,
     /// Free disk on this device (the app knows it; staged files need room
     /// for the largest file).
     pub device_free_bytes: Option<u64>,
@@ -317,6 +320,10 @@ impl ArchiveService {
         parent_id: Option<String>,
     ) -> Result<ArchiveId, ArchiveServiceError> {
         self.inner.client.person_call(crate::LockedAction::ViewFiles)?;
+        self.inner
+            .downloads
+            .make_row_ready(file, &self.inner.client.held_key()?)
+            .await?;
         let reader = self.inner.downloads.range_reader_inner(file)?;
         let id = ArchiveId(self.inner.next_id.fetch_add(1, Ordering::Relaxed));
         // The source holds what the reader still needs: the central directory
@@ -378,6 +385,10 @@ impl ArchiveService {
             ExtractDestination::NextToArchive => archive_parent,
             ExtractDestination::Folder(folder) => folder.clone(),
         };
+        let shared_way = self
+            .inner
+            .uploads
+            .shown_way(parent.as_deref(), options.shared_folder_id.as_deref());
         let destination = self.inner.destination_info(parent.as_deref()).await?;
         let usage = self.inner.client.storage_usage_inner().await?;
         let free = usage.plan_limit_bytes.saturating_sub(usage.used_bytes).max(0);
@@ -389,6 +400,10 @@ impl ArchiveService {
             device_free_bytes: options.device_free_bytes,
             platform: self.inner.platform,
         };
+        self.inner
+            .downloads
+            .make_row_ready(&file, &self.inner.client.held_key()?)
+            .await?;
         let reader = self.inner.downloads.range_reader_inner(&file)?;
         let run = ExtractionId(self.inner.next_id.fetch_add(1, Ordering::Relaxed));
         let identity = ArchiveIdentity {
@@ -432,6 +447,7 @@ impl ArchiveService {
             reader,
             receiver,
             options,
+            shared_way,
         );
         tokio::spawn(async move {
             driver.drive().await;
@@ -720,14 +736,20 @@ impl Inner {
 
     /// Create folder `name` in `parent`, sealed with this session's key. The
     /// Backups rule is asked first, as for every app create.
-    async fn create_folder(&self, name: &str, parent: Option<String>) -> Result<String, ArchiveServiceError> {
+    async fn create_folder(
+        &self,
+        name: &str,
+        parent: Option<String>,
+        shared_folder_id: Option<&str>,
+        shared_way: Vec<String>,
+    ) -> Result<String, ArchiveServiceError> {
         self.client
             .check_backup_create_in(parent.as_deref())
             .await
             .map_err(|error| match error {
                 GuardError::Client(error) => ArchiveServiceError::Client(error),
                 GuardError::Refused(_) => ArchiveServiceError::Plan(PlanRefusal::Backups),
-                GuardError::Unknown => ArchiveServiceError::Destination,
+                GuardError::Unknown | GuardError::SharedWithMe => ArchiveServiceError::Destination,
             })?;
         let key = self.client.held_key()?;
         let item = beebeeb_core::item_id::NewItemId::owner(key.master_key()).map_err(|_| ArchiveServiceError::State)?;
@@ -748,6 +770,12 @@ impl Inner {
         if entry.id != item.as_str() {
             return Err(ArchiveServiceError::State);
         }
+        self.client.queue_folder_key(
+            item.as_str(),
+            request.parent_id.as_deref(),
+            shared_folder_id,
+            shared_way,
+        );
         Ok(entry.id)
     }
 

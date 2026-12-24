@@ -158,7 +158,7 @@ async fn a_call_with_the_key_of_the_account_before_never_goes_out_on_the_next_on
         .unwrap();
     adopt(&client, OTHER, "the-other-token", 2).unwrap();
 
-    let refused = client.create_folder(&before, "folder", None).await;
+    let refused = client.create_folder(&before, "folder", None, None).await;
     assert!(
         matches!(
             refused,

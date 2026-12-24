@@ -154,6 +154,7 @@ pub struct BackgroundRestartPlan {
 
 /// Result of restoring persisted background-upload state.
 #[derive(Debug)]
+#[allow(clippy::large_enum_variant)]
 pub enum BackgroundRestore {
     Resumed(BackgroundUploadPlanner),
     AbandonAndRestart(BackgroundRestartPlan),
@@ -242,6 +243,9 @@ pub struct BackgroundUploadPlanner {
     /// Runtime only, never serialized: chunks below this index were staged
     /// before the last `to_bytes` snapshot.
     persisted_through: u32,
+    /// Runtime only, never serialized: the ciphertext of committed chunks, which
+    /// the last persisted state may still name.
+    committed_files: Vec<PathBuf>,
 }
 
 impl fmt::Debug for BackgroundUploadPlanner {
@@ -303,6 +307,7 @@ impl BackgroundUploadPlanner {
                 failed: None,
             },
             persisted_through: 0,
+            committed_files: Vec::new(),
         })
     }
 
@@ -416,6 +421,7 @@ impl BackgroundUploadPlanner {
         }
         Ok(BackgroundRestore::Resumed(Self {
             persisted_through: state.next_encrypt_index,
+            committed_files: Vec::new(),
             state,
         }))
     }
@@ -428,6 +434,16 @@ impl BackgroundUploadPlanner {
         let bytes = serde_json::to_vec(&self.state).map_err(|_| BackgroundError::InvalidState)?;
         self.persisted_through = self.state.next_encrypt_index;
         Ok(bytes)
+    }
+
+    /// Deletes the ciphertext of the chunks committed so far. Only once the
+    /// state from [`Self::to_bytes`] is stored: the state before it still names
+    /// these files, and a restore refuses a state with a missing file. Without
+    /// this call the next restore deletes them.
+    pub fn delete_committed(&mut self) {
+        for path in self.committed_files.drain(..) {
+            let _ = fs::remove_file(path);
+        }
     }
 
     /// Extend the persisted hash chain through every plaintext chunk staged so
@@ -714,6 +730,12 @@ impl BackgroundUploadPlanner {
         back
     }
 
+    /// How many chunks the server has.
+    pub fn committed_chunks(&self) -> u32 {
+        let waiting = u32::try_from(self.state.chunks.len()).unwrap_or(u32::MAX);
+        self.state.next_encrypt_index.saturating_sub(waiting)
+    }
+
     /// Dequeue ready work. The token is deliberately absent from serialized
     /// state and is copied only into API-route requests that ask for it.
     /// Frames staged after the last [`Self::to_bytes`] are held back until the
@@ -753,6 +775,30 @@ impl BackgroundUploadPlanner {
             });
         }
         requests
+    }
+
+    /// Makes the chunks that were handed out and never reported back ready again. Only for a
+    /// caller that knows nothing is still sending them. Each gets a new ticket when it is handed
+    /// out, so a late report of the old one is ignored.
+    pub fn take_back_unreported(&mut self) {
+        for chunk in &mut self.state.chunks {
+            if matches!(chunk.phase, Phase::InFlight { .. }) {
+                chunk.phase = Phase::Ready;
+            }
+        }
+    }
+
+    /// Makes one handed-out chunk ready again after an attempt that says nothing about the chunk
+    /// (no network, a busy server): the retry limit is not asked. Its index, or `None` for a
+    /// ticket that is not in flight.
+    pub fn take_back(&mut self, ticket: &str) -> Option<u32> {
+        let chunk = self
+            .state
+            .chunks
+            .iter_mut()
+            .find(|chunk| matches!(&chunk.phase, Phase::InFlight { ticket: current } if current == ticket))?;
+        chunk.phase = Phase::Ready;
+        Some(chunk.index)
     }
 
     /// Report a PUT, or report the direct commit using the same ticket. Late
@@ -953,7 +999,7 @@ impl BackgroundUploadPlanner {
     fn mark_committed(&mut self, position: usize) -> TransferFinished {
         let chunk = self.state.chunks.remove(position);
         self.state.disk_used = self.state.disk_used.saturating_sub(chunk.len);
-        let _ = fs::remove_file(self.state.directory.join(chunk.file_name));
+        self.committed_files.push(self.state.directory.join(chunk.file_name));
         TransferFinished::Committed { index: chunk.index }
     }
 

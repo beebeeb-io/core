@@ -172,5 +172,6 @@ pub fn close_request(id: &str) -> Result<HttpRequest, ShareFlowError> {
         auth: RequestAuth::Session,
         confirm_token: None,
         capabilities: None,
+        pilot_key: None,
     })
 }

@@ -126,6 +126,35 @@ values. Replacing another locally stored account uses the explicit `*_replacing_
 the coordinator-issued replacement handle; the ordinary install methods return
 `AnotherAccountOnDevice` without consuming the accepted sign-in state.
 
+### Native Drive for iPhone (0.3.0)
+
+`NativeClientHandle.adopt_session(token, user_id, key)` takes over a session the host already holds,
+and `send` is the request door for the step flows. Before there is a session, `send_with_token(request,
+token)` reads `GET /api/v1/auth/me` (the user id) or logs that token out. When the session ended (the event
+`session_expired`, `ServiceError.SessionExpired`) `session_revoked()` says whether its owner ended it from another
+device: then the app signs out and removes what it keeps. `key_owner_check`,
+`key_owner_proof`, `key_owner_request` and `key_owner_verdict` say whose a stored key is, and
+`LockFlowHandle` is the two-level lock. Paged reads, bulk Trash, versions, sharing, file requests,
+`ReceivedLinkHandle`, the name, preview and thumbnail rules, `plan_answer`, `account_step` and the
+`linking_*` calls serve the app's screens. `LinkingSession` is for sending a file from one device to
+another, not for account keys. `UploadServiceHandle.run_next` sends what is due,
+`publish_pending` is for the app's start, a returning network and after a new folder or a move;
+`waiting_key_count` and `publish_all_keys` are for a sign-out. `ThumbnailServiceHandle.run_next_own` makes the
+thumbnails of the app's own uploads and leaves those to fetch to `run_next`. `RetryAfter` from
+`run_next_own` means that those left were put off: keep their sources and ask again; `None` means that none is left. `DownloadServiceHandle.open_sealed_file`
+opens an offline copy or an earlier version the app fetched itself (pass `expected_size` when it is known).
+`FileServiceHandle.duplicate` queues an upload that reads the opened file in the preview cache: keep that file (no
+`clear_cache`, not on a lock either, and no newer version opened) until the upload has succeeded, or copy it and
+queue the copy with `UploadServiceHandle.enqueue`. `empty_trash` names in `refused` of its last call, the one with
+`more` false, what core leaves in the Trash.
+Adding, moving, copying or extracting into a shared folder takes `shared_folder_id`, the shared folder the
+person was shown; without it the members get no key. `ShareServiceHandle.create_folder_link` and
+`create_folder_invite` share what this device shows in the folder and count the rest in `left_out`. What others share with this account opens only through
+`FileServiceHandle.get_shared`, `DownloadData.shared_with_me` and `FileData.shared_root_id`, `ShareServiceHandle.shared_names`,
+`ContactServiceHandle.accept_sender`, `SharedFolderPageData.key` (`SharedFolderKey`), and `SignupFlowHandle.set_pilot_key`
+is for a server whose onboarding document requires a pilot key. `ServiceError::KeyUnavailable` and
+`ServiceError::StaleBaseVersion` have cases of their own. The host never states a rule of its own for any of these.
+
 ## Local seals (desktop only, no binding export)
 
 `beebeeb_core::local_seal` (recovery snapshot and per-session scratch stream, design note
@@ -187,6 +216,11 @@ Two name sealers for the version commitment, both in `beebeeb-wasm/src/version_s
 | --- | --- |
 | `encryptNameCarryingVersion(fileKey, filename, mime, currentNameEncrypted)` | rename with the item key alone (shared-folder members): opens the current name, seals the new one with its chunk format and version id and counter unchanged; a legacy name stays a plain seal; throws when the current name does not open under the key |
 | `encryptNameForRestore(target: WasmWriteTarget, filename, mime, restoredMetadataEncrypted, listedMetadataEncrypted[])` | the name to publish when restoring a version: the restored version's id and pin, counter one above the highest in the current name and the listed versions; `undefined` when nothing is protected; throws when the restored version is unprotected but something else is. Core: `beebeeb_core::restore_seal::seal_restored_name`, no store and no network (a caller with remembered counters keeps its own floor) |
+
+The sealed photo preview, in `beebeeb-wasm/src/exports/photo_preview.rs` (UniFFI: `FileKeyHandle.seal_photo_preview`
+and `open_photo_preview`, the same without the key argument): `sealPhotoPreview(fileKey, fileId, blurhash)` returns the
+`preview_sealed` text, always 124 base64url characters; `openPhotoPreview(fileKey, fileId, previewSealed)` returns the
+BlurHash. Both throw on an id that is not canonical lowercase text.
 
 The version of a name is read with `decrypt_name_metadata_with_key`, which returns `version_id` and `version_counter`. No UniFFI export yet.
 

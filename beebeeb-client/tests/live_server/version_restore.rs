@@ -23,6 +23,7 @@ async fn read_head(account: &LiveAccount, root: &tempfile::TempDir, file_id: &st
         chunk_size_bytes: plan.chunk_size_bytes,
         chunk_count: version.chunk_count,
         object_version_id: version.id.clone(),
+        shared_with_me: false,
     };
     let downloads = DownloadService::new(
         account.client.clone(),

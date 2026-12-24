@@ -1,7 +1,7 @@
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::fmt;
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -165,6 +165,18 @@ impl SyncEngine {
         &self.device_id
     }
 
+    /// Whether the store holds rows that miss a fact the server's snapshot has (from before the
+    /// store kept it, or [`Self::mark_snapshot_due`]), and no walk has reached its end since.
+    pub fn snapshot_due(&self) -> Result<bool, SyncEngineError> {
+        self.store.snapshot_due().map_err(Into::into)
+    }
+
+    /// Asks for a new walk of the server's snapshot: a row was stored without something the server
+    /// could not give at that moment.
+    pub fn mark_snapshot_due(&mut self) -> Result<(), SyncEngineError> {
+        self.store.mark_snapshot_due().map_err(Into::into)
+    }
+
     /// Merge a non-authoritative listing without removing absent nodes or
     /// advancing the cursor.
     pub fn observe_incomplete_snapshot(&mut self, snapshot: IncompleteSnapshot) -> Result<(), SyncEngineError> {
@@ -199,6 +211,53 @@ impl SyncEngine {
         }
         self.state.pending_ops = pending;
         self.replace_tree_on_persist = true;
+        self.persist()
+    }
+
+    /// End a paged snapshot walk that reached its last page, every page merged with
+    /// [`Self::observe_incomplete_snapshot`]: remove the stored rows no page listed, move to the
+    /// walk's `position` and replay the pending operations. Only the ids are held at once.
+    pub fn finish_paged_snapshot(
+        &mut self,
+        listed: &HashSet<Uuid>,
+        position: SyncPosition,
+    ) -> Result<(), SyncEngineError> {
+        if position.seq_id < self.state.position.seq_id || position.user_seq < self.state.position.user_seq {
+            return Err(SyncEngineError::SnapshotBehind {
+                current: self.state.position,
+                received: position,
+            });
+        }
+        let mut gone = self.store.node_ids()?;
+        gone.retain(|id| !listed.contains(id));
+        for id in &gone {
+            self.state.tree.remove(id);
+            self.persisted_state.tree.remove(id);
+        }
+        self.state.position = position;
+        self.state.applied_ops.clear();
+        self.state.change_anchor_floor = self.state.change_anchor_floor.max(position.seq_id);
+        self.state.pinned_files.retain(|id| listed.contains(id));
+        self.store.apply(&SyncStoreChanges {
+            upserted_nodes: Vec::new(),
+            deleted_node_ids: gone,
+            replace_non_tree_state: true,
+            metadata: Some(super::store::StoredSyncMetadata::from(&self.state)),
+        })?;
+        self.store.snapshot_done()?;
+        self.persisted_state.position = position;
+        self.persisted_state.applied_ops.clear();
+        self.persisted_state.change_anchor_floor = self.state.change_anchor_floor;
+        self.persisted_state.pinned_files.clone_from(&self.state.pinned_files);
+        let mut pending = self.state.pending_ops.clone();
+        for operation in &mut pending {
+            self.hydrate_target(&operation.op_type, &operation.payload)?;
+            operation.rollback = self.snapshot_for_rollback(&operation.op_type, &operation.payload);
+            if operation.op_type != "file_delete" {
+                let _ = self.apply_op_to_tree(&operation.op_type, &operation.payload);
+            }
+        }
+        self.state.pending_ops = pending;
         self.persist()
     }
 
@@ -545,6 +604,7 @@ impl SyncEngine {
             "file_trash" => self.apply_trash(payload),
             "file_restore" => self.apply_restore(payload),
             "file_delete" => self.apply_delete(payload),
+            "folder_system_role" => self.apply_system_role(payload),
             // share_create / share_revoke are notification-only — handled at a
             // higher layer (it triggers a refetch of `/shares/mine`).
             _ => None,
@@ -580,6 +640,12 @@ impl SyncEngine {
             is_trashed: false,
             is_starred: false,
             updated_at: Utc::now(),
+            created_at: date_field(payload, "created_at"),
+            system_role: string_field(payload, "system_role"),
+            has_preview: payload.get("has_preview").and_then(Value::as_bool).unwrap_or(false),
+            preview_format: string_field(payload, "preview_format"),
+            preview_px: preview_px_field(payload),
+            preview_sealed: string_field(payload, "preview_sealed"),
         };
 
         self.state.tree.insert(id, node.clone());
@@ -597,12 +663,32 @@ impl SyncEngine {
             node.size_bytes = size;
         }
         if let Some(version) = payload.get("version_number").and_then(|v| v.as_i64()) {
+            // A sealed preview shows the picture of the version it was made for.
+            if node.version_number != version as i32 {
+                node.preview_sealed = None;
+            }
             node.version_number = version as i32;
         }
         if let Some(hash) = string_field(payload, "content_hash") {
             node.content_hash = Some(hash);
         }
+        // Sent only when it changed; a cleared preview sends the other two as `null`.
+        if let Some(has_preview) = payload.get("has_preview").and_then(Value::as_bool) {
+            node.has_preview = has_preview;
+            node.preview_format = string_field(payload, "preview_format");
+            node.preview_px = preview_px_field(payload);
+        }
+        if let Some(has_thumbnail) = payload.get("has_thumbnail").and_then(Value::as_bool) {
+            node.has_thumbnail = has_thumbnail;
+        }
         node.updated_at = Utc::now();
+        Some(SyncEvent::FileUpdated { node: node.clone() })
+    }
+
+    fn apply_system_role(&mut self, payload: &Value) -> Option<SyncEvent> {
+        let id = uuid_field(payload, "id")?;
+        let node = self.state.tree.get_mut(&id)?;
+        node.system_role = string_field(payload, "system_role");
         Some(SyncEvent::FileUpdated { node: node.clone() })
     }
 
@@ -664,6 +750,8 @@ impl SyncEngine {
 
     fn apply_restore(&mut self, payload: &Value) -> Option<SyncEvent> {
         let id = uuid_field(payload, "id")?;
+        // An item without a row stays unknown here: the op does not carry it. The caller asks for a
+        // walk of the snapshot ([`Self::mark_snapshot_due`]).
         let node = self.state.tree.get_mut(&id)?;
         node.is_trashed = false;
         // The server's restore carries no name. A client that found the
@@ -695,6 +783,19 @@ fn uuid_field(payload: &Value, key: &str) -> Option<Uuid> {
 
 fn string_field(payload: &Value, key: &str) -> Option<String> {
     payload.get(key).and_then(|v| v.as_str()).map(|s| s.to_string())
+}
+
+fn date_field(payload: &Value, key: &str) -> Option<DateTime<Utc>> {
+    string_field(payload, key)
+        .and_then(|text| DateTime::parse_from_rfc3339(&text).ok())
+        .map(|date| date.with_timezone(&Utc))
+}
+
+fn preview_px_field(payload: &Value) -> Option<i32> {
+    payload
+        .get("preview_px")
+        .and_then(Value::as_i64)
+        .and_then(|px| i32::try_from(px).ok())
 }
 
 #[cfg(test)]

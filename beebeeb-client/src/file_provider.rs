@@ -15,6 +15,7 @@ use crate::{
     backup_guard::Rule,
     downloads::{DownloadFile, DownloadResult, DownloadService, DownloadServiceError},
     files::{FileRecord, FileServiceError},
+    owner_keys::Leaving,
     uploads::{UploadRequest, UploadService, UploadServiceError},
 };
 
@@ -262,7 +263,7 @@ impl FileProviderService {
     ) -> Result<FileRecord, FileProviderError> {
         client.work_call()?;
         let result = client
-            .create_folder_inner(session, name, parent_id)
+            .create_folder_inner(session, name, parent_id, None)
             .await
             .map_err(Into::into);
         match result {
@@ -345,7 +346,8 @@ impl FileProviderService {
                 result = Some(record);
             }
             if let Some(parent) = new_parent {
-                result = Some(client.move_entry_under(Rule::Drive, session, &entry, parent).await?);
+                let moved = client.move_entry_under(Rule::Drive, session, &entry, parent, None);
+                result = Some(moved.await?);
             }
             result.ok_or(FileProviderError::State)
         }
@@ -381,17 +383,19 @@ impl FileProviderService {
         client.work_call()?;
         self.set_state(id, ItemWorkState::Running)?;
         let result = async {
-            if self
+            let node = self
                 .engine
                 .lock()
                 .map_err(|_| FileProviderError::State)?
                 .lookup_node(id)?
-                .is_none()
-            {
-                return Err(FileProviderError::NotFound);
-            }
+                .ok_or(FileProviderError::NotFound)?;
+            let shown = client.shown_item(&id.to_string(), node.is_folder)?;
             client
                 .check_backup_mutation(Rule::Drive, &id.to_string(), Mutation::Trash)
+                .await
+                .map_err(FileServiceError::from)?;
+            client
+                .keep_keys_before_leaving(&wire_entry(&node), Leaving::Trash)
                 .await
                 .map_err(FileServiceError::from)?;
             let (pending, device_id) = {
@@ -436,6 +440,7 @@ impl FileProviderService {
                     .cancel_local_op(pending.client_op_id)?;
                 return Err(FileProviderError::State);
             };
+            client.drop_trashed_keys(shown.as_ref());
             self.engine
                 .lock()
                 .map_err(|_| FileProviderError::State)?
