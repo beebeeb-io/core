@@ -10,6 +10,97 @@ pub fn is_media(mime_type: Option<&str>) -> bool {
     }
 }
 
+/// The group a file is counted in on the storage page, and whether the photo grid shows it.
+/// The numbers are what the native store keeps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StorageKind {
+    Other = 0,
+    Photo = 1,
+    Video = 2,
+    Document = 3,
+}
+
+/// By the MIME type, then by the extension. SVG is no photo: the grid cannot draw it.
+pub fn storage_kind(filename: &str, mime_type: Option<&str>) -> StorageKind {
+    let ext = filename
+        .rsplit_once('.')
+        .map(|(_, ext)| ext.to_lowercase())
+        .unwrap_or_default();
+    let mime = mime_type.unwrap_or_default().trim().to_lowercase();
+    if ext == "svg" || mime == "image/svg+xml" {
+        StorageKind::Other
+    } else if mime.starts_with("video/") {
+        StorageKind::Video
+    } else if mime.starts_with("image/")
+        || matches!(
+            ext.as_str(),
+            "jpg"
+                | "jpeg"
+                | "png"
+                | "gif"
+                | "heic"
+                | "heif"
+                | "webp"
+                | "bmp"
+                | "tif"
+                | "tiff"
+                | "dng"
+                | "raw"
+                | "cr2"
+                | "cr3"
+                | "nef"
+                | "arw"
+                | "raf"
+        )
+    {
+        StorageKind::Photo
+    } else if matches!(ext.as_str(), "mp4" | "mov" | "m4v" | "avi" | "mkv" | "webm" | "3gp") {
+        StorageKind::Video
+    } else if mime.starts_with("text/")
+        || mime.contains("officedocument")
+        || mime.contains("opendocument")
+        || mime.contains("msword")
+        || mime.contains("ms-excel")
+        || mime.contains("ms-powerpoint")
+        || matches!(
+            mime.as_str(),
+            "application/pdf" | "application/rtf" | "application/epub+zip" | "application/json"
+        )
+        || matches!(
+            ext.as_str(),
+            "pdf"
+                | "doc"
+                | "docx"
+                | "odt"
+                | "rtf"
+                | "txt"
+                | "md"
+                | "xls"
+                | "xlsx"
+                | "ods"
+                | "csv"
+                | "ppt"
+                | "pptx"
+                | "odp"
+                | "key"
+                | "pages"
+                | "numbers"
+                | "epub"
+                | "html"
+                | "htm"
+                | "json"
+                | "xml"
+                | "yml"
+                | "yaml"
+                | "tex"
+        )
+    {
+        StorageKind::Document
+    } else {
+        StorageKind::Other
+    }
+}
+
 /// Returns true if the MIME type can be previewed in-app.
 /// Covers: images, video, audio, PDF, text, markdown, code.
 pub fn is_previewable(mime_type: Option<&str>) -> bool {

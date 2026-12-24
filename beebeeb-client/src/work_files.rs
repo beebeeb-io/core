@@ -420,5 +420,6 @@ fn current_version(entry: &FileEntry) -> Result<DownloadFile, WorkFilesError> {
             .and_then(Value::as_str)
             .ok_or(FileServiceError::InvalidRecord)?
             .to_owned(),
+        shared_with_me: false,
     })
 }

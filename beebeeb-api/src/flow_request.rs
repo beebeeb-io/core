@@ -43,6 +43,9 @@ impl FlowRequest {
         if capabilities.is_some() {
             endpoint = endpoint.capabilities();
         }
+        if let Some(pilot_key) = request.pilot_key_header() {
+            endpoint.add_header("X-Beebeeb-Pilot-Key", pilot_key);
+        }
         Self {
             endpoint,
             body: body.unwrap_or(Value::Null),
@@ -52,6 +55,23 @@ impl FlowRequest {
             capabilities,
             form,
         }
+    }
+
+    /// Sends the builder's token without an expected user ([`RequestBuilder::with_bearer`]).
+    pub fn bearer_only(mut self) -> Self {
+        self.endpoint.set_bearer();
+        self
+    }
+
+    /// Says which onboarding document this client reads, and on which system when `client_os`
+    /// is given (a builder with an identity OS already says it).
+    pub fn onboarding(mut self, schema: u32, client_os: Option<&str>) -> Self {
+        self.endpoint
+            .add_header("X-Beebeeb-Onboarding-Schema", &schema.to_string());
+        if let Some(client_os) = client_os {
+            self.endpoint.add_header("X-Beebeeb-Client-OS", client_os);
+        }
+        self
     }
 
     /// The transport-neutral request, on `builder`'s session when the flow asks for it. A confirm

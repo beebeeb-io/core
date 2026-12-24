@@ -203,6 +203,8 @@ impl SignupFlowJs {
             .inner
             .on_register_finish(&resp(status, body, retry_after_secs))
             .map_err(err)?;
+        // This class gives no key entry draft: nothing is kept for one.
+        self.inner.skip_key_entry();
         let key = created.master_key.to_bytes();
         signed_in(created.session_token.as_str(), Some(&created.user_id), &key)
     }
