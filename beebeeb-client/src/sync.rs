@@ -437,7 +437,13 @@ fn open_payload_name(session: &Session, op_type: &str, payload: &mut Value, rows
     let Some(object) = payload.as_object_mut() else {
         return;
     };
-    for field in ["name", "new_name", "name_undecryptable", "new_name_undecryptable"] {
+    for field in [
+        "name",
+        "new_name",
+        "name_undecryptable",
+        "new_name_undecryptable",
+        "mime_type",
+    ] {
         object.remove(field);
     }
     let id = object.get("id").and_then(Value::as_str).map(str::to_owned);
@@ -452,10 +458,19 @@ fn open_payload_name(session: &Session, op_type: &str, payload: &mut Value, rows
             .as_deref()
             .and_then(|id| open_name_with(session, id, &encrypted, rows))
         {
-            Some(metadata) if check_component(&metadata.name, Rules::Portable).is_ok() => {
-                object.insert(plain_field.into(), Value::String(metadata.name));
+            Some(metadata) => {
+                // The type comes from the name that opened, also when the path
+                // rule refuses the name itself (which stays empty and marked).
+                if let Some(mime_type) = metadata.mime_type {
+                    object.insert("mime_type".into(), Value::String(mime_type));
+                }
+                if check_component(&metadata.name, Rules::Portable).is_ok() {
+                    object.insert(plain_field.into(), Value::String(metadata.name));
+                } else {
+                    object.insert(marker.into(), Value::Bool(true));
+                }
             }
-            _ => {
+            None => {
                 object.insert(marker.into(), Value::Bool(true));
             }
         }
@@ -799,13 +814,15 @@ fn open_snapshot_node(session: &Session, wire: &api::Node, rows: &RowMaterials) 
         .transpose()
         .map_err(|_| SyncLoopError::InvalidAnswer)?;
     let encrypted = field_string(&wire.fields, "name_encrypted").unwrap_or_default();
-    // A name that is missing, does not open, or that the portable path rule
-    // refuses, is shown as undecryptable; it never stops the snapshot.
+    // A name that is missing or does not open is shown as undecryptable with no
+    // type; a name that opened but the portable path rule refuses keeps the
+    // type it opened with. It never stops the snapshot.
     let (name, mime_type, name_undecryptable) = match open_name_with(session, &wire.id, &encrypted, rows) {
         Some(metadata) if check_component(&metadata.name, Rules::Portable).is_ok() => {
             (metadata.name, metadata.mime_type, false)
         }
-        _ => (String::new(), None, true),
+        Some(metadata) => (String::new(), metadata.mime_type, true),
+        None => (String::new(), None, true),
     };
     let size_bytes = wire.fields.get("size_bytes").and_then(Value::as_i64).unwrap_or(0);
     let version_number = wire

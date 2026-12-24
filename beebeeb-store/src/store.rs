@@ -4,7 +4,7 @@ use crate::{
     Transfer, TransferState, VersionObservation, error::io_error, migrations,
 };
 use beebeeb_core::{
-    media::storage_kind,
+    media::{StorageKind, storage_kind},
     sync::{StoredSyncMetadata, StoredSyncState, SyncStore, SyncStoreChanges, SyncStoreError, TreeNode},
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params, types::Value};
@@ -186,10 +186,12 @@ impl Store {
                     node.created_at,
                     node.updated_at,
                     node.payload,
-                    storage_kind(
+                    kept_kind_from_payload(
                         node.decrypted_name.as_deref().unwrap_or_default(),
-                        node.mime_type.as_deref()
-                    ) as u8,
+                        node.mime_type.as_deref(),
+                        node.is_folder,
+                        &node.payload,
+                    ),
                     sql_u64(node.share_count, "share count exceeds SQLite integer range")?,
                     node.managed_by,
                 ])?;
@@ -1383,7 +1385,13 @@ impl SyncStore for Store {
                     node.is_folder,
                     node.updated_at.to_rfc3339(),
                     payload,
-                    storage_kind(&node.name, node.mime_type.as_deref()) as u8,
+                    kept_kind(
+                        &node.name,
+                        node.mime_type.as_deref(),
+                        node.is_folder,
+                        node.name_undecryptable,
+                        node.has_thumbnail,
+                    ),
                     node.created_at.map(|date| date.timestamp_millis()),
                 ],
             )
@@ -1428,6 +1436,37 @@ fn decode_cursor(cursor: &str, keys: usize) -> Result<(i64, Vec<Value>)> {
         })
         .collect::<Result<_>>()?;
     Ok((group, values))
+}
+
+/// The kind a row is kept in: a file whose name is marked undecryptable, whose
+/// type gives no kind of its own and that has a thumbnail is kept as a photo, so
+/// a photo the path rule refuses stays in the photo grid. A PDF with a readable
+/// name and a thumbnail is a document.
+fn kept_kind(
+    name: &str,
+    mime_type: Option<&str>,
+    is_folder: bool,
+    name_undecryptable: bool,
+    has_thumbnail: bool,
+) -> u8 {
+    let kind = storage_kind(name, mime_type);
+    if !is_folder && name_undecryptable && has_thumbnail && kind == StorageKind::Other {
+        StorageKind::Photo as u8
+    } else {
+        kind as u8
+    }
+}
+
+/// [`kept_kind`] for a row whose only mark of the name and thumbnail is its sync payload.
+fn kept_kind_from_payload(name: &str, mime_type: Option<&str>, is_folder: bool, payload: &[u8]) -> u8 {
+    let node = serde_json::from_slice::<TreeNode>(payload).ok();
+    kept_kind(
+        name,
+        mime_type,
+        is_folder,
+        node.as_ref().is_some_and(|node| node.name_undecryptable),
+        node.as_ref().is_some_and(|node| node.has_thumbnail),
+    )
 }
 
 fn row_to_node(row: &rusqlite::Row<'_>) -> rusqlite::Result<Node> {
