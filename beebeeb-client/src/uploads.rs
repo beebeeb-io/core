@@ -3,7 +3,8 @@ use std::{
     future::Future,
     path::{Path, PathBuf},
     pin::Pin,
-    sync::{Arc, Mutex},
+    sync::{Arc, Condvar, Mutex},
+    task::{Context, Poll, Waker},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -309,8 +310,93 @@ pub struct UploadService {
     run: String,
     /// Whether the uploads an earlier run was busy with were taken over. Held while that is done.
     taken_over: Mutex<bool>,
+    /// One lock per service around reading, changing and writing an upload's saved plan.
+    plan_lock: PlanLock,
     /// The client keeps it weakly and tells it what it sends.
     _marks: Arc<in_process::Marks>,
+}
+
+struct PlanLockState {
+    held: bool,
+    waiters: Vec<Waker>,
+}
+
+/// One lock for the saved plans of one `UploadService`. The async calls wait without blocking a
+/// thread; a synchronous cancel waits on the condition variable.
+pub(crate) struct PlanLock {
+    state: Mutex<PlanLockState>,
+    released: Condvar,
+}
+
+pub(crate) struct PlanLockGuard<'a> {
+    lock: &'a PlanLock,
+}
+
+pub(crate) struct PlanLockFuture<'a> {
+    lock: &'a PlanLock,
+}
+
+impl PlanLock {
+    pub(crate) fn new() -> Self {
+        Self {
+            state: Mutex::new(PlanLockState {
+                held: false,
+                waiters: Vec::new(),
+            }),
+            released: Condvar::new(),
+        }
+    }
+
+    fn state(&self) -> std::sync::MutexGuard<'_, PlanLockState> {
+        self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Waits for the lock (a synchronous caller: never hold it across an await).
+    pub(crate) fn lock(&self) -> PlanLockGuard<'_> {
+        let mut state = self.state();
+        while state.held {
+            state = self
+                .released
+                .wait(state)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+        state.held = true;
+        PlanLockGuard { lock: self }
+    }
+
+    /// Waits for the lock without blocking the thread an async caller runs on.
+    pub(crate) fn lock_async(&self) -> PlanLockFuture<'_> {
+        PlanLockFuture { lock: self }
+    }
+}
+
+impl Drop for PlanLockGuard<'_> {
+    fn drop(&mut self) {
+        let waiters = {
+            let mut state = self.lock.state();
+            state.held = false;
+            self.lock.released.notify_all();
+            std::mem::take(&mut state.waiters)
+        };
+        for waker in waiters {
+            waker.wake();
+        }
+    }
+}
+
+impl<'a> Future for PlanLockFuture<'a> {
+    type Output = PlanLockGuard<'a>;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let lock: &'a PlanLock = self.get_mut().lock;
+        let mut state = lock.state();
+        if !state.held {
+            state.held = true;
+            return Poll::Ready(PlanLockGuard { lock });
+        }
+        state.waiters.push(cx.waker().clone());
+        Poll::Pending
+    }
 }
 
 /// The part of a planner's state that says how far it is; the planner itself reads the rest.

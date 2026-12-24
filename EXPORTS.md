@@ -992,6 +992,9 @@ Additive, but for one new error (`UploadServiceError::OutsideFolder`) and a new 
   of that batch and call `next_transfers` again. After five times the next 404 fails the upload.
 - **An upload that waits** for an answer or for its next try no longer holds up those behind it. `next_transfers` gives an
   empty list only when every upload waits.
+- **Answers at the same time.** `next_transfers`, `transfer_finished` and every cancel of one `UploadService` take its plan
+  lock: answers may be given side by side, each is taken in whole. A piece file is deleted only after the plan without it is
+  saved. At a start, a missing file of a piece that was on its way begins that piece's upload again.
 - **The saved state** of an upload is core's own. Nobody else reads or writes it.
 - **One run.** After a sign-out or another sign-in every call answers `StaleAccount`: make a new `WorkFiles`.
 - **The files on the disk.** The pieces and the file that goes up are read while the device is locked too, so an iOS app keeps

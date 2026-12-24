@@ -242,6 +242,9 @@ pub struct BackgroundUploadPlanner {
     /// Runtime only, never serialized: chunks below this index were staged
     /// before the last `to_bytes` snapshot.
     persisted_through: u32,
+    /// Runtime only, never serialized: committed piece files, deleted by the
+    /// caller once the new plan is written.
+    deferred_deletes: Vec<PathBuf>,
 }
 
 impl fmt::Debug for BackgroundUploadPlanner {
@@ -303,6 +306,7 @@ impl BackgroundUploadPlanner {
                 failed: None,
             },
             persisted_through: 0,
+            deferred_deletes: Vec::new(),
         })
     }
 
@@ -380,8 +384,20 @@ impl BackgroundUploadPlanner {
             }
             previous = Some(chunk.index);
             total = total.checked_add(chunk.len).ok_or(BackgroundError::InvalidState)?;
-            let metadata = fs::symlink_metadata(state.directory.join(&chunk.file_name))
-                .map_err(|_| BackgroundError::InvalidState)?;
+            let metadata = match fs::symlink_metadata(state.directory.join(&chunk.file_name)) {
+                Ok(metadata) => metadata,
+                Err(error)
+                    if error.kind() == io::ErrorKind::NotFound && matches!(&chunk.phase, Phase::InFlight { .. }) =>
+                {
+                    let cleanup = cleanup_plan(&state);
+                    return Ok(BackgroundRestore::AbandonAndRestart(BackgroundRestartPlan {
+                        file_id: state.file_id.clone(),
+                        upload_session_id: state.upload_session_id.clone(),
+                        cleanup,
+                    }));
+                }
+                Err(_) => return Err(BackgroundError::InvalidState),
+            };
             if !metadata.file_type().is_file() || metadata.len() != chunk.len {
                 return Err(BackgroundError::InvalidState);
             }
@@ -417,6 +433,7 @@ impl BackgroundUploadPlanner {
         Ok(BackgroundRestore::Resumed(Self {
             persisted_through: state.next_encrypt_index,
             state,
+            deferred_deletes: Vec::new(),
         }))
     }
 
@@ -950,10 +967,15 @@ impl BackgroundUploadPlanner {
         }
     }
 
+    /// The committed piece files to delete now that the new plan is written.
+    pub fn take_deferred_deletes(&mut self) -> Vec<PathBuf> {
+        std::mem::take(&mut self.deferred_deletes)
+    }
+
     fn mark_committed(&mut self, position: usize) -> TransferFinished {
         let chunk = self.state.chunks.remove(position);
         self.state.disk_used = self.state.disk_used.saturating_sub(chunk.len);
-        let _ = fs::remove_file(self.state.directory.join(chunk.file_name));
+        self.deferred_deletes.push(self.state.directory.join(chunk.file_name));
         TransferFinished::Committed { index: chunk.index }
     }
 
