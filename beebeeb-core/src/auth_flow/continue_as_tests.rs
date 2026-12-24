@@ -315,7 +315,7 @@ fn handover_proof_failures_have_their_codes() {
     let _ = ho_send(flow.on_response(not_proven()));
     assert_eq!(
         flow.on_response(HttpResponse::new(409, json!({ "error": "key_binding_missing" }))).err(),
-        Some(ContinueError::CallerNotProven)
+        Some(ContinueError::ContinueNotOffered)
     );
 
     // The server wants a code by mail for the proof.

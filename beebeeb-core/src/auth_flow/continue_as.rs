@@ -163,8 +163,8 @@ fn handover_proof_error(e: AuthFlowError, code: Option<&str>) -> ContinueError {
         AuthFlowError::AccountDeleted => ContinueError::AccountDeleted,
         AuthFlowError::RateLimited { retry_after_secs } => ContinueError::RateLimited { retry_after_secs },
         AuthFlowError::PhraseNotAccepted => ContinueError::WrongKey,
-        // The account has no public key to prove against: the holder cannot prove itself.
-        AuthFlowError::KeyBindingMissing => ContinueError::CallerNotProven,
+        // The account has no public key to prove against: this cannot be done for it.
+        AuthFlowError::KeyBindingMissing => ContinueError::ContinueNotOffered,
         AuthFlowError::Server { status: 400 | 404 } => ContinueError::ContinueNotOffered,
         AuthFlowError::Server { status: 401 } => ContinueError::SessionRefused,
         AuthFlowError::Server { status: 403 } => match code {
