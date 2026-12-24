@@ -47095,6 +47095,12 @@ data class UploadEnqueueData (
      * folder above it. The file's key goes to its members only when this says so.
      */
     var `sharedFolderId`: kotlin.String? = null 
+    , 
+    /**
+     * The app's own contacts or calendar backup: the upload is of Backups itself, so the
+     * guard for folders inside Backups is not asked. Only `CategoryBackup` sets this.
+     */
+    var `ownBackup`: kotlin.Boolean = false 
     
 ){
     
@@ -47116,6 +47122,7 @@ public object FfiConverterTypeUploadEnqueueData: FfiConverterRustBuffer<UploadEn
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -47124,7 +47131,8 @@ public object FfiConverterTypeUploadEnqueueData: FfiConverterRustBuffer<UploadEn
             FfiConverterString.allocationSize(value.`name`) +
             FfiConverterOptionalString.allocationSize(value.`mimeType`) +
             FfiConverterOptionalString.allocationSize(value.`parentId`) +
-            FfiConverterOptionalString.allocationSize(value.`sharedFolderId`)
+            FfiConverterOptionalString.allocationSize(value.`sharedFolderId`) +
+            FfiConverterBoolean.allocationSize(value.`ownBackup`)
     )
 
     override fun write(value: UploadEnqueueData, buf: ByteBuffer) {
@@ -47133,6 +47141,7 @@ public object FfiConverterTypeUploadEnqueueData: FfiConverterRustBuffer<UploadEn
             FfiConverterOptionalString.write(value.`mimeType`, buf)
             FfiConverterOptionalString.write(value.`parentId`, buf)
             FfiConverterOptionalString.write(value.`sharedFolderId`, buf)
+            FfiConverterBoolean.write(value.`ownBackup`, buf)
     }
 }
 
@@ -47210,6 +47219,11 @@ data class UploadReplacementData (
     var `baseVersionNumber`: kotlin.Int
     , 
     var `currentNameEncrypted`: kotlin.String
+    , 
+    /**
+     * As [`UploadEnqueueData::own_backup`]: only `CategoryBackup` sets this.
+     */
+    var `ownBackup`: kotlin.Boolean = false 
     
 ){
     
@@ -47232,6 +47246,7 @@ public object FfiConverterTypeUploadReplacementData: FfiConverterRustBuffer<Uplo
             FfiConverterString.read(buf),
             FfiConverterInt.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -47241,7 +47256,8 @@ public object FfiConverterTypeUploadReplacementData: FfiConverterRustBuffer<Uplo
             FfiConverterOptionalString.allocationSize(value.`mimeType`) +
             FfiConverterString.allocationSize(value.`fileId`) +
             FfiConverterInt.allocationSize(value.`baseVersionNumber`) +
-            FfiConverterString.allocationSize(value.`currentNameEncrypted`)
+            FfiConverterString.allocationSize(value.`currentNameEncrypted`) +
+            FfiConverterBoolean.allocationSize(value.`ownBackup`)
     )
 
     override fun write(value: UploadReplacementData, buf: ByteBuffer) {
@@ -47251,6 +47267,7 @@ public object FfiConverterTypeUploadReplacementData: FfiConverterRustBuffer<Uplo
             FfiConverterString.write(value.`fileId`, buf)
             FfiConverterInt.write(value.`baseVersionNumber`, buf)
             FfiConverterString.write(value.`currentNameEncrypted`, buf)
+            FfiConverterBoolean.write(value.`ownBackup`, buf)
     }
 }
 

@@ -107,6 +107,9 @@ pub struct UploadRequest {
     /// The shared folder the person was shown when they added the file: that folder itself or one
     /// above `parent_id`. The file's key goes to its members only when this says so.
     pub shared_folder_id: Option<String>,
+    /// The app's own contacts or calendar backup: the upload is of Backups itself, so the guard
+    /// for folders inside Backups is not asked. Only the app's `CategoryBackup` sets this.
+    pub own_backup: bool,
     /// The folders between the two as the person was shown them; `None` reads them when the file is
     /// queued.
     pub(crate) shared_way: Option<Vec<String>>,
@@ -146,6 +149,7 @@ impl UploadRequest {
             mime_type,
             parent_id,
             shared_folder_id: None,
+            own_backup: false,
             shared_way: None,
             wifi_only: true,
             disk_limit: DEFAULT_DISK_LIMIT,
@@ -170,6 +174,7 @@ impl UploadRequest {
             mime_type,
             parent_id: None,
             shared_folder_id: None,
+            own_backup: false,
             shared_way: None,
             wifi_only: true,
             disk_limit: DEFAULT_DISK_LIMIT,
@@ -325,6 +330,9 @@ struct UploadRecord {
     /// [`UploadRequest::shared_folder_id`], or the one its folder moved to since.
     #[serde(default)]
     shared_folder_id: Option<String>,
+    /// [`UploadRequest::own_backup`]: an upload queued before this flag existed still opens.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    own_backup: bool,
     /// The folders from `parent_id` up to that one, as the person was shown them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     shared_way: Vec<String>,

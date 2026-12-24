@@ -112,6 +112,10 @@ pub struct UploadEnqueueData {
     /// folder above it. The file's key goes to its members only when this says so.
     #[uniffi(default = None)]
     pub shared_folder_id: Option<String>,
+    /// The app's own contacts or calendar backup: the upload is of Backups itself, so the
+    /// guard for folders inside Backups is not asked. Only `CategoryBackup` sets this.
+    #[uniffi(default = false)]
+    pub own_backup: bool,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -123,6 +127,9 @@ pub struct UploadReplacementData {
     /// The current version's number and `name_encrypted`, from `files().get`.
     pub base_version_number: i32,
     pub current_name_encrypted: String,
+    /// As [`UploadEnqueueData::own_backup`]: only `CategoryBackup` sets this.
+    #[uniffi(default = false)]
+    pub own_backup: bool,
 }
 
 /// `kind`: "changed" (with `state`), "progress" (with the chunks),
@@ -198,6 +205,7 @@ impl UploadServiceHandle {
     pub(crate) fn configured_request(&self, data: UploadEnqueueData) -> Result<(UploadRequest, i64), ServiceError> {
         let mut request = UploadRequest::new(data.source_path, data.name, data.mime_type, data.parent_id);
         request.shared_folder_id = data.shared_folder_id;
+        request.own_backup = data.own_backup;
         self.configured(request)
     }
 
@@ -218,14 +226,17 @@ impl UploadServiceHandle {
 
     /// Queues a new version of a file.
     pub fn enqueue_replacement(&self, data: UploadReplacementData) -> Result<i64, ServiceError> {
-        let (request, now_ms) = self.configured(UploadRequest::replacement(
+        let own_backup = data.own_backup;
+        let mut request = UploadRequest::replacement(
             data.source_path,
             data.name,
             data.mime_type,
             data.file_id,
             data.base_version_number,
             data.current_name_encrypted,
-        ))?;
+        );
+        request.own_backup = own_backup;
+        let (request, now_ms) = self.configured(request)?;
         self.service.enqueue(request, now_ms).map_err(map_client_error)
     }
 
