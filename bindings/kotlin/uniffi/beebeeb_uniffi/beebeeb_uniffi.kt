@@ -646,6 +646,9 @@ internal interface UniffiCallbackInterfaceDomainNotifierCallbackMethod0 : com.su
 internal interface UniffiCallbackInterfacePlatformTransferCancellerCallbackMethod0 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`tickets`: RustBuffer.ByValue,`uniffiOutReturn`: ByteByReference,uniffiCallStatus: UniffiRustCallStatus,)
 }
+internal interface UniffiCallbackInterfaceRecordsMergerMethod0 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`id`: RustBuffer.ByValue,`base`: RustBuffer.ByValue,`mine`: RustBuffer.ByValue,`theirs`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+}
 internal interface UniffiCallbackInterfacePasskeyPromptMethod0 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`accountId`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
 }
@@ -793,6 +796,25 @@ internal open class UniffiVTableCallbackInterfacePlatformTransferCancellerCallba
         `uniffiFree` = other.`uniffiFree`
         `uniffiClone` = other.`uniffiClone`
         `cancel` = other.`cancel`
+    }
+
+}
+@Structure.FieldOrder("uniffiFree", "uniffiClone", "merge")
+internal open class UniffiVTableCallbackInterfaceRecordsMerger(
+    @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+    @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+    @JvmField internal var `merge`: UniffiCallbackInterfaceRecordsMergerMethod0? = null,
+) : Structure() {
+    class UniffiByValue(
+        `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+        `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+        `merge`: UniffiCallbackInterfaceRecordsMergerMethod0? = null,
+    ): UniffiVTableCallbackInterfaceRecordsMerger(`uniffiFree`,`uniffiClone`,`merge`,), Structure.ByValue
+
+   internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceRecordsMerger) {
+        `uniffiFree` = other.`uniffiFree`
+        `uniffiClone` = other.`uniffiClone`
+        `merge` = other.`merge`
     }
 
 }
@@ -996,6 +1018,20 @@ external fun uniffi_beebeeb_uniffi_checksum_func_sha256(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_storage_format_si(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_password_wrap_open(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_password_wrap_request(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_app_pin_hash(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_app_pin_matches(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_app_pin_wait_ms(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_is_master_key_word(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_account_signin_is_device_revoked(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_archive_count_label(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_archive_list(
@@ -1003,6 +1039,14 @@ external fun uniffi_beebeeb_uniffi_checksum_func_archive_list(
 external fun uniffi_beebeeb_uniffi_checksum_func_archive_size_label(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_archive_text(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_auth_can_submit(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_device_socket_path(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_is_device_request_qr(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_masked_address(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_backup_check_app_mutation(
 ): Short
@@ -1070,9 +1114,15 @@ external fun uniffi_beebeeb_uniffi_checksum_func_parse_catalog(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_passkey_assertion_finish_body(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_passkey_assertion_finish_from_json(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_passkey_assertion_options_json(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_passkey_escrow_body(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_passkey_hmac_secret_salt(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_passkey_open_from_json(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_passkey_parse_assertion_start(
 ): Short
@@ -1088,7 +1138,27 @@ external fun uniffi_beebeeb_uniffi_checksum_func_passkey_unwrap_vault_key(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_passkey_wrap_vault_key(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_records_after_wipe(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_records_answer_emptied(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_records_behind(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_records_max_body_bytes(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_records_new_id(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_records_row_waiting(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_records_start_over(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_records_wipe_request(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_mint_guest_item_id(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_security_checks(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_session_answer_meaning(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_share_approve_file_invite_request(
 ): Short
@@ -1111,6 +1181,8 @@ external fun uniffi_beebeeb_uniffi_checksum_func_share_rebuild_folder_link(
 external fun uniffi_beebeeb_uniffi_checksum_func_share_safety_number(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_recovery_unknown_word_positions(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_signup_policy_parse(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_signup_policy_request(
 ): Short
@@ -1336,6 +1408,12 @@ external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_wrap_link_own
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_wrap_owner_file_key(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_is_same_key(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_seal_for_device(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_x25519_public_key(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_resolve_request_row(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_resolve_request_row_detailed(
@@ -1422,9 +1500,13 @@ external fun uniffi_beebeeb_uniffi_checksum_method_writetargethandle_version_id(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_abandon(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_cancel_subscription(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_change_email(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_change_password(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_change_password_wrapped(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_account(
 ): Short
@@ -1434,9 +1516,25 @@ external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_canc
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_confirm(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_link_info(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_resend(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_deletion_state(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_erase_cancel(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_erase_request(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_erase_status(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_regenerate_backup_codes(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_resend_email_code(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_resume(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_revoke_device(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_revoke_other_sessions(
 ): Short
@@ -1455,6 +1553,14 @@ external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_totp_setup(
 external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_verify_email(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_verify_password(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_keyproofflow_on_response(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_keyproofflow_start(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_passwordwrapflow_on_response(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_passwordwrapflow_start(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_authenticatorenrollmenthandle_cancel(
 ): Short
@@ -1528,6 +1634,34 @@ external fun uniffi_beebeeb_uniffi_checksum_method_signupservicehandle_step(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_signupservicehandle_verify_email(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_accountapprovalflow_approve(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_accountapprovalflow_approve_without_key(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_accountapprovalflow_cancel(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_accountapprovalflow_denied_redirect_to(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_accountapprovalflow_deny(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_accountapprovalflow_on_response(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_accountapprovalflow_poll(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_accountapprovalflow_start(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_accountsigninflow_finish_redirect(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_accountsigninflow_on_started(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_accountsigninflow_on_token(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_accountsigninflow_poll(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_accountsigninflow_start(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_accountsigninflow_suspend(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_approvalflow_approve(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_approvalflow_code_matches(
@@ -1540,11 +1674,31 @@ external fun uniffi_beebeeb_uniffi_checksum_method_approvalflow_on_lookup_respon
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_approvalflow_on_response(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_approvalflow_on_unanswered(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_approvalflow_start(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_devicerequestflow_init_frame(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_devicerequestflow_on_frame(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_passkeystepupflow_attach_confirm_token(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_passkeystepupflow_attach_confirm_token_to(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_passkeystepupflow_finish(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_passkeystepupflow_finish_native(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_passkeystepupflow_native_options_json(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_passkeystepupflow_on_finish_response(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_passkeystepupflow_options_json(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_passkeystepupflow_start(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_passkeystepupflow_take_confirm_token(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_signinflow_on_response(
 ): Short
@@ -1556,9 +1710,13 @@ external fun uniffi_beebeeb_uniffi_checksum_method_signinflow_verify_request(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_stepupflow_attach_confirm_token(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_stepupflow_attach_confirm_token_to(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_stepupflow_on_response(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_stepupflow_start(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_stepupflow_take_confirm_token(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_chunkdecryptorhandle_chunk_format(
 ): Short
@@ -1569,6 +1727,18 @@ external fun uniffi_beebeeb_uniffi_checksum_method_chunkdecryptorhandle_next_chu
 external fun uniffi_beebeeb_uniffi_checksum_method_chunkdecryptorhandle_push_frame(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_chunkdecryptorhandle_version_id(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_liverules_closed(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_liverules_read_frame(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_liverules_refused(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_liverules_request(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_liverules_reset(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_liverules_silent(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_backupeventstreamhandle_next(
 ): Short
@@ -1609,6 +1779,16 @@ external fun uniffi_beebeeb_uniffi_checksum_method_fileproviderservicehandle_set
 external fun uniffi_beebeeb_uniffi_checksum_method_fileproviderservicehandle_work_state(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_servicecoordinatorhandle_start(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_recordsrun_answer(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_recordsrun_commit(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_recordsrun_failed(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_recordsrun_next(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_recordsrun_stored(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_requestcontentreader_chunk_format(
 ): Short
@@ -1718,19 +1898,27 @@ external fun uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_sign_out_t
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_archives(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_adopt_session(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_auth(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_contacts(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_device_revoked(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_devices(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_downloads(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_drop_adopted_session(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_events(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_files(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_generation(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_leave_revoked_device(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_load_session(
 ): Short
@@ -1886,13 +2074,37 @@ external fun uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_on_breac
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_on_finalize_response(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_on_finalize_unanswered(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_on_register_response(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_on_start_response(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_on_verify_response(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_set_password(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_start(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_verify_request(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_setpasswordflowhandle_breach_request(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_setpasswordflowhandle_evaluate(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_setpasswordflowhandle_on_breach_response(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_setpasswordflowhandle_on_finalize_response(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_setpasswordflowhandle_on_finalize_unanswered(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_setpasswordflowhandle_on_register_response(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_setpasswordflowhandle_on_verify_response(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_setpasswordflowhandle_set_password(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_setpasswordflowhandle_verify_request(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_acknowledge_phrase(
 ): Short
@@ -1903,6 +2115,8 @@ external fun uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_adopt_phrase
 external fun uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_breach_request(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_challenge_positions(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_check_password(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_confirm_phrase(
 ): Short
@@ -1918,11 +2132,15 @@ external fun uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_on_register_
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_on_register_start(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_on_register_unanswered(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_phrase_words(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_register_start(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_send_code(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_set_hardware_id(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_set_password(
 ): Short
@@ -1968,6 +2186,8 @@ external fun uniffi_beebeeb_uniffi_checksum_constructor_fileprovidercachehandle_
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_constructor_masterkeyhandle_from_recovery_phrase(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_constructor_masterkeyhandle_open_device_seal(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_constructor_searchindexhandle_build(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_constructor_searchindexhandle_from_encrypted_shards(
@@ -1978,9 +2198,25 @@ external fun uniffi_beebeeb_uniffi_checksum_constructor_signupceremonyhandle_new
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_constructor_accountflowhandle_new(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_constructor_keyproofflow_new(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_constructor_passwordwrapflow_new(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_constructor_accountapprovalflow_from_authorize_url(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_constructor_accountapprovalflow_from_scan(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_constructor_accountapprovalflow_from_typed(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_constructor_accountsigninflow_new(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_constructor_accountsigninflow_resume(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_constructor_approvalflow_new(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_constructor_devicerequestflow_new(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_constructor_passkeystepupflow_new(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_constructor_signinflow_new(
 ): Short
@@ -1995,6 +2231,10 @@ external fun uniffi_beebeeb_uniffi_checksum_constructor_chunkdecryptorhandle_for
 external fun uniffi_beebeeb_uniffi_checksum_constructor_chunkdecryptorhandle_for_version_with_file_key_handle(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_constructor_chunkdecryptorhandle_from_file(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_constructor_liverules_new(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_constructor_recordsrun_new(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_constructor_nativeclienthandle_new(
 ): Short
@@ -2015,6 +2255,8 @@ external fun uniffi_beebeeb_uniffi_checksum_constructor_foldershareflow_link(
 external fun uniffi_beebeeb_uniffi_checksum_constructor_foldershareflow_new(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_constructor_phraserecoveryhandle_new(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_constructor_setpasswordflowhandle_new(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_constructor_signupflowhandle_new(
 ): Short
@@ -2039,6 +2281,8 @@ external fun uniffi_beebeeb_uniffi_checksum_method_backupmanifeststorecallback_c
 external fun uniffi_beebeeb_uniffi_checksum_method_domainnotifiercallback_signal_working_set(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_platformtransfercancellercallback_cancel(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_recordsmerger_merge(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_passkeyprompt_create(
 ): Short
@@ -2079,6 +2323,7 @@ internal object UniffiLib {
         uniffiCallbackInterfaceImageCodecCallback.register(this)
         uniffiCallbackInterfacePasskeyPrompt.register(this)
         uniffiCallbackInterfacePlatformTransferCancellerCallback.register(this)
+        uniffiCallbackInterfaceRecordsMerger.register(this)
         uniffiCallbackInterfaceSecretStoreCallback.register(this)
         
     }
@@ -2316,6 +2561,8 @@ external fun uniffi_beebeeb_uniffi_fn_free_masterkeyhandle(`handle`: Long,uniffi
 ): Unit
 external fun uniffi_beebeeb_uniffi_fn_constructor_masterkeyhandle_from_recovery_phrase(`phrase`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
+external fun uniffi_beebeeb_uniffi_fn_constructor_masterkeyhandle_open_device_seal(`sealed`: RustBuffer.ByValue,`deviceSecret`: RustBuffer.ByValue,`accountId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Long
 external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_compute_recovery_check(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_decrypt_file(`ptr`: Long,`fileId`: RustBuffer.ByValue,`metadata`: RustBuffer.ByValue,`chunkPaths`: RustBuffer.ByValue,`outputPath`: RustBuffer.ByValue,`callback`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -2387,6 +2634,12 @@ external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_wrap_link_owner_key
 external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_wrap_link_owner_token(`ptr`: Long,`shareId`: RustBuffer.ByValue,`token`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_wrap_owner_file_key(`ptr`: Long,`itemId`: RustBuffer.ByValue,`inner`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_is_same_key(`ptr`: Long,`other`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Byte
+external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_seal_for_device(`ptr`: Long,`deviceSecret`: RustBuffer.ByValue,`accountId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_x25519_public_key(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_resolve_request_row(`ptr`: Long,`itemId`: RustBuffer.ByValue,`requestWrapContext`: RustBuffer.ByValue,`wrappedRequestPrivate`: RustBuffer.ByValue,`wrapNonce`: RustBuffer.ByValue,`senderEphemeralPubkey`: RustBuffer.ByValue,`wrappedContentKey`: RustBuffer.ByValue,`nameEncrypted`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -2504,9 +2757,13 @@ external fun uniffi_beebeeb_uniffi_fn_constructor_accountflowhandle_new(uniffi_o
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_abandon(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
+external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_cancel_subscription(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_change_email(`ptr`: Long,`newEmail`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`recoveryCheckB64`: RustBuffer.ByValue,`x25519PublicB64`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_change_password(`ptr`: Long,`current`: RustBuffer.ByValue,`newPassword`: RustBuffer.ByValue,`recoveryCheckB64`: RustBuffer.ByValue,`x25519PublicB64`: RustBuffer.ByValue,`onboardingStatus`: Short,`onboardingBody`: RustBuffer.ByValue,`breachCheck`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_change_password_wrapped(`ptr`: Long,`current`: RustBuffer.ByValue,`newPassword`: RustBuffer.ByValue,`masterKey`: Long,`accountId`: RustBuffer.ByValue,`signOutOthers`: Byte,`onboardingStatus`: Short,`onboardingBody`: RustBuffer.ByValue,`breachCheck`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_delete_account(`ptr`: Long,`password`: RustBuffer.ByValue,`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -2516,9 +2773,25 @@ external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_delete_cancel(`pt
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_delete_confirm(`ptr`: Long,`linkToken`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_delete_link_info(`ptr`: Long,`linkToken`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_delete_resend(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_deletion_state(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_erase_cancel(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_erase_request(`ptr`: Long,`password`: RustBuffer.ByValue,`confirmCount`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_erase_status(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_regenerate_backup_codes(`ptr`: Long,`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_resume(`ptr`: Long,`status`: Short,`bodyText`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_resend_email_code(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_resume(`ptr`: Long,`status`: Short,`bodyText`: RustBuffer.ByValue,`retryAfterSecs`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_revoke_device(`ptr`: Long,`deviceId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_revoke_other_sessions(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -2537,6 +2810,26 @@ external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_totp_setup(`ptr`:
 external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_verify_email(`ptr`: Long,`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_accountflowhandle_verify_password(`ptr`: Long,`password`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_clone_keyproofflow(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_free_keyproofflow(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_beebeeb_uniffi_fn_constructor_keyproofflow_new(`masterKey`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_method_keyproofflow_on_response(`ptr`: Long,`response`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_keyproofflow_start(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_clone_passwordwrapflow(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_free_passwordwrapflow(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_beebeeb_uniffi_fn_constructor_passwordwrapflow_new(`masterKey`: Long,`password`: RustBuffer.ByValue,`accountId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_method_passwordwrapflow_on_response(`ptr`: Long,`response`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_passwordwrapflow_start(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_clone_authenticatorenrollmenthandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
@@ -2646,6 +2939,52 @@ external fun uniffi_beebeeb_uniffi_fn_clone_typeddevicereceiverhandle(`handle`: 
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_free_typeddevicereceiverhandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
+external fun uniffi_beebeeb_uniffi_fn_clone_accountapprovalflow(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_free_accountapprovalflow(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_beebeeb_uniffi_fn_constructor_accountapprovalflow_from_authorize_url(`url`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_constructor_accountapprovalflow_from_scan(`scanned`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_constructor_accountapprovalflow_from_typed(`typed`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_method_accountapprovalflow_approve(`ptr`: Long,`masterKey`: Long,`accountId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_accountapprovalflow_approve_without_key(`ptr`: Long,`confirmToken`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_accountapprovalflow_cancel(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_beebeeb_uniffi_fn_method_accountapprovalflow_denied_redirect_to(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_accountapprovalflow_deny(`ptr`: Long,`reason`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_accountapprovalflow_on_response(`ptr`: Long,`response`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_accountapprovalflow_poll(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_accountapprovalflow_start(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_clone_accountsigninflow(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_free_accountsigninflow(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_beebeeb_uniffi_fn_constructor_accountsigninflow_new(`clientId`: RustBuffer.ByValue,`deviceName`: RustBuffer.ByValue,`deviceKind`: RustBuffer.ByValue,`version`: RustBuffer.ByValue,`redirectUri`: RustBuffer.ByValue,`accountOrigin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_constructor_accountsigninflow_resume(`blob`: RustBuffer.ByValue,`sealKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_method_accountsigninflow_finish_redirect(`ptr`: Long,`callbackUrl`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_accountsigninflow_on_started(`ptr`: Long,`response`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_accountsigninflow_on_token(`ptr`: Long,`response`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_accountsigninflow_poll(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_accountsigninflow_start(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_accountsigninflow_suspend(`ptr`: Long,`sealKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_clone_approvalflow(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_free_approvalflow(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -2664,6 +3003,8 @@ external fun uniffi_beebeeb_uniffi_fn_method_approvalflow_on_lookup_response(`pt
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_approvalflow_on_response(`ptr`: Long,`response`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_approvalflow_on_unanswered(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
 external fun uniffi_beebeeb_uniffi_fn_method_approvalflow_start(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_clone_devicerequestflow(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -2675,6 +3016,30 @@ external fun uniffi_beebeeb_uniffi_fn_constructor_devicerequestflow_new(uniffi_o
 external fun uniffi_beebeeb_uniffi_fn_method_devicerequestflow_init_frame(`ptr`: Long,`deviceName`: RustBuffer.ByValue,`client`: RustBuffer.ByValue,`clientVersion`: RustBuffer.ByValue,`os`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_devicerequestflow_on_frame(`ptr`: Long,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_clone_passkeystepupflow(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_free_passkeystepupflow(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_beebeeb_uniffi_fn_constructor_passkeystepupflow_new(`expectedRpId`: RustBuffer.ByValue,`allowLocalhost`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_method_passkeystepupflow_attach_confirm_token(`ptr`: Long,`path`: RustBuffer.ByValue,`bodyJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_passkeystepupflow_attach_confirm_token_to(`ptr`: Long,`method`: RustBuffer.ByValue,`path`: RustBuffer.ByValue,`bodyJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_passkeystepupflow_finish(`ptr`: Long,`responseJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_passkeystepupflow_finish_native(`ptr`: Long,`assertionJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_passkeystepupflow_native_options_json(`ptr`: Long,`response`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_passkeystepupflow_on_finish_response(`ptr`: Long,`response`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_beebeeb_uniffi_fn_method_passkeystepupflow_options_json(`ptr`: Long,`response`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_passkeystepupflow_start(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_passkeystepupflow_take_confirm_token(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_clone_signinflow(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
@@ -2698,9 +3063,13 @@ external fun uniffi_beebeeb_uniffi_fn_constructor_stepupflow_new(`password`: Rus
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_method_stepupflow_attach_confirm_token(`ptr`: Long,`path`: RustBuffer.ByValue,`bodyJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_stepupflow_attach_confirm_token_to(`ptr`: Long,`method`: RustBuffer.ByValue,`path`: RustBuffer.ByValue,`bodyJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_stepupflow_on_response(`ptr`: Long,`response`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_stepupflow_start(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_stepupflow_take_confirm_token(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_clone_chunkdecryptorhandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
@@ -2725,6 +3094,24 @@ external fun uniffi_beebeeb_uniffi_fn_method_chunkdecryptorhandle_next_chunk(`pt
 external fun uniffi_beebeeb_uniffi_fn_method_chunkdecryptorhandle_push_frame(`ptr`: Long,`frame`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_chunkdecryptorhandle_version_id(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_clone_liverules(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_free_liverules(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_beebeeb_uniffi_fn_constructor_liverules_new(uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_method_liverules_closed(`ptr`: Long,`closeCode`: RustBuffer.ByValue,`heldMs`: Long,`random`: Int,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_liverules_read_frame(`ptr`: Long,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_liverules_refused(`ptr`: Long,`status`: Short,`retryAfterSecs`: RustBuffer.ByValue,`random`: Int,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_liverules_request(`ptr`: Long,`products`: RustBuffer.ByValue,`deviceId`: RustBuffer.ByValue,`idle`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_liverules_reset(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_beebeeb_uniffi_fn_method_liverules_silent(`ptr`: Long,`heldMs`: Long,`random`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_clone_accountreplacementhandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
@@ -2785,6 +3172,22 @@ external fun uniffi_beebeeb_uniffi_fn_clone_servicecoordinatorhandle(`handle`: L
 external fun uniffi_beebeeb_uniffi_fn_free_servicecoordinatorhandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 external fun uniffi_beebeeb_uniffi_fn_method_servicecoordinatorhandle_start(`ptr`: Long,`page`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_beebeeb_uniffi_fn_clone_recordsrun(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_free_recordsrun(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_beebeeb_uniffi_fn_constructor_recordsrun_new(`accountId`: RustBuffer.ByValue,`product`: RustBuffer.ByValue,`deviceId`: RustBuffer.ByValue,`masterKey`: Long,`merger`: Long,`state`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_method_recordsrun_answer(`ptr`: Long,`response`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_beebeeb_uniffi_fn_method_recordsrun_commit(`ptr`: Long,`state`: RustBuffer.ByValue,`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_recordsrun_failed(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_beebeeb_uniffi_fn_method_recordsrun_next(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_recordsrun_stored(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 external fun uniffi_beebeeb_uniffi_fn_clone_requestcontentreader(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
@@ -2936,13 +3339,19 @@ external fun uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_sign_out_this_ap
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_archives(`ptr`: Long,`downloads`: Long,`uploads`: Long,`tempRoot`: RustBuffer.ByValue,`platform`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
+external fun uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_adopt_session(`ptr`: Long,`accountId`: RustBuffer.ByValue,`token`: RustBuffer.ByValue,`masterKey`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Long
 external fun uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_auth(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_contacts(`ptr`: Long,`store`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
+external fun uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_device_revoked(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Byte
 external fun uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_devices(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_downloads(`ptr`: Long,`store`: Long,`cacheRoot`: RustBuffer.ByValue,`cacheLimitBytes`: Long,`memoryClass`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_drop_adopted_session(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_events(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
@@ -2950,6 +3359,8 @@ external fun uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_files(`ptr`: Lon
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_generation(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
+external fun uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_leave_revoked_device(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
 external fun uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_load_session(`ptr`: Long,`expectedUser`: RustBuffer.ByValue,`appId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Byte
 external fun uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_settings(`ptr`: Long,`store`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -3190,13 +3601,43 @@ external fun uniffi_beebeeb_uniffi_fn_method_phraserecoveryhandle_on_breach_resp
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_phraserecoveryhandle_on_finalize_response(`ptr`: Long,`response`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_phraserecoveryhandle_on_finalize_unanswered(`ptr`: Long,`session`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_phraserecoveryhandle_on_register_response(`ptr`: Long,`response`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_phraserecoveryhandle_on_start_response(`ptr`: Long,`response`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
+external fun uniffi_beebeeb_uniffi_fn_method_phraserecoveryhandle_on_verify_response(`ptr`: Long,`response`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_phraserecoveryhandle_set_password(`ptr`: Long,`password`: RustBuffer.ByValue,`confirmation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_phraserecoveryhandle_start(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_phraserecoveryhandle_verify_request(`ptr`: Long,`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_clone_setpasswordflowhandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_free_setpasswordflowhandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_beebeeb_uniffi_fn_constructor_setpasswordflowhandle_new(`policyResponse`: RustBuffer.ByValue,`email`: RustBuffer.ByValue,`token`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_method_setpasswordflowhandle_breach_request(`ptr`: Long,`password`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_setpasswordflowhandle_evaluate(`ptr`: Long,`password`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_setpasswordflowhandle_on_breach_response(`ptr`: Long,`status`: RustBuffer.ByValue,`body`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_setpasswordflowhandle_on_finalize_response(`ptr`: Long,`response`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_setpasswordflowhandle_on_finalize_unanswered(`ptr`: Long,`session`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_setpasswordflowhandle_on_register_response(`ptr`: Long,`response`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_setpasswordflowhandle_on_verify_response(`ptr`: Long,`response`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_setpasswordflowhandle_set_password(`ptr`: Long,`password`: RustBuffer.ByValue,`confirmation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_setpasswordflowhandle_verify_request(`ptr`: Long,`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_clone_signupflowhandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
@@ -3214,6 +3655,8 @@ external fun uniffi_beebeeb_uniffi_fn_method_signupflowhandle_breach_request(`pt
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_signupflowhandle_challenge_positions(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_signupflowhandle_check_password(`ptr`: Long,`password`: RustBuffer.ByValue,`confirmation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_signupflowhandle_confirm_phrase(`ptr`: Long,`answers`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 external fun uniffi_beebeeb_uniffi_fn_method_signupflowhandle_evaluate(`ptr`: Long,`password`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -3228,12 +3671,16 @@ external fun uniffi_beebeeb_uniffi_fn_method_signupflowhandle_on_register_finish
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_signupflowhandle_on_register_start(`ptr`: Long,`response`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_signupflowhandle_on_register_unanswered(`ptr`: Long,`session`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_signupflowhandle_phrase_words(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_signupflowhandle_register_start(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_signupflowhandle_send_code(`ptr`: Long,`email`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_signupflowhandle_set_hardware_id(`ptr`: Long,`hardwareId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
 external fun uniffi_beebeeb_uniffi_fn_method_signupflowhandle_set_password(`ptr`: Long,`password`: RustBuffer.ByValue,`confirmation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_signupflowhandle_terms_request(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -3253,6 +3700,8 @@ external fun uniffi_beebeeb_uniffi_fn_init_callback_vtable_backupmanifeststoreca
 external fun uniffi_beebeeb_uniffi_fn_init_callback_vtable_domainnotifiercallback(`vtable`: UniffiVTableCallbackInterfaceDomainNotifierCallback,
 ): Unit
 external fun uniffi_beebeeb_uniffi_fn_init_callback_vtable_platformtransfercancellercallback(`vtable`: UniffiVTableCallbackInterfacePlatformTransferCancellerCallback,
+): Unit
+external fun uniffi_beebeeb_uniffi_fn_init_callback_vtable_recordsmerger(`vtable`: UniffiVTableCallbackInterfaceRecordsMerger,
 ): Unit
 external fun uniffi_beebeeb_uniffi_fn_init_callback_vtable_passkeyprompt(`vtable`: UniffiVTableCallbackInterfacePasskeyPrompt,
 ): Unit
@@ -3354,6 +3803,20 @@ external fun uniffi_beebeeb_uniffi_fn_func_sha256(`data`: RustBuffer.ByValue,uni
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_storage_format_si(`bytes`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_func_password_wrap_open(`response`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`accountId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_func_password_wrap_request(uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_func_app_pin_hash(`pin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_func_app_pin_matches(`pin`: RustBuffer.ByValue,`hash`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Byte
+external fun uniffi_beebeeb_uniffi_fn_func_app_pin_wait_ms(`failures`: Int,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_beebeeb_uniffi_fn_func_is_master_key_word(`word`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Byte
+external fun uniffi_beebeeb_uniffi_fn_func_account_signin_is_device_revoked(`status`: Short,`bodyJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Byte
 external fun uniffi_beebeeb_uniffi_fn_func_archive_count_label(`n`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_archive_list(`bytes`: RustBuffer.ByValue,`platform`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -3361,6 +3824,14 @@ external fun uniffi_beebeeb_uniffi_fn_func_archive_list(`bytes`: RustBuffer.ByVa
 external fun uniffi_beebeeb_uniffi_fn_func_archive_size_label(`bytes`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_archive_text(`key`: RustBuffer.ByValue,`args`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_func_auth_can_submit(`email`: RustBuffer.ByValue,`passwordLen`: Int,uniffi_out_err: UniffiRustCallStatus, 
+): Byte
+external fun uniffi_beebeeb_uniffi_fn_func_device_socket_path(uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_func_is_device_request_qr(`text`: RustBuffer.ByValue,`appOrigins`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Byte
+external fun uniffi_beebeeb_uniffi_fn_func_masked_address(`address`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_backup_check_app_mutation(`position`: RustBuffer.ByValue,`mutation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -3422,15 +3893,21 @@ external fun uniffi_beebeeb_uniffi_fn_func_catalog_request(uniffi_out_err: Uniff
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_default_catalog(uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_func_offers_merge(`catalogJson`: RustBuffer.ByValue,`source`: RustBuffer.ByValue,`app`: RustBuffer.ByValue,`storeProductsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+external fun uniffi_beebeeb_uniffi_fn_func_offers_merge(`catalogJson`: RustBuffer.ByValue,`source`: RustBuffer.ByValue,`app`: RustBuffer.ByValue,`provider`: RustBuffer.ByValue,`storeProductsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_parse_catalog(`response`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_passkey_assertion_finish_body(`startJson`: RustBuffer.ByValue,`assertionJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_func_passkey_assertion_finish_from_json(`startJson`: RustBuffer.ByValue,`responseJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_func_passkey_assertion_options_json(`startJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_passkey_escrow_body(`credentialId`: RustBuffer.ByValue,`blob`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_passkey_hmac_secret_salt(uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_func_passkey_open_from_json(`responseJson`: RustBuffer.ByValue,`escrowAnswerJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_passkey_parse_assertion_start(`answerJson`: RustBuffer.ByValue,`expectedRpId`: RustBuffer.ByValue,`allowLocalhost`: Byte,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -3446,7 +3923,27 @@ external fun uniffi_beebeeb_uniffi_fn_func_passkey_unwrap_vault_key(`prfOutput`:
 ): Long
 external fun uniffi_beebeeb_uniffi_fn_func_passkey_wrap_vault_key(`prfOutput`: RustBuffer.ByValue,`masterKey`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_func_records_after_wipe(`accountId`: RustBuffer.ByValue,`product`: RustBuffer.ByValue,`masterKey`: Long,`state`: RustBuffer.ByValue,`rows`: RustBuffer.ByValue,`response`: RustBuffer.ByValue,`sendAgain`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_func_records_answer_emptied(`state`: RustBuffer.ByValue,`rows`: RustBuffer.ByValue,`sendAgain`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_func_records_behind(`state`: RustBuffer.ByValue,`revision`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Byte
+external fun uniffi_beebeeb_uniffi_fn_func_records_max_body_bytes(uniffi_out_err: UniffiRustCallStatus, 
+): Int
+external fun uniffi_beebeeb_uniffi_fn_func_records_new_id(uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_func_records_row_waiting(`row`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Byte
+external fun uniffi_beebeeb_uniffi_fn_func_records_start_over(`rows`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_func_records_wipe_request(`product`: RustBuffer.ByValue,`state`: RustBuffer.ByValue,`sendAgain`: Byte,`confirmToken`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_mint_guest_item_id(uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_func_security_checks(`response`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_func_session_answer_meaning(`response`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_share_approve_file_invite_request(`inviteId`: RustBuffer.ByValue,`fileId`: RustBuffer.ByValue,`recipientPublicKeyB64`: RustBuffer.ByValue,`masterKey`: Long,`fileKey`: Long,`peerKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -3469,6 +3966,8 @@ external fun uniffi_beebeeb_uniffi_fn_func_share_rebuild_folder_link(`appUrl`: R
 external fun uniffi_beebeeb_uniffi_fn_func_share_safety_number(`masterKey`: Long,`ownUserId`: RustBuffer.ByValue,`peerUserId`: RustBuffer.ByValue,`peerPublicKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_recovery_unknown_word_positions(`words`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_func_signup_policy_parse(`response`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_signup_policy_request(uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -3729,6 +4228,27 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_func_storage_format_si() != 41780.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_password_wrap_open() != 2329.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_password_wrap_request() != 16047.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_app_pin_hash() != 63908.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_app_pin_matches() != 43790.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_app_pin_wait_ms() != 29317.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_is_master_key_word() != 10721.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_account_signin_is_device_revoked() != 59049.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_archive_count_label() != 23591.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -3739,6 +4259,18 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_archive_text() != 37560.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_auth_can_submit() != 156.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_device_socket_path() != 59133.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_is_device_request_qr() != 8241.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_masked_address() != 61486.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_backup_check_app_mutation() != 42972.toShort()) {
@@ -3831,7 +4363,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_func_default_catalog() != 19236.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_func_offers_merge() != 57494.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_offers_merge() != 12653.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_parse_catalog() != 7620.toShort()) {
@@ -3840,10 +4372,19 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_func_passkey_assertion_finish_body() != 150.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_passkey_assertion_finish_from_json() != 9282.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_passkey_assertion_options_json() != 44711.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_passkey_escrow_body() != 4647.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_passkey_hmac_secret_salt() != 13335.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_passkey_open_from_json() != 18802.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_passkey_parse_assertion_start() != 50363.toShort()) {
@@ -3867,7 +4408,37 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_func_passkey_wrap_vault_key() != 37439.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_records_after_wipe() != 20309.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_records_answer_emptied() != 43255.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_records_behind() != 13813.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_records_max_body_bytes() != 24129.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_records_new_id() != 13830.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_records_row_waiting() != 33135.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_records_start_over() != 3678.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_records_wipe_request() != 36654.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_mint_guest_item_id() != 8655.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_security_checks() != 42121.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_session_answer_meaning() != 31935.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_share_approve_file_invite_request() != 50394.toShort()) {
@@ -3901,6 +4472,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_recovery_unknown_word_positions() != 31478.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_signup_policy_parse() != 39081.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_signup_policy_request() != 60322.toShort()) {
@@ -4239,6 +4813,15 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_wrap_owner_file_key() != 19400.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_is_same_key() != 10861.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_seal_for_device() != 37029.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_x25519_public_key() != 57550.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_resolve_request_row() != 27018.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -4368,16 +4951,22 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_abandon() != 37878.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_cancel_subscription() != 18189.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_change_email() != 34743.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_change_password() != 8344.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_change_password_wrapped() != 58264.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_account() != 7761.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_account_knowing_store_renewal() != 26801.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_account_knowing_store_renewal() != 27630.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_cancel() != 12469.toShort()) {
@@ -4386,10 +4975,34 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_confirm() != 27952.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_link_info() != 9540.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_resend() != 61952.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_deletion_state() != 37756.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_erase_cancel() != 20654.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_erase_request() != 56989.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_erase_status() != 32981.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_regenerate_backup_codes() != 40702.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_resume() != 5423.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_resend_email_code() != 17742.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_resume() != 5460.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_revoke_device() != 509.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_revoke_other_sessions() != 63505.toShort()) {
@@ -4404,7 +5017,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_set_display_name() != 7902.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_totp_confirm() != 9458.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_totp_confirm() != 60240.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_totp_disable() != 9305.toShort()) {
@@ -4417,6 +5030,18 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_verify_password() != 25939.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_keyproofflow_on_response() != 16776.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_keyproofflow_start() != 38613.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_passwordwrapflow_on_response() != 17977.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_passwordwrapflow_start() != 27813.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_authenticatorenrollmenthandle_cancel() != 27288.toShort()) {
@@ -4527,7 +5152,49 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_signupservicehandle_verify_email() != 62146.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_approvalflow_approve() != 1399.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountapprovalflow_approve() != 42244.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountapprovalflow_approve_without_key() != 8651.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountapprovalflow_cancel() != 55646.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountapprovalflow_denied_redirect_to() != 23081.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountapprovalflow_deny() != 13285.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountapprovalflow_on_response() != 9780.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountapprovalflow_poll() != 42337.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountapprovalflow_start() != 11269.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountsigninflow_finish_redirect() != 14334.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountsigninflow_on_started() != 39442.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountsigninflow_on_token() != 56837.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountsigninflow_poll() != 14298.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountsigninflow_start() != 33853.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_accountsigninflow_suspend() != 52609.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_approvalflow_approve() != 20678.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_approvalflow_code_matches() != 11962.toShort()) {
@@ -4536,13 +5203,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_approvalflow_deny() != 3891.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_approvalflow_on_deny_response() != 28846.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_approvalflow_on_deny_response() != 8847.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_approvalflow_on_lookup_response() != 36879.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_approvalflow_on_response() != 23867.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_approvalflow_on_unanswered() != 1168.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_approvalflow_start() != 54742.toShort()) {
@@ -4554,10 +5224,37 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_devicerequestflow_on_frame() != 57307.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_passkeystepupflow_attach_confirm_token() != 36008.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_passkeystepupflow_attach_confirm_token_to() != 62471.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_passkeystepupflow_finish() != 61067.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_passkeystepupflow_finish_native() != 3057.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_passkeystepupflow_native_options_json() != 48176.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_passkeystepupflow_on_finish_response() != 19064.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_passkeystepupflow_options_json() != 14489.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_passkeystepupflow_start() != 46596.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_passkeystepupflow_take_confirm_token() != 16674.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_signinflow_on_response() != 41259.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_signinflow_on_verify_response() != 61415.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_signinflow_on_verify_response() != 48185.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_signinflow_start() != 38423.toShort()) {
@@ -4569,10 +5266,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_stepupflow_attach_confirm_token() != 31033.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_stepupflow_attach_confirm_token_to() != 46729.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_stepupflow_on_response() != 33225.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_stepupflow_start() != 26023.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_stepupflow_take_confirm_token() != 61206.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_chunkdecryptorhandle_chunk_format() != 28015.toShort()) {
@@ -4588,6 +5291,24 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_chunkdecryptorhandle_version_id() != 33210.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_liverules_closed() != 577.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_liverules_read_frame() != 4705.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_liverules_refused() != 992.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_liverules_request() != 44478.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_liverules_reset() != 9109.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_liverules_silent() != 22652.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_backupeventstreamhandle_next() != 41001.toShort()) {
@@ -4648,6 +5369,21 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_servicecoordinatorhandle_start() != 63986.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_recordsrun_answer() != 59745.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_recordsrun_commit() != 59299.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_recordsrun_failed() != 46628.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_recordsrun_next() != 48796.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_recordsrun_stored() != 62550.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_requestcontentreader_chunk_format() != 45751.toShort()) {
@@ -4812,16 +5548,25 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_archives() != 21689.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_adopt_session() != 3836.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_auth() != 15199.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_contacts() != 19540.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_device_revoked() != 27907.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_devices() != 4554.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_downloads() != 60144.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_drop_adopted_session() != 11832.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_events() != 17410.toShort()) {
@@ -4831,6 +5576,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_generation() != 31725.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_leave_revoked_device() != 58689.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_load_session() != 17813.toShort()) {
@@ -5061,19 +5809,55 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_on_breach_response() != 12324.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_on_finalize_response() != 35427.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_on_finalize_response() != 46377.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_on_register_response() != 25235.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_on_finalize_unanswered() != 5688.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_on_register_response() != 18603.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_on_start_response() != 52808.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_on_verify_response() != 12329.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_set_password() != 11686.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_start() != 52423.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_verify_request() != 15641.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_setpasswordflowhandle_breach_request() != 39771.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_setpasswordflowhandle_evaluate() != 49755.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_setpasswordflowhandle_on_breach_response() != 40411.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_setpasswordflowhandle_on_finalize_response() != 56479.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_setpasswordflowhandle_on_finalize_unanswered() != 35664.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_setpasswordflowhandle_on_register_response() != 12355.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_setpasswordflowhandle_on_verify_response() != 37961.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_setpasswordflowhandle_set_password() != 56872.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_setpasswordflowhandle_verify_request() != 47907.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_acknowledge_phrase() != 5724.toShort()) {
@@ -5089,6 +5873,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_challenge_positions() != 4651.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_check_password() != 22847.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_confirm_phrase() != 5277.toShort()) {
@@ -5112,6 +5899,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_on_register_start() != 37641.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_on_register_unanswered() != 35530.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_phrase_words() != 24400.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -5119,6 +5909,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_send_code() != 27113.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_set_hardware_id() != 46379.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_set_password() != 29111.toShort()) {
@@ -5184,7 +5977,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_constructor_fileprovidercachehandle_open() != 22658.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_constructor_masterkeyhandle_from_recovery_phrase() != 40547.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_constructor_masterkeyhandle_from_recovery_phrase() != 64392.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_constructor_masterkeyhandle_open_device_seal() != 50864.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_constructor_searchindexhandle_build() != 16971.toShort()) {
@@ -5202,10 +5998,34 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_constructor_accountflowhandle_new() != 49098.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_constructor_keyproofflow_new() != 36551.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_constructor_passwordwrapflow_new() != 45816.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_constructor_accountapprovalflow_from_authorize_url() != 62717.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_constructor_accountapprovalflow_from_scan() != 57161.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_constructor_accountapprovalflow_from_typed() != 21249.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_constructor_accountsigninflow_new() != 13162.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_constructor_accountsigninflow_resume() != 11462.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_constructor_approvalflow_new() != 16991.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_constructor_devicerequestflow_new() != 14802.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_constructor_passkeystepupflow_new() != 65432.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_constructor_signinflow_new() != 31500.toShort()) {
@@ -5227,6 +6047,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_constructor_chunkdecryptorhandle_from_file() != 593.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_constructor_liverules_new() != 34366.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_constructor_recordsrun_new() != 44284.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_constructor_nativeclienthandle_new() != 1687.toShort()) {
@@ -5257,6 +6083,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_constructor_phraserecoveryhandle_new() != 22165.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_constructor_setpasswordflowhandle_new() != 26793.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_constructor_signupflowhandle_new() != 7014.toShort()) {
@@ -5293,6 +6122,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_platformtransfercancellercallback_cancel() != 59187.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_recordsmerger_merge() != 65111.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_passkeyprompt_create() != 33222.toShort()) {
@@ -5860,12 +6692,494 @@ public object FfiConverterByteArray: FfiConverterRustBuffer<ByteArray> {
 //
 
 
+public interface AccountApprovalFlowInterface {
+    
+    /**
+     * Approve with the account key (after `Review` and the device's own user check). This object
+     * holds a copy of the key until the answer to this request is in: `cancel()` when none comes.
+     */
+    fun `approve`(`masterKey`: MasterKeyHandle, `accountId`: kotlin.String): AccountSigninRequest
+    
+    /**
+     * Approve a Station request (no key moves) with an `X-Confirm-Token` of purpose `device_approval`.
+     */
+    fun `approveWithoutKey`(`confirmToken`: kotlin.String, `name`: kotlin.String?): AccountSigninRequest
+    
+    /**
+     * Wipes the copy of the account key at once and goes back to the review (`approve` or `deny`
+     * again). Call it when the request of `approve` could not be sent or got no answer, and when the
+     * person leaves the screen or the app is locked. Without a key in hand it changes nothing.
+     */
+    fun `cancel`()
+    
+    /**
+     * After `Ended` on a denial or `product_off`: where to send the browser, when the approval began
+     * at an authorize address with a return address.
+     */
+    fun `deniedRedirectTo`(): kotlin.String?
+    
+    /**
+     * Refuse. May be called again until its answer is in.
+     */
+    fun `deny`(`reason`: AccountDenyReason): AccountSigninRequest
+    
+    /**
+     * The answer to the last request this flow handed out. An error (but `request_not_found`,
+     * `already_handled` and `device_revoked`) leaves the approval where the person can go on: while a
+     * typed code is checked, `poll` again; after `approve`, `approve` or `deny` again (`wrong_state`:
+     * the approval was sent already and this object is done); after `deny` the refusal may not be
+     * stored, `deny` again. An error on the look-up ends this object: begin a new one with the same
+     * QR or code, because nothing was guessed yet. `protocol` ends it too; once the look-up was
+     * answered, a typed code is used up then and the new device has to show another.
+     */
+    fun `onResponse`(`response`: AuthHttpResponse): AccountApprovalStepFfi
+    
+    /**
+     * Ask again while a typed code is checked: after `WaitForDevice`, an error or no answer. Never
+     * type the code again for that: it would count as a second guess and end the request. After a wrong
+     * code this is the refusal once more, until the server has it.
+     */
+    fun `poll`(): AccountSigninRequest
+    
+    /**
+     * The look-up request (once).
+     */
+    fun `start`(): AccountSigninRequest
+    
+    companion object
+}
+
+open class AccountApprovalFlow: Disposable, AutoCloseable, AccountApprovalFlowInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_beebeeb_uniffi_fn_free_accountapprovalflow(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_beebeeb_uniffi_fn_clone_accountapprovalflow(handle, status)
+        }
+    }
+
+    
+    /**
+     * Approve with the account key (after `Review` and the device's own user check). This object
+     * holds a copy of the key until the answer to this request is in: `cancel()` when none comes.
+     */
+    @Throws(AccountSigninFfiException::class)override fun `approve`(`masterKey`: MasterKeyHandle, `accountId`: kotlin.String): AccountSigninRequest {
+            return FfiConverterTypeAccountSigninRequest.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AccountSigninFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_accountapprovalflow_approve(
+        it,
+        FfiConverterTypeMasterKeyHandle.lower(`masterKey`),FfiConverterString.lower(`accountId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Approve a Station request (no key moves) with an `X-Confirm-Token` of purpose `device_approval`.
+     */
+    @Throws(AccountSigninFfiException::class)override fun `approveWithoutKey`(`confirmToken`: kotlin.String, `name`: kotlin.String?): AccountSigninRequest {
+            return FfiConverterTypeAccountSigninRequest.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AccountSigninFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_accountapprovalflow_approve_without_key(
+        it,
+        FfiConverterString.lower(`confirmToken`),FfiConverterOptionalString.lower(`name`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Wipes the copy of the account key at once and goes back to the review (`approve` or `deny`
+     * again). Call it when the request of `approve` could not be sent or got no answer, and when the
+     * person leaves the screen or the app is locked. Without a key in hand it changes nothing.
+     */override fun `cancel`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_accountapprovalflow_cancel(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * After `Ended` on a denial or `product_off`: where to send the browser, when the approval began
+     * at an authorize address with a return address.
+     */override fun `deniedRedirectTo`(): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_accountapprovalflow_denied_redirect_to(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Refuse. May be called again until its answer is in.
+     */
+    @Throws(AccountSigninFfiException::class)override fun `deny`(`reason`: AccountDenyReason): AccountSigninRequest {
+            return FfiConverterTypeAccountSigninRequest.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AccountSigninFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_accountapprovalflow_deny(
+        it,
+        FfiConverterTypeAccountDenyReason.lower(`reason`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The answer to the last request this flow handed out. An error (but `request_not_found`,
+     * `already_handled` and `device_revoked`) leaves the approval where the person can go on: while a
+     * typed code is checked, `poll` again; after `approve`, `approve` or `deny` again (`wrong_state`:
+     * the approval was sent already and this object is done); after `deny` the refusal may not be
+     * stored, `deny` again. An error on the look-up ends this object: begin a new one with the same
+     * QR or code, because nothing was guessed yet. `protocol` ends it too; once the look-up was
+     * answered, a typed code is used up then and the new device has to show another.
+     */
+    @Throws(AccountSigninFfiException::class)override fun `onResponse`(`response`: AuthHttpResponse): AccountApprovalStepFfi {
+            return FfiConverterTypeAccountApprovalStepFfi.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AccountSigninFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_accountapprovalflow_on_response(
+        it,
+        FfiConverterTypeAuthHttpResponse.lower(`response`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Ask again while a typed code is checked: after `WaitForDevice`, an error or no answer. Never
+     * type the code again for that: it would count as a second guess and end the request. After a wrong
+     * code this is the refusal once more, until the server has it.
+     */
+    @Throws(AccountSigninFfiException::class)override fun `poll`(): AccountSigninRequest {
+            return FfiConverterTypeAccountSigninRequest.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AccountSigninFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_accountapprovalflow_poll(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The look-up request (once).
+     */
+    @Throws(AccountSigninFfiException::class)override fun `start`(): AccountSigninRequest {
+            return FfiConverterTypeAccountSigninRequest.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AccountSigninFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_accountapprovalflow_start(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+
+    
+
+
+    
+    companion object {
+        
+    /**
+     * From an authorize address (`{page}/authorize?request=…#<QR text>`).
+     */
+    @Throws(AccountSigninFfiException::class) fun `fromAuthorizeUrl`(`url`: kotlin.String): AccountApprovalFlow {
+            return FfiConverterTypeAccountApprovalFlow.lift(
+    uniffiRustCallWithError(AccountSigninFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_constructor_accountapprovalflow_from_authorize_url(
+    
+        FfiConverterString.lower(`url`),_status)
+}
+    )
+    }
+    
+
+        
+    /**
+     * From a scanned QR (`beebeeb-link:v3:…`).
+     */
+    @Throws(AccountSigninFfiException::class) fun `fromScan`(`scanned`: kotlin.String): AccountApprovalFlow {
+            return FfiConverterTypeAccountApprovalFlow.lift(
+    uniffiRustCallWithError(AccountSigninFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_constructor_accountapprovalflow_from_scan(
+    
+        FfiConverterString.lower(`scanned`),_status)
+}
+    )
+    }
+    
+
+        
+    /**
+     * From a typed code: only the first 4 of 12 characters (all 8 of a Station code) reach the server.
+     * `invalid_input` for 8 that no Station code has, and for any two groups of a code of 12.
+     * Ask whether the new device is a Station before giving 8.
+     */
+    @Throws(AccountSigninFfiException::class) fun `fromTyped`(`typed`: kotlin.String): AccountApprovalFlow {
+            return FfiConverterTypeAccountApprovalFlow.lift(
+    uniffiRustCallWithError(AccountSigninFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_constructor_accountapprovalflow_from_typed(
+    
+        FfiConverterString.lower(`typed`),_status)
+}
+    )
+    }
+    
+
+        
+    }
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAccountApprovalFlow: FfiConverter<AccountApprovalFlow, Long> {
+    override fun lower(value: AccountApprovalFlow): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): AccountApprovalFlow {
+        return AccountApprovalFlow(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): AccountApprovalFlow {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: AccountApprovalFlow) = 8UL
+
+    override fun write(value: AccountApprovalFlow, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
 /**
  * One account flow at a time. Drive it from ONE sequence.
  */
 public interface AccountFlowHandleInterface {
     
     fun `abandon`()
+    
+    /**
+     * Cancels the plan that is paid on the web. A plan of a store is refused with the store's code.
+     */
+    fun `cancelSubscription`(): AccountFlowStep
     
     fun `changeEmail`(`newEmail`: kotlin.String, `password`: kotlin.String, `recoveryCheckB64`: kotlin.String, `x25519PublicB64`: kotlin.String): AccountFlowStep
     
@@ -5877,13 +7191,20 @@ public interface AccountFlowHandleInterface {
     fun `changePassword`(`current`: kotlin.String, `newPassword`: kotlin.String, `recoveryCheckB64`: kotlin.String, `x25519PublicB64`: kotlin.String, `onboardingStatus`: kotlin.UShort, `onboardingBody`: kotlin.String, `breachCheck`: BreachCheckHandle?): AccountFlowStep
     
     /**
+     * [`Self::change_password`] that also stores a new password copy of the master key, sealed under
+     * the new password for `account_id` (the user id of the signed-in account). A wrong current password
+     * sends no copy. The `resume` that gives the last request is slow, as opening the keys is.
+     */
+    fun `changePasswordWrapped`(`current`: kotlin.String, `newPassword`: kotlin.String, `masterKey`: MasterKeyHandle, `accountId`: kotlin.String, `signOutOthers`: kotlin.Boolean, `onboardingStatus`: kotlin.UShort, `onboardingBody`: kotlin.String, `breachCheck`: BreachCheckHandle?): AccountFlowStep
+    
+    /**
      * Delete step 2: step-up + the second factor on a 2FA account; the server mails a link.
      */
     fun `deleteAccount`(`password`: kotlin.String, `code`: kotlin.String?): AccountFlowStep
     
     /**
      * `delete_account` for a person who was told that their plan renews through a store and goes
-     * on, after the error code `store_renewal_unconfirmed`.
+     * on, after the error code `store_renewal_unconfirmed` (its `store` says which one).
      * This gets past that refusal; others can follow. When the code is asked for after it, call
      * this again with the code: it does a new step-up.
      */
@@ -5900,11 +7221,50 @@ public interface AccountFlowHandleInterface {
     fun `deleteConfirm`(`linkToken`: kotlin.String): AccountFlowStep
     
     /**
+     * What a mailed link (or its token) is for, without using it up. Works without a session.
+     */
+    fun `deleteLinkInfo`(`linkToken`: kotlin.String): AccountFlowStep
+    
+    /**
+     * Mails the link of the open deletion request again; the link before it stops working.
+     */
+    fun `deleteResend`(): AccountFlowStep
+    
+    /**
+     * Where the deletion stands: `deletion_none`, `deletion_requested` or `deletion_scheduled`. Any
+     * error means "not known", never "none".
+     */
+    fun `deletionState`(): AccountFlowStep
+    
+    fun `eraseCancel`(): AccountFlowStep
+    
+    /**
+     * Asks to erase all files, with the number of items the person typed. The server mails a link first.
+     */
+    fun `eraseRequest`(`password`: kotlin.String, `confirmCount`: kotlin.ULong): AccountFlowStep
+    
+    fun `eraseStatus`(): AccountFlowStep
+    
+    /**
      * New backup codes with the current authenticator code; the authenticator stays.
      */
     fun `regenerateBackupCodes`(`code`: kotlin.String): AccountFlowStep
     
-    fun `resume`(`status`: kotlin.UShort, `bodyText`: kotlin.String): AccountFlowStep
+    /**
+     * Sends the code of the waiting email change again; outcome `email_changed` with the new address.
+     * `rate_limited` without a time to wait: it was sent as often as allowed, start the change again.
+     */
+    fun `resendEmailCode`(): AccountFlowStep
+    
+    /**
+     * The answer to the last request. `retry_after_secs` is its `Retry-After` header.
+     */
+    fun `resume`(`status`: kotlin.UShort, `bodyText`: kotlin.String, `retryAfterSecs`: kotlin.ULong? = null): AccountFlowStep
+    
+    /**
+     * Signs a device out: every session on it ends. `device_id` is the `id` in the list of devices.
+     */
+    fun `revokeDevice`(`deviceId`: kotlin.String): AccountFlowStep
     
     fun `revokeOtherSessions`(): AccountFlowStep
     
@@ -5917,6 +7277,10 @@ public interface AccountFlowHandleInterface {
     
     fun `setDisplayName`(`name`: kotlin.String): AccountFlowStep
     
+    /**
+     * The setup stays in this handle until this succeeds or [`Self::abandon`]: call it again after a
+     * wrong code, a refusal or no answer.
+     */
     fun `totpConfirm`(`code`: kotlin.String): AccountFlowStep
     
     fun `totpDisable`(`code`: kotlin.String): AccountFlowStep
@@ -6050,6 +7414,23 @@ open class AccountFlowHandle: Disposable, AutoCloseable, AccountFlowHandleInterf
     
 
     
+    /**
+     * Cancels the plan that is paid on the web. A plan of a store is refused with the store's code.
+     */
+    @Throws(AccountFlowFfiException::class)override fun `cancelSubscription`(): AccountFlowStep {
+            return FfiConverterTypeAccountFlowStep.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AccountFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_accountflowhandle_cancel_subscription(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(AccountFlowFfiException::class)override fun `changeEmail`(`newEmail`: kotlin.String, `password`: kotlin.String, `recoveryCheckB64`: kotlin.String, `x25519PublicB64`: kotlin.String): AccountFlowStep {
             return FfiConverterTypeAccountFlowStep.lift(
     callWithHandle {
@@ -6084,6 +7465,25 @@ open class AccountFlowHandle: Disposable, AutoCloseable, AccountFlowHandleInterf
 
     
     /**
+     * [`Self::change_password`] that also stores a new password copy of the master key, sealed under
+     * the new password for `account_id` (the user id of the signed-in account). A wrong current password
+     * sends no copy. The `resume` that gives the last request is slow, as opening the keys is.
+     */
+    @Throws(AccountFlowFfiException::class)override fun `changePasswordWrapped`(`current`: kotlin.String, `newPassword`: kotlin.String, `masterKey`: MasterKeyHandle, `accountId`: kotlin.String, `signOutOthers`: kotlin.Boolean, `onboardingStatus`: kotlin.UShort, `onboardingBody`: kotlin.String, `breachCheck`: BreachCheckHandle?): AccountFlowStep {
+            return FfiConverterTypeAccountFlowStep.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AccountFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_accountflowhandle_change_password_wrapped(
+        it,
+        FfiConverterString.lower(`current`),FfiConverterString.lower(`newPassword`),FfiConverterTypeMasterKeyHandle.lower(`masterKey`),FfiConverterString.lower(`accountId`),FfiConverterBoolean.lower(`signOutOthers`),FfiConverterUShort.lower(`onboardingStatus`),FfiConverterString.lower(`onboardingBody`),FfiConverterOptionalTypeBreachCheckHandle.lower(`breachCheck`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Delete step 2: step-up + the second factor on a 2FA account; the server mails a link.
      */
     @Throws(AccountFlowFfiException::class)override fun `deleteAccount`(`password`: kotlin.String, `code`: kotlin.String?): AccountFlowStep {
@@ -6102,7 +7502,7 @@ open class AccountFlowHandle: Disposable, AutoCloseable, AccountFlowHandleInterf
     
     /**
      * `delete_account` for a person who was told that their plan renews through a store and goes
-     * on, after the error code `store_renewal_unconfirmed`.
+     * on, after the error code `store_renewal_unconfirmed` (its `store` says which one).
      * This gets past that refusal; others can follow. When the code is asked for after it, call
      * this again with the code: it does a new step-up.
      */
@@ -6155,6 +7555,103 @@ open class AccountFlowHandle: Disposable, AutoCloseable, AccountFlowHandleInterf
 
     
     /**
+     * What a mailed link (or its token) is for, without using it up. Works without a session.
+     */
+    @Throws(AccountFlowFfiException::class)override fun `deleteLinkInfo`(`linkToken`: kotlin.String): AccountFlowStep {
+            return FfiConverterTypeAccountFlowStep.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AccountFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_accountflowhandle_delete_link_info(
+        it,
+        FfiConverterString.lower(`linkToken`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Mails the link of the open deletion request again; the link before it stops working.
+     */
+    @Throws(AccountFlowFfiException::class)override fun `deleteResend`(): AccountFlowStep {
+            return FfiConverterTypeAccountFlowStep.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AccountFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_accountflowhandle_delete_resend(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Where the deletion stands: `deletion_none`, `deletion_requested` or `deletion_scheduled`. Any
+     * error means "not known", never "none".
+     */
+    @Throws(AccountFlowFfiException::class)override fun `deletionState`(): AccountFlowStep {
+            return FfiConverterTypeAccountFlowStep.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AccountFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_accountflowhandle_deletion_state(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(AccountFlowFfiException::class)override fun `eraseCancel`(): AccountFlowStep {
+            return FfiConverterTypeAccountFlowStep.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AccountFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_accountflowhandle_erase_cancel(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Asks to erase all files, with the number of items the person typed. The server mails a link first.
+     */
+    @Throws(AccountFlowFfiException::class)override fun `eraseRequest`(`password`: kotlin.String, `confirmCount`: kotlin.ULong): AccountFlowStep {
+            return FfiConverterTypeAccountFlowStep.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AccountFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_accountflowhandle_erase_request(
+        it,
+        FfiConverterString.lower(`password`),FfiConverterULong.lower(`confirmCount`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(AccountFlowFfiException::class)override fun `eraseStatus`(): AccountFlowStep {
+            return FfiConverterTypeAccountFlowStep.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AccountFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_accountflowhandle_erase_status(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * New backup codes with the current authenticator code; the authenticator stays.
      */
     @Throws(AccountFlowFfiException::class)override fun `regenerateBackupCodes`(`code`: kotlin.String): AccountFlowStep {
@@ -6171,13 +7668,51 @@ open class AccountFlowHandle: Disposable, AutoCloseable, AccountFlowHandleInterf
     
 
     
-    @Throws(AccountFlowFfiException::class)override fun `resume`(`status`: kotlin.UShort, `bodyText`: kotlin.String): AccountFlowStep {
+    /**
+     * Sends the code of the waiting email change again; outcome `email_changed` with the new address.
+     * `rate_limited` without a time to wait: it was sent as often as allowed, start the change again.
+     */
+    @Throws(AccountFlowFfiException::class)override fun `resendEmailCode`(): AccountFlowStep {
+            return FfiConverterTypeAccountFlowStep.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AccountFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_accountflowhandle_resend_email_code(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The answer to the last request. `retry_after_secs` is its `Retry-After` header.
+     */
+    @Throws(AccountFlowFfiException::class)override fun `resume`(`status`: kotlin.UShort, `bodyText`: kotlin.String, `retryAfterSecs`: kotlin.ULong?): AccountFlowStep {
             return FfiConverterTypeAccountFlowStep.lift(
     callWithHandle {
     uniffiRustCallWithError(AccountFlowFfiException) { _status ->
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_accountflowhandle_resume(
         it,
-        FfiConverterUShort.lower(`status`),FfiConverterString.lower(`bodyText`),_status)
+        FfiConverterUShort.lower(`status`),FfiConverterString.lower(`bodyText`),FfiConverterOptionalULong.lower(`retryAfterSecs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Signs a device out: every session on it ends. `device_id` is the `id` in the list of devices.
+     */
+    @Throws(AccountFlowFfiException::class)override fun `revokeDevice`(`deviceId`: kotlin.String): AccountFlowStep {
+            return FfiConverterTypeAccountFlowStep.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AccountFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_accountflowhandle_revoke_device(
+        it,
+        FfiConverterString.lower(`deviceId`),_status)
 }
     }
     )
@@ -6244,6 +7779,10 @@ open class AccountFlowHandle: Disposable, AutoCloseable, AccountFlowHandleInterf
     
 
     
+    /**
+     * The setup stays in this handle until this succeeds or [`Self::abandon`]: call it again after a
+     * wrong code, a refusal or no answer.
+     */
     @Throws(AccountFlowFfiException::class)override fun `totpConfirm`(`code`: kotlin.String): AccountFlowStep {
             return FfiConverterTypeAccountFlowStep.lift(
     callWithHandle {
@@ -6682,10 +8221,405 @@ public object FfiConverterTypeAccountReplacementHandle: FfiConverter<AccountRepl
 //
 
 
+public interface AccountSignInFlowInterface {
+    
+    /**
+     * The browser came back to the registered redirect address with `callback_url`: the request to
+     * send, then `on_token`. For a refusal that is an ordinary poll, whose answer ends the sign-in
+     * with `denied`. `invalid_input`: the callback is not this sign-in's, or came twice; the sign-in
+     * goes on. `wrong_state`: the sign-in is over.
+     */
+    fun `finishRedirect`(`callbackUrl`: kotlin.String): AccountSigninRequest
+    
+    fun `onStarted`(`response`: AuthHttpResponse): AccountSigninShown
+    
+    /**
+     * The answer to a poll or to `finish_redirect`.
+     */
+    fun `onToken`(`response`: AuthHttpResponse): AccountSignInStepFfi
+    
+    fun `poll`(): AccountSigninRequest
+    
+    /**
+     * The device-authorization request (once).
+     */
+    fun `start`(): AccountSigninRequest
+    
+    /**
+     * Seals the state for the trip to the browser (the key is the app's, kept in its key store).
+     */
+    fun `suspend`(`sealKey`: kotlin.ByteArray): kotlin.String
+    
+    companion object
+}
+
+open class AccountSignInFlow: Disposable, AutoCloseable, AccountSignInFlowInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+    /**
+     * `client_id` is one the server knows (`drive-ios`, `drive-desktop`, …). `device_kind` is `web`, `extension`,
+     * `desktop` (a Mac or Windows app too), `ios`, `android`, `cli` or `app`. `redirect_uri`, for a
+     * client on the same device as the account page, makes the flow offer the redirect. `account_origin`
+     * is where that page is (`https://<host>[:port]`, `http` only on this device itself); without it the
+     * public one. It is a setting of the app: `on_started` refuses an `authorize_url` or a
+     * `verification_uri` on any other page (`protocol`).
+     */
+    constructor(`clientId`: kotlin.String, `deviceName`: kotlin.String, `deviceKind`: kotlin.String, `version`: kotlin.String, `redirectUri`: kotlin.String?, `accountOrigin`: kotlin.String? = null) :
+        this(UniffiWithHandle, 
+    uniffiRustCallWithError(AccountSigninFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_constructor_accountsigninflow_new(
+    
+        FfiConverterString.lower(`clientId`),FfiConverterString.lower(`deviceName`),FfiConverterString.lower(`deviceKind`),FfiConverterString.lower(`version`),FfiConverterOptionalString.lower(`redirectUri`),FfiConverterOptionalString.lower(`accountOrigin`),_status)
+}
+    )
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_beebeeb_uniffi_fn_free_accountsigninflow(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_beebeeb_uniffi_fn_clone_accountsigninflow(handle, status)
+        }
+    }
+
+    
+    /**
+     * The browser came back to the registered redirect address with `callback_url`: the request to
+     * send, then `on_token`. For a refusal that is an ordinary poll, whose answer ends the sign-in
+     * with `denied`. `invalid_input`: the callback is not this sign-in's, or came twice; the sign-in
+     * goes on. `wrong_state`: the sign-in is over.
+     */
+    @Throws(AccountSigninFfiException::class)override fun `finishRedirect`(`callbackUrl`: kotlin.String): AccountSigninRequest {
+            return FfiConverterTypeAccountSigninRequest.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AccountSigninFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_accountsigninflow_finish_redirect(
+        it,
+        FfiConverterString.lower(`callbackUrl`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(AccountSigninFfiException::class)override fun `onStarted`(`response`: AuthHttpResponse): AccountSigninShown {
+            return FfiConverterTypeAccountSigninShown.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AccountSigninFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_accountsigninflow_on_started(
+        it,
+        FfiConverterTypeAuthHttpResponse.lower(`response`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The answer to a poll or to `finish_redirect`.
+     */
+    @Throws(AccountSigninFfiException::class)override fun `onToken`(`response`: AuthHttpResponse): AccountSignInStepFfi {
+            return FfiConverterTypeAccountSignInStepFfi.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AccountSigninFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_accountsigninflow_on_token(
+        it,
+        FfiConverterTypeAuthHttpResponse.lower(`response`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(AccountSigninFfiException::class)override fun `poll`(): AccountSigninRequest {
+            return FfiConverterTypeAccountSigninRequest.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AccountSigninFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_accountsigninflow_poll(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The device-authorization request (once).
+     */
+    @Throws(AccountSigninFfiException::class)override fun `start`(): AccountSigninRequest {
+            return FfiConverterTypeAccountSigninRequest.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AccountSigninFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_accountsigninflow_start(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Seals the state for the trip to the browser (the key is the app's, kept in its key store).
+     */
+    @Throws(AccountSigninFfiException::class)override fun `suspend`(`sealKey`: kotlin.ByteArray): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AccountSigninFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_accountsigninflow_suspend(
+        it,
+        FfiConverterByteArray.lower(`sealKey`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+
+    
+
+
+    
+    companion object {
+        
+    /**
+     * Picks a suspended sign-in up again (the app was away while the browser was open).
+     */
+    @Throws(AccountSigninFfiException::class) fun `resume`(`blob`: kotlin.String, `sealKey`: kotlin.ByteArray): AccountSignInFlow {
+            return FfiConverterTypeAccountSignInFlow.lift(
+    uniffiRustCallWithError(AccountSigninFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_constructor_accountsigninflow_resume(
+    
+        FfiConverterString.lower(`blob`),FfiConverterByteArray.lower(`sealKey`),_status)
+}
+    )
+    }
+    
+
+        
+    }
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAccountSignInFlow: FfiConverter<AccountSignInFlow, Long> {
+    override fun lower(value: AccountSignInFlow): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): AccountSignInFlow {
+        return AccountSignInFlow(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): AccountSignInFlow {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: AccountSignInFlow) = 8UL
+
+    override fun write(value: AccountSignInFlow, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * One request, one object: a try that failed before the request was claimed can be repeated on it.
+ */
 public interface ApprovalFlowInterface {
     
     /**
-     * Approve after the app's own biometric prompt: step-up, claim, relay.
+     * Approve after the app's own biometric prompt: step-up, claim, relay. After an error from here, or from
+     * `on_response` before the claim was sent, call it again or `deny`; an approval that is over answers
+     * `wrong_state`.
      */
     fun `approve`(`typedCode`: kotlin.String, `password`: kotlin.String, `masterKey`: MasterKeyHandle): AuthHttpRequest
     
@@ -6696,17 +8630,30 @@ public interface ApprovalFlowInterface {
      */
     fun `deny`(): AuthHttpRequest
     
+    /**
+     * After an error other than `request_not_found` the request can be denied or approved again.
+     */
     fun `onDenyResponse`(`response`: AuthHttpResponse)
     
     fun `onLookupResponse`(`response`: AuthHttpResponse): RequesterFactsFfi
     
     fun `onResponse`(`response`: AuthHttpResponse): ApproveStepFfi
     
+    /**
+     * No answer came to the last request of `approve` or `deny`. Returns when the request can be approved
+     * again or denied; `result_unknown` when the claim was sent: it is over, and the other device can have
+     * the keys.
+     */
+    fun `onUnanswered`()
+    
     fun `start`(): AuthHttpRequest
     
     companion object
 }
 
+/**
+ * One request, one object: a try that failed before the request was claimed can be repeated on it.
+ */
 open class ApprovalFlow: Disposable, AutoCloseable, ApprovalFlowInterface
 {
 
@@ -6816,7 +8763,9 @@ open class ApprovalFlow: Disposable, AutoCloseable, ApprovalFlowInterface
 
     
     /**
-     * Approve after the app's own biometric prompt: step-up, claim, relay.
+     * Approve after the app's own biometric prompt: step-up, claim, relay. After an error from here, or from
+     * `on_response` before the claim was sent, call it again or `deny`; an approval that is over answers
+     * `wrong_state`.
      */
     @Throws(AuthFlowFfiException::class)override fun `approve`(`typedCode`: kotlin.String, `password`: kotlin.String, `masterKey`: MasterKeyHandle): AuthHttpRequest {
             return FfiConverterTypeAuthHttpRequest.lift(
@@ -6862,6 +8811,9 @@ open class ApprovalFlow: Disposable, AutoCloseable, ApprovalFlowInterface
     
 
     
+    /**
+     * After an error other than `request_not_found` the request can be denied or approved again.
+     */
     @Throws(AuthFlowFfiException::class)override fun `onDenyResponse`(`response`: AuthHttpResponse)
         = 
     callWithHandle {
@@ -6900,6 +8852,24 @@ open class ApprovalFlow: Disposable, AutoCloseable, ApprovalFlowInterface
     }
     )
     }
+    
+
+    
+    /**
+     * No answer came to the last request of `approve` or `deny`. Returns when the request can be approved
+     * again or denied; `result_unknown` when the claim was sent: it is over, and the other device can have
+     * the keys.
+     */
+    @Throws(AuthFlowFfiException::class)override fun `onUnanswered`()
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(AuthFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_approvalflow_on_unanswered(
+        it,
+        _status)
+}
+    }
+    
     
 
     
@@ -19177,6 +21147,685 @@ public object FfiConverterTypeFolderShareFlow: FfiConverter<FolderShareFlow, Lon
 
 
 /**
+ * Proves to the server that this session holds the account's master key. An error ends the flow; a
+ * new try is a new object.
+ */
+public interface KeyProofFlowInterface {
+    
+    /**
+     * The next request, or that the session is proven. `phrase_not_accepted`: this is not the
+     * account's key. `key_binding_missing`: the server has no public key of the account.
+     */
+    fun `onResponse`(`response`: AuthHttpResponse): KeyProofStepFfi
+    
+    /**
+     * The first request (once). `invalid_input`: the key handle was cleared.
+     */
+    fun `start`(): AuthHttpRequest
+    
+    companion object
+}
+
+/**
+ * Proves to the server that this session holds the account's master key. An error ends the flow; a
+ * new try is a new object.
+ */
+open class KeyProofFlow: Disposable, AutoCloseable, KeyProofFlowInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+    constructor(`masterKey`: MasterKeyHandle) :
+        this(UniffiWithHandle, 
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_constructor_keyproofflow_new(
+    
+        FfiConverterTypeMasterKeyHandle.lower(`masterKey`),_status)
+}
+    )
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_beebeeb_uniffi_fn_free_keyproofflow(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_beebeeb_uniffi_fn_clone_keyproofflow(handle, status)
+        }
+    }
+
+    
+    /**
+     * The next request, or that the session is proven. `phrase_not_accepted`: this is not the
+     * account's key. `key_binding_missing`: the server has no public key of the account.
+     */
+    @Throws(AuthFlowFfiException::class)override fun `onResponse`(`response`: AuthHttpResponse): KeyProofStepFfi {
+            return FfiConverterTypeKeyProofStepFfi.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AuthFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_keyproofflow_on_response(
+        it,
+        FfiConverterTypeAuthHttpResponse.lower(`response`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The first request (once). `invalid_input`: the key handle was cleared.
+     */
+    @Throws(AuthFlowFfiException::class)override fun `start`(): AuthHttpRequest {
+            return FfiConverterTypeAuthHttpRequest.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AuthFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_keyproofflow_start(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeKeyProofFlow: FfiConverter<KeyProofFlow, Long> {
+    override fun lower(value: KeyProofFlow): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): KeyProofFlow {
+        return KeyProofFlow(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): KeyProofFlow {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: KeyProofFlow) = 8UL
+
+    override fun write(value: KeyProofFlow, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * The rules for one connection that is kept open. Keep it for as long as that lasts: it counts the failures in a row.
+ *
+ * `random` is a number from 0 to 999, drawn anew for each call. `held_ms` is how long the socket had been open, 0 when it
+ * never opened.
+ */
+public interface LiveRulesInterface {
+    
+    /**
+     * The socket ended, or could not be opened and no answer came either. `close_code`: the one of the server, nil without one.
+     */
+    fun `closed`(`closeCode`: kotlin.UShort?, `heldMs`: kotlin.ULong, `random`: kotlin.UInt): LiveNextFfi
+    
+    /**
+     * Nil for a text that is no signal: pass it over.
+     */
+    fun `readFrame`(`text`: kotlin.String): LiveFrameFfi?
+    
+    /**
+     * The server answered with this HTTP status instead of opening the socket. `retry_after_secs`: its `Retry-After`.
+     */
+    fun `refused`(`status`: kotlin.UShort, `retryAfterSecs`: kotlin.ULong?, `random`: kotlin.UInt): LiveNextFfi
+    
+    /**
+     * The socket for one to six products by their slug. `device_id`: the server's id of this install, which turns on its
+     * `wake`. `idle`: for a phone in the background, the server pings seldom. Nil when a slug or the id is not one.
+     */
+    fun `request`(`products`: List<kotlin.String>, `deviceId`: kotlin.String?, `idle`: kotlin.Boolean): LiveRequestFfi?
+    
+    /**
+     * Another session or another network: the next failure waits one second again.
+     */
+    fun `reset`()
+    
+    /**
+     * Nothing came for `silence_ms`, and the app closed the socket itself.
+     */
+    fun `silent`(`heldMs`: kotlin.ULong, `random`: kotlin.UInt): LiveNextFfi
+    
+    companion object
+}
+
+/**
+ * The rules for one connection that is kept open. Keep it for as long as that lasts: it counts the failures in a row.
+ *
+ * `random` is a number from 0 to 999, drawn anew for each call. `held_ms` is how long the socket had been open, 0 when it
+ * never opened.
+ */
+open class LiveRules: Disposable, AutoCloseable, LiveRulesInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+    constructor() :
+        this(UniffiWithHandle, 
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_constructor_liverules_new(
+    
+        _status)
+}
+    )
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_beebeeb_uniffi_fn_free_liverules(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_beebeeb_uniffi_fn_clone_liverules(handle, status)
+        }
+    }
+
+    
+    /**
+     * The socket ended, or could not be opened and no answer came either. `close_code`: the one of the server, nil without one.
+     */override fun `closed`(`closeCode`: kotlin.UShort?, `heldMs`: kotlin.ULong, `random`: kotlin.UInt): LiveNextFfi {
+            return FfiConverterTypeLiveNextFfi.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_liverules_closed(
+        it,
+        FfiConverterOptionalUShort.lower(`closeCode`),FfiConverterULong.lower(`heldMs`),FfiConverterUInt.lower(`random`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Nil for a text that is no signal: pass it over.
+     */override fun `readFrame`(`text`: kotlin.String): LiveFrameFfi? {
+            return FfiConverterOptionalTypeLiveFrameFfi.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_liverules_read_frame(
+        it,
+        FfiConverterString.lower(`text`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The server answered with this HTTP status instead of opening the socket. `retry_after_secs`: its `Retry-After`.
+     */override fun `refused`(`status`: kotlin.UShort, `retryAfterSecs`: kotlin.ULong?, `random`: kotlin.UInt): LiveNextFfi {
+            return FfiConverterTypeLiveNextFfi.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_liverules_refused(
+        it,
+        FfiConverterUShort.lower(`status`),FfiConverterOptionalULong.lower(`retryAfterSecs`),FfiConverterUInt.lower(`random`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The socket for one to six products by their slug. `device_id`: the server's id of this install, which turns on its
+     * `wake`. `idle`: for a phone in the background, the server pings seldom. Nil when a slug or the id is not one.
+     */override fun `request`(`products`: List<kotlin.String>, `deviceId`: kotlin.String?, `idle`: kotlin.Boolean): LiveRequestFfi? {
+            return FfiConverterOptionalTypeLiveRequestFfi.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_liverules_request(
+        it,
+        FfiConverterSequenceString.lower(`products`),FfiConverterOptionalString.lower(`deviceId`),FfiConverterBoolean.lower(`idle`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Another session or another network: the next failure waits one second again.
+     */override fun `reset`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_liverules_reset(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Nothing came for `silence_ms`, and the app closed the socket itself.
+     */override fun `silent`(`heldMs`: kotlin.ULong, `random`: kotlin.UInt): LiveNextFfi {
+            return FfiConverterTypeLiveNextFfi.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_liverules_silent(
+        it,
+        FfiConverterULong.lower(`heldMs`),FfiConverterUInt.lower(`random`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLiveRules: FfiConverter<LiveRules, Long> {
+    override fun lower(value: LiveRules): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): LiveRules {
+        return LiveRules(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): LiveRules {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: LiveRules) = 8UL
+
+    override fun write(value: LiveRules, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
  * Opaque handle to a MasterKey. The key bytes never leave Rust except via
  * `export_for_keychain`, which is only called once to persist to the OS keychain.
  */
@@ -19415,6 +22064,24 @@ public interface MasterKeyHandleInterface {
      * L8 owner adoption. Key material stays in native handles.
      */
     fun `wrapOwnerFileKey`(`itemId`: kotlin.String, `inner`: FileKeyHandle): EncryptedData
+    
+    /**
+     * Whether both handles hold the same master key, compared in constant time.
+     */
+    fun `isSameKey`(`other`: MasterKeyHandle): kotlin.Boolean
+    
+    /**
+     * The master key sealed for this device, for the app to store. `device_secret` is 32 random
+     * bytes the app makes once and keeps in the system's own key store, apart from the blob;
+     * `account_id` is the lowercase user id from `GET /auth/me`.
+     */
+    fun `sealForDevice`(`deviceSecret`: kotlin.ByteArray, `accountId`: kotlin.String): kotlin.ByteArray
+    
+    /**
+     * The account's X25519 public key, 32 bytes. Not secret: the server and the people who share
+     * with this account have it too.
+     */
+    fun `x25519PublicKey`(): kotlin.ByteArray
     
     /**
      * **Legacy**: resolve a 2236 request row for reading. Returns a
@@ -20233,6 +22900,60 @@ open class MasterKeyHandle: Disposable, AutoCloseable, MasterKeyHandleInterface
 
     
     /**
+     * Whether both handles hold the same master key, compared in constant time.
+     */
+    @Throws(CryptoException::class)override fun `isSameKey`(`other`: MasterKeyHandle): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_is_same_key(
+        it,
+        FfiConverterTypeMasterKeyHandle.lower(`other`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The master key sealed for this device, for the app to store. `device_secret` is 32 random
+     * bytes the app makes once and keeps in the system's own key store, apart from the blob;
+     * `account_id` is the lowercase user id from `GET /auth/me`.
+     */
+    @Throws(CryptoException::class)override fun `sealForDevice`(`deviceSecret`: kotlin.ByteArray, `accountId`: kotlin.String): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_seal_for_device(
+        it,
+        FfiConverterByteArray.lower(`deviceSecret`),FfiConverterString.lower(`accountId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The account's X25519 public key, 32 bytes. Not secret: the server and the people who share
+     * with this account have it too.
+     */
+    @Throws(CryptoException::class)override fun `x25519PublicKey`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_x25519_public_key(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * **Legacy**: resolve a 2236 request row for reading. Returns a
      * decrypt-only content handle and the opened name; it never hands back a
      * content or name key, so a caller cannot seal a name with it. Renames go
@@ -20334,7 +23055,8 @@ open class MasterKeyHandle: Disposable, AutoCloseable, MasterKeyHandleInterface
     companion object {
         
     /**
-     * Reconstruct a MasterKeyHandle from the 12 words of a master key.
+     * Reconstruct a MasterKeyHandle from the 12 words of a master key. Capitals and extra
+     * spaces do not matter.
      */
     @Throws(CryptoException::class) fun `fromRecoveryPhrase`(`phrase`: kotlin.String): MasterKeyHandle {
             return FfiConverterTypeMasterKeyHandle.lift(
@@ -20342,6 +23064,22 @@ open class MasterKeyHandle: Disposable, AutoCloseable, MasterKeyHandleInterface
     UniffiLib.uniffi_beebeeb_uniffi_fn_constructor_masterkeyhandle_from_recovery_phrase(
     
         FfiConverterString.lower(`phrase`),_status)
+}
+    )
+    }
+    
+
+        
+    /**
+     * Opens what `seal_for_device` made. Another secret, another account and changed bytes are
+     * one error, `Decryption`.
+     */
+    @Throws(CryptoException::class) fun `openDeviceSeal`(`sealed`: kotlin.ByteArray, `deviceSecret`: kotlin.ByteArray, `accountId`: kotlin.String): MasterKeyHandle {
+            return FfiConverterTypeMasterKeyHandle.lift(
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_constructor_masterkeyhandle_open_device_seal(
+    
+        FfiConverterByteArray.lower(`sealed`),FfiConverterByteArray.lower(`deviceSecret`),FfiConverterString.lower(`accountId`),_status)
 }
     )
     }
@@ -20802,19 +23540,57 @@ public interface NativeClientHandleInterface {
      */
     fun `archives`(`downloads`: DownloadServiceHandle, `uploads`: UploadServiceHandle, `tempRoot`: kotlin.String, `platform`: kotlin.String): ArchiveServiceHandle
     
+    /**
+     * Signs this handle in with a session that the app keeps itself, in a store of its own, and returns the account
+     * generation. For an account package that does not use core's store: it calls this at every start and after every
+     * sign-in, and [`Self::drop_adopted_session`] when the session ends. Nothing is written to a store, and
+     * `secret_access` is not asked. `master_key` is copied; the caller may clear its handle afterwards.
+     *
+     * Call it again with each new token. With the same account and key the generation stays and all work goes on, on
+     * the new token. Another account or another key is a new generation, and work of the session before it ends.
+     *
+     * `InvalidInput`: an empty account or token, or a key handle that was cleared. `VaultClosed` on a closed vault.
+     */
+    fun `adoptSession`(`accountId`: kotlin.String, `token`: kotlin.String, `masterKey`: MasterKeyHandle): kotlin.ULong
+    
     fun `auth`(): AuthServiceHandle
     
     fun `contacts`(`store`: StoreHandle): ContactServiceHandle
     
+    /**
+     * Whether somebody signed this device out (`Client::device_revoked`). Read it when the event `session_expired` comes.
+     * True: what belongs to the account leaves this device: delete the data of the app, then call
+     * [`Self::leave_revoked_device`], or [`Self::drop_adopted_session`] for a session the app keeps itself. False: the session just ended; keep everything and ask to sign in. False again from
+     * the next sign-in or sign-out on.
+     */
+    fun `deviceRevoked`(): kotlin.Boolean
+    
     fun `devices`(): DeviceServiceHandle
     
     fun `downloads`(`store`: StoreHandle, `cacheRoot`: kotlin.String, `cacheLimitBytes`: kotlin.ULong, `memoryClass`: kotlin.String): DownloadServiceHandle
+    
+    /**
+     * Takes a session of [`Self::adopt_session`] out of this process, and returns the new account generation: the key
+     * is wiped, the event `work_stopped` goes out, and every `WorkFiles`, live socket and transfer of it ends. Nothing in
+     * a store is touched and nothing is sent: the app ends the session at the server and deletes what it keeps. It is
+     * the last step here on a device that somebody signed out, too, in place of [`Self::leave_revoked_device`].
+     */
+    fun `dropAdoptedSession`(): kotlin.ULong
     
     fun `events`(): EventStreamHandle
     
     fun `files`(): FileServiceHandle
     
     fun `generation`(): kotlin.ULong
+    
+    /**
+     * The last step on a device that somebody signed out: call it when [`Self::device_revoked`] was true and the app
+     * deleted its own data of the account, then show signing in. It sends nothing. The session of this app goes, and
+     * with the last app on the device also the account key and the owner (`Client::leave_revoked_device`).
+     *
+     * After an error something may be left: call it again, also when `device_revoked` is false by then.
+     */
+    fun `leaveRevokedDevice`()
     
     fun `loadSession`(`expectedUser`: kotlin.String, `appId`: kotlin.String): kotlin.Boolean
     
@@ -21057,6 +23833,31 @@ open class NativeClientHandle: Disposable, AutoCloseable, NativeClientHandleInte
     }
     
 
+    
+    /**
+     * Signs this handle in with a session that the app keeps itself, in a store of its own, and returns the account
+     * generation. For an account package that does not use core's store: it calls this at every start and after every
+     * sign-in, and [`Self::drop_adopted_session`] when the session ends. Nothing is written to a store, and
+     * `secret_access` is not asked. `master_key` is copied; the caller may clear its handle afterwards.
+     *
+     * Call it again with each new token. With the same account and key the generation stays and all work goes on, on
+     * the new token. Another account or another key is a new generation, and work of the session before it ends.
+     *
+     * `InvalidInput`: an empty account or token, or a key handle that was cleared. `VaultClosed` on a closed vault.
+     */
+    @Throws(ServiceException::class)override fun `adoptSession`(`accountId`: kotlin.String, `token`: kotlin.String, `masterKey`: MasterKeyHandle): kotlin.ULong {
+            return FfiConverterULong.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ServiceException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_adopt_session(
+        it,
+        FfiConverterString.lower(`accountId`),FfiConverterString.lower(`token`),FfiConverterTypeMasterKeyHandle.lower(`masterKey`),_status)
+}
+    }
+    )
+    }
+    
+
     override fun `auth`(): AuthServiceHandle {
             return FfiConverterTypeAuthServiceHandle.lift(
     callWithHandle {
@@ -21077,6 +23878,25 @@ open class NativeClientHandle: Disposable, AutoCloseable, NativeClientHandleInte
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_contacts(
         it,
         FfiConverterTypeStoreHandle.lower(`store`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Whether somebody signed this device out (`Client::device_revoked`). Read it when the event `session_expired` comes.
+     * True: what belongs to the account leaves this device: delete the data of the app, then call
+     * [`Self::leave_revoked_device`], or [`Self::drop_adopted_session`] for a session the app keeps itself. False: the session just ended; keep everything and ask to sign in. False again from
+     * the next sign-in or sign-out on.
+     */override fun `deviceRevoked`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_device_revoked(
+        it,
+        _status)
 }
     }
     )
@@ -21104,6 +23924,26 @@ open class NativeClientHandle: Disposable, AutoCloseable, NativeClientHandleInte
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_downloads(
         it,
         FfiConverterTypeStoreHandle.lower(`store`),FfiConverterString.lower(`cacheRoot`),FfiConverterULong.lower(`cacheLimitBytes`),FfiConverterString.lower(`memoryClass`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Takes a session of [`Self::adopt_session`] out of this process, and returns the new account generation: the key
+     * is wiped, the event `work_stopped` goes out, and every `WorkFiles`, live socket and transfer of it ends. Nothing in
+     * a store is touched and nothing is sent: the app ends the session at the server and deletes what it keeps. It is
+     * the last step here on a device that somebody signed out, too, in place of [`Self::leave_revoked_device`].
+     */
+    @Throws(ServiceException::class)override fun `dropAdoptedSession`(): kotlin.ULong {
+            return FfiConverterULong.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ServiceException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_drop_adopted_session(
+        it,
+        _status)
 }
     }
     )
@@ -21147,6 +23987,26 @@ open class NativeClientHandle: Disposable, AutoCloseable, NativeClientHandleInte
     }
     )
     }
+    
+
+    
+    /**
+     * The last step on a device that somebody signed out: call it when [`Self::device_revoked`] was true and the app
+     * deleted its own data of the account, then show signing in. It sends nothing. The session of this app goes, and
+     * with the last app on the device also the account key and the owner (`Client::leave_revoked_device`).
+     *
+     * After an error something may be left: call it again, also when `device_revoked` is false by then.
+     */
+    @Throws(ServiceException::class)override fun `leaveRevokedDevice`()
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(ServiceException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_leave_revoked_device(
+        it,
+        _status)
+}
+    }
+    
     
 
     
@@ -21758,6 +24618,453 @@ public object FfiConverterTypeNewItemIdHandle: FfiConverter<NewItemIdHandle, Lon
 //
 
 
+/**
+ * The step-up with one of the account's own passkeys. It ends with the same token as [`StepUpFlow`].
+ */
+public interface PasskeyStepUpFlowInterface {
+    
+    /**
+     * As `StepUpFlow::attach_confirm_token`, for a path under `/api/v1/`.
+     */
+    fun `attachConfirmToken`(`path`: kotlin.String, `bodyJson`: kotlin.String): AuthHttpRequest
+    
+    /**
+     * As `StepUpFlow::attach_confirm_token_to`.
+     */
+    fun `attachConfirmTokenTo`(`method`: kotlin.String, `path`: kotlin.String, `bodyJson`: kotlin.String?): AuthHttpRequest
+    
+    /**
+     * The finish request for the platform's response in the JSON of the web standard. A text that can't
+     * be read is `invalid_input`, and another one can be given.
+     */
+    fun `finish`(`responseJson`: kotlin.String): AuthHttpRequest
+    
+    /**
+     * [`Self::finish`] with core's `NativeAssertion` JSON.
+     */
+    fun `finishNative`(`assertionJson`: kotlin.String): AuthHttpRequest
+    
+    /**
+     * The options as core's `AssertionStart` JSON (`user_id` is empty); then `finish_native`.
+     */
+    fun `nativeOptionsJson`(`response`: AuthHttpResponse): kotlin.String
+    
+    /**
+     * Confirmed when this returns: the token is held inside, for one request. `invalid_credentials`: the
+     * server did not accept the passkey.
+     */
+    fun `onFinishResponse`(`response`: AuthHttpResponse)
+    
+    /**
+     * The options in the JSON of the web standard; then `finish`. This or `native_options_json`, once.
+     */
+    fun `optionsJson`(`response`: AuthHttpResponse): kotlin.String
+    
+    fun `start`(): AuthHttpRequest
+    
+    /**
+     * As `StepUpFlow::take_confirm_token`.
+     */
+    fun `takeConfirmToken`(): kotlin.String
+    
+    companion object
+}
+
+/**
+ * The step-up with one of the account's own passkeys. It ends with the same token as [`StepUpFlow`].
+ */
+open class PasskeyStepUpFlow: Disposable, AutoCloseable, PasskeyStepUpFlowInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+    /**
+     * The relying party the app expects, as in `passkey_parse_assertion_start`.
+     */
+    constructor(`expectedRpId`: kotlin.String, `allowLocalhost`: kotlin.Boolean) :
+        this(UniffiWithHandle, 
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_constructor_passkeystepupflow_new(
+    
+        FfiConverterString.lower(`expectedRpId`),FfiConverterBoolean.lower(`allowLocalhost`),_status)
+}
+    )
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_beebeeb_uniffi_fn_free_passkeystepupflow(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_beebeeb_uniffi_fn_clone_passkeystepupflow(handle, status)
+        }
+    }
+
+    
+    /**
+     * As `StepUpFlow::attach_confirm_token`, for a path under `/api/v1/`.
+     */
+    @Throws(AuthFlowFfiException::class)override fun `attachConfirmToken`(`path`: kotlin.String, `bodyJson`: kotlin.String): AuthHttpRequest {
+            return FfiConverterTypeAuthHttpRequest.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AuthFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_passkeystepupflow_attach_confirm_token(
+        it,
+        FfiConverterString.lower(`path`),FfiConverterString.lower(`bodyJson`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * As `StepUpFlow::attach_confirm_token_to`.
+     */
+    @Throws(AuthFlowFfiException::class)override fun `attachConfirmTokenTo`(`method`: kotlin.String, `path`: kotlin.String, `bodyJson`: kotlin.String?): AuthHttpRequest {
+            return FfiConverterTypeAuthHttpRequest.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AuthFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_passkeystepupflow_attach_confirm_token_to(
+        it,
+        FfiConverterString.lower(`method`),FfiConverterString.lower(`path`),FfiConverterOptionalString.lower(`bodyJson`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The finish request for the platform's response in the JSON of the web standard. A text that can't
+     * be read is `invalid_input`, and another one can be given.
+     */
+    @Throws(AuthFlowFfiException::class)override fun `finish`(`responseJson`: kotlin.String): AuthHttpRequest {
+            return FfiConverterTypeAuthHttpRequest.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AuthFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_passkeystepupflow_finish(
+        it,
+        FfiConverterString.lower(`responseJson`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * [`Self::finish`] with core's `NativeAssertion` JSON.
+     */
+    @Throws(AuthFlowFfiException::class)override fun `finishNative`(`assertionJson`: kotlin.String): AuthHttpRequest {
+            return FfiConverterTypeAuthHttpRequest.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AuthFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_passkeystepupflow_finish_native(
+        it,
+        FfiConverterString.lower(`assertionJson`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The options as core's `AssertionStart` JSON (`user_id` is empty); then `finish_native`.
+     */
+    @Throws(AuthFlowFfiException::class)override fun `nativeOptionsJson`(`response`: AuthHttpResponse): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AuthFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_passkeystepupflow_native_options_json(
+        it,
+        FfiConverterTypeAuthHttpResponse.lower(`response`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Confirmed when this returns: the token is held inside, for one request. `invalid_credentials`: the
+     * server did not accept the passkey.
+     */
+    @Throws(AuthFlowFfiException::class)override fun `onFinishResponse`(`response`: AuthHttpResponse)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(AuthFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_passkeystepupflow_on_finish_response(
+        it,
+        FfiConverterTypeAuthHttpResponse.lower(`response`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * The options in the JSON of the web standard; then `finish`. This or `native_options_json`, once.
+     */
+    @Throws(AuthFlowFfiException::class)override fun `optionsJson`(`response`: AuthHttpResponse): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AuthFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_passkeystepupflow_options_json(
+        it,
+        FfiConverterTypeAuthHttpResponse.lower(`response`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(AuthFlowFfiException::class)override fun `start`(): AuthHttpRequest {
+            return FfiConverterTypeAuthHttpRequest.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AuthFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_passkeystepupflow_start(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * As `StepUpFlow::take_confirm_token`.
+     */
+    @Throws(AuthFlowFfiException::class)override fun `takeConfirmToken`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AuthFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_passkeystepupflow_take_confirm_token(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePasskeyStepUpFlow: FfiConverter<PasskeyStepUpFlow, Long> {
+    override fun lower(value: PasskeyStepUpFlow): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): PasskeyStepUpFlow {
+        return PasskeyStepUpFlow(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): PasskeyStepUpFlow {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: PasskeyStepUpFlow) = 8UL
+
+    override fun write(value: PasskeyStepUpFlow, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
 public interface PasswordAcceptedHandleInterface {
     
     fun `canonicalEmail`(): kotlin.String
@@ -22024,6 +25331,303 @@ public object FfiConverterTypePasswordAcceptedHandle: FfiConverter<PasswordAccep
 
 
 /**
+ * Stores a new password copy of the master key. Send `start()`, then what each `on_response` gives,
+ * until it gives none: stored. An error ends the flow; a new try is a new object.
+ */
+public interface PasswordWrapFlowInterface {
+    
+    /**
+     * The next request, or none: stored. The second and the third call are slow: call it off the
+     * main thread. `password_wrap_stale`: the password changed meanwhile, nothing was stored.
+     */
+    fun `onResponse`(`response`: AuthHttpResponse): AuthHttpRequest?
+    
+    /**
+     * The first request (once).
+     */
+    fun `start`(): AuthHttpRequest
+    
+    companion object
+}
+
+/**
+ * Stores a new password copy of the master key. Send `start()`, then what each `on_response` gives,
+ * until it gives none: stored. An error ends the flow; a new try is a new object.
+ */
+open class PasswordWrapFlow: Disposable, AutoCloseable, PasswordWrapFlowInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+    constructor(`masterKey`: MasterKeyHandle, `password`: kotlin.String, `accountId`: kotlin.String) :
+        this(UniffiWithHandle, 
+    uniffiRustCallWithError(AuthFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_constructor_passwordwrapflow_new(
+    
+        FfiConverterTypeMasterKeyHandle.lower(`masterKey`),FfiConverterString.lower(`password`),FfiConverterString.lower(`accountId`),_status)
+}
+    )
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_beebeeb_uniffi_fn_free_passwordwrapflow(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_beebeeb_uniffi_fn_clone_passwordwrapflow(handle, status)
+        }
+    }
+
+    
+    /**
+     * The next request, or none: stored. The second and the third call are slow: call it off the
+     * main thread. `password_wrap_stale`: the password changed meanwhile, nothing was stored.
+     */
+    @Throws(AuthFlowFfiException::class)override fun `onResponse`(`response`: AuthHttpResponse): AuthHttpRequest? {
+            return FfiConverterOptionalTypeAuthHttpRequest.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AuthFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_passwordwrapflow_on_response(
+        it,
+        FfiConverterTypeAuthHttpResponse.lower(`response`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The first request (once).
+     */
+    @Throws(AuthFlowFfiException::class)override fun `start`(): AuthHttpRequest {
+            return FfiConverterTypeAuthHttpRequest.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AuthFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_passwordwrapflow_start(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePasswordWrapFlow: FfiConverter<PasswordWrapFlow, Long> {
+    override fun lower(value: PasswordWrapFlow): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): PasswordWrapFlow {
+        return PasswordWrapFlow(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): PasswordWrapFlow {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: PasswordWrapFlow) = 8UL
+
+    override fun write(value: PasswordWrapFlow, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
  * One recovery: the phrase is checked by the server, then a new password is registered.
  */
 public interface PhraseRecoveryHandleInterface {
@@ -22035,13 +25639,29 @@ public interface PhraseRecoveryHandleInterface {
     fun `onBreachResponse`(`status`: kotlin.UShort?, `body`: kotlin.String): BreachVerdictDto?
     
     /**
-     * The last step; the handle is spent afterwards.
+     * The last step without two-factor; the handle is spent after `SignedIn` and `SignInRequired`.
      */
     fun `onFinalizeResponse`(`response`: AuthHttpResponse): RecoveredFfi
     
+    /**
+     * In place of `on_finalize_response` when no answer came: the answer of the sign-in with the new
+     * password that worked, or `None` to go back to `set_password`.
+     */
+    fun `onFinalizeUnanswered`(`session`: AuthHttpResponse?): RecoveredFfi?
+    
+    /**
+     * The finalize request: send its `capabilities`, or an account with two-factor on ends in
+     * `SignInRequired`.
+     */
     fun `onRegisterResponse`(`response`: AuthHttpResponse): AuthHttpRequest
     
     fun `onStartResponse`(`response`: AuthHttpResponse)
+    
+    /**
+     * `SignedIn`, or `wrong_code` (ready for the next code). `partial_token_expired` and
+     * `account_deleted` end the recovery; the new password holds, so signing in is the way on.
+     */
+    fun `onVerifyResponse`(`response`: AuthHttpResponse): RecoveredFfi
     
     /**
      * DW-A49: the same rules as sign-up, then the re-registration request.
@@ -22049,6 +25669,11 @@ public interface PhraseRecoveryHandleInterface {
     fun `setPassword`(`password`: kotlin.String, `confirmation`: kotlin.String): AuthHttpRequest
     
     fun `start`(): AuthHttpRequest
+    
+    /**
+     * After `SecondFactor`: the request for a 6-digit authenticator or 8-digit backup code.
+     */
+    fun `verifyRequest`(`code`: kotlin.String): AuthHttpRequest
     
     companion object
 }
@@ -22207,7 +25832,7 @@ open class PhraseRecoveryHandle: Disposable, AutoCloseable, PhraseRecoveryHandle
 
     
     /**
-     * The last step; the handle is spent afterwards.
+     * The last step without two-factor; the handle is spent after `SignedIn` and `SignInRequired`.
      */
     @Throws(SignupFlowFfiException::class)override fun `onFinalizeResponse`(`response`: AuthHttpResponse): RecoveredFfi {
             return FfiConverterTypeRecoveredFfi.lift(
@@ -22223,6 +25848,28 @@ open class PhraseRecoveryHandle: Disposable, AutoCloseable, PhraseRecoveryHandle
     
 
     
+    /**
+     * In place of `on_finalize_response` when no answer came: the answer of the sign-in with the new
+     * password that worked, or `None` to go back to `set_password`.
+     */
+    @Throws(SignupFlowFfiException::class)override fun `onFinalizeUnanswered`(`session`: AuthHttpResponse?): RecoveredFfi? {
+            return FfiConverterOptionalTypeRecoveredFfi.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SignupFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_phraserecoveryhandle_on_finalize_unanswered(
+        it,
+        FfiConverterOptionalTypeAuthHttpResponse.lower(`session`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The finalize request: send its `capabilities`, or an account with two-factor on ends in
+     * `SignInRequired`.
+     */
     @Throws(SignupFlowFfiException::class)override fun `onRegisterResponse`(`response`: AuthHttpResponse): AuthHttpRequest {
             return FfiConverterTypeAuthHttpRequest.lift(
     callWithHandle {
@@ -22251,6 +25898,24 @@ open class PhraseRecoveryHandle: Disposable, AutoCloseable, PhraseRecoveryHandle
 
     
     /**
+     * `SignedIn`, or `wrong_code` (ready for the next code). `partial_token_expired` and
+     * `account_deleted` end the recovery; the new password holds, so signing in is the way on.
+     */
+    @Throws(SignupFlowFfiException::class)override fun `onVerifyResponse`(`response`: AuthHttpResponse): RecoveredFfi {
+            return FfiConverterTypeRecoveredFfi.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SignupFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_phraserecoveryhandle_on_verify_response(
+        it,
+        FfiConverterTypeAuthHttpResponse.lower(`response`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * DW-A49: the same rules as sign-up, then the re-registration request.
      */
     @Throws(SignupFlowFfiException::class)override fun `setPassword`(`password`: kotlin.String, `confirmation`: kotlin.String): AuthHttpRequest {
@@ -22274,6 +25939,23 @@ open class PhraseRecoveryHandle: Disposable, AutoCloseable, PhraseRecoveryHandle
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_phraserecoveryhandle_start(
         it,
         _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * After `SecondFactor`: the request for a 6-digit authenticator or 8-digit backup code.
+     */
+    @Throws(SignupFlowFfiException::class)override fun `verifyRequest`(`code`: kotlin.String): AuthHttpRequest {
+            return FfiConverterTypeAuthHttpRequest.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SignupFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_phraserecoveryhandle_verify_request(
+        it,
+        FfiConverterString.lower(`code`),_status)
 }
     }
     )
@@ -22314,6 +25996,363 @@ public object FfiConverterTypePhraseRecoveryHandle: FfiConverter<PhraseRecoveryH
     override fun allocationSize(value: PhraseRecoveryHandle) = 8UL
 
     override fun write(value: PhraseRecoveryHandle, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * One run: ask `next`, do what it says, tell it how that went. `beebeeb-records/README.md` has the loop. A run may be
+ * dropped at any moment.
+ */
+public interface RecordsRunInterface {
+    
+    fun `answer`(`response`: AuthHttpResponse)
+    
+    /**
+     * Call it inside the transaction, with the state and the rows read in that transaction. `superseded`: roll back
+     * and drop the run.
+     */
+    fun `commit`(`state`: kotlin.ByteArray?, `rows`: List<RecordRow>): RecordsCommit
+    
+    /**
+     * No answer: no internet, a timeout.
+     */
+    fun `failed`()
+    
+    /**
+     * What to do now; the same step again until it is answered. While a `commit` is going on: wait a second.
+     */
+    fun `next`(): RecordsStep
+    
+    /**
+     * The transaction of the last `commit` succeeded.
+     */
+    fun `stored`()
+    
+    companion object
+}
+
+/**
+ * One run: ask `next`, do what it says, tell it how that went. `beebeeb-records/README.md` has the loop. A run may be
+ * dropped at any moment.
+ */
+open class RecordsRun: Disposable, AutoCloseable, RecordsRunInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+    /**
+     * `device_id` is a random UUID the app keeps on this device; `state` is what the app stored, nil before the first
+     * run. A state of another account or product is refused (`other_account`).
+     */
+    constructor(`accountId`: kotlin.String, `product`: kotlin.String, `deviceId`: kotlin.String, `masterKey`: MasterKeyHandle, `merger`: RecordsMerger, `state`: kotlin.ByteArray?) :
+        this(UniffiWithHandle, 
+    uniffiRustCallWithError(RecordsFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_constructor_recordsrun_new(
+    
+        FfiConverterString.lower(`accountId`),FfiConverterString.lower(`product`),FfiConverterString.lower(`deviceId`),FfiConverterTypeMasterKeyHandle.lower(`masterKey`),FfiConverterTypeRecordsMerger.lower(`merger`),FfiConverterOptionalByteArray.lower(`state`),_status)
+}
+    )
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_beebeeb_uniffi_fn_free_recordsrun(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_beebeeb_uniffi_fn_clone_recordsrun(handle, status)
+        }
+    }
+
+    
+    @Throws(RecordsFfiException::class)override fun `answer`(`response`: AuthHttpResponse)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(RecordsFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_recordsrun_answer(
+        it,
+        FfiConverterTypeAuthHttpResponse.lower(`response`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Call it inside the transaction, with the state and the rows read in that transaction. `superseded`: roll back
+     * and drop the run.
+     */
+    @Throws(RecordsFfiException::class)override fun `commit`(`state`: kotlin.ByteArray?, `rows`: List<RecordRow>): RecordsCommit {
+            return FfiConverterTypeRecordsCommit.lift(
+    callWithHandle {
+    uniffiRustCallWithError(RecordsFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_recordsrun_commit(
+        it,
+        FfiConverterOptionalByteArray.lower(`state`),FfiConverterSequenceTypeRecordRow.lower(`rows`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * No answer: no internet, a timeout.
+     */
+    @Throws(RecordsFfiException::class)override fun `failed`()
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(RecordsFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_recordsrun_failed(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * What to do now; the same step again until it is answered. While a `commit` is going on: wait a second.
+     */override fun `next`(): RecordsStep {
+            return FfiConverterTypeRecordsStep.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_recordsrun_next(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The transaction of the last `commit` succeeded.
+     */
+    @Throws(RecordsFfiException::class)override fun `stored`()
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(RecordsFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_recordsrun_stored(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRecordsRun: FfiConverter<RecordsRun, Long> {
+    override fun lower(value: RecordsRun): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): RecordsRun {
+        return RecordsRun(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): RecordsRun {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: RecordsRun) = 8UL
+
+    override fun write(value: RecordsRun, buf: ByteBuffer) {
         buf.putLong(lower(value))
     }
 }
@@ -24680,6 +28719,444 @@ public object FfiConverterTypeServiceCoordinatorHandle: FfiConverter<ServiceCoor
 //
 
 
+/**
+ * One new password set from an emailed link: no phrase and no master key take part.
+ */
+public interface SetPasswordFlowHandleInterface {
+    
+    fun `breachRequest`(`password`: kotlin.String): AuthHttpRequest?
+    
+    fun `evaluate`(`password`: kotlin.String): PasswordEvaluationDto
+    
+    fun `onBreachResponse`(`status`: kotlin.UShort?, `body`: kotlin.String): BreachVerdictDto?
+    
+    /**
+     * The last step without two-factor; the handle is spent after `SignedIn` and `SignInRequired`.
+     */
+    fun `onFinalizeResponse`(`response`: AuthHttpResponse): SetPasswordDoneFfi
+    
+    /**
+     * In place of `on_finalize_response` when no answer came: the answer of the sign-in with the new
+     * password that worked, or `None` to go back to `set_password`.
+     */
+    fun `onFinalizeUnanswered`(`session`: AuthHttpResponse?): SetPasswordDoneFfi?
+    
+    /**
+     * The finish request: send its `capabilities`, or an account with two-factor on ends in
+     * `SignInRequired`.
+     */
+    fun `onRegisterResponse`(`response`: AuthHttpResponse): AuthHttpRequest
+    
+    /**
+     * `SignedIn`, or `wrong_code` (ready for the next code). `partial_token_expired` and
+     * `account_deleted` end the flow; the new password holds, so signing in is the way on.
+     */
+    fun `onVerifyResponse`(`response`: AuthHttpResponse): SetPasswordDoneFfi
+    
+    /**
+     * The same rules as sign-up, then the re-registration request.
+     */
+    fun `setPassword`(`password`: kotlin.String, `confirmation`: kotlin.String): AuthHttpRequest
+    
+    /**
+     * After `SecondFactor`: the request for a 6-digit authenticator or 8-digit backup code.
+     */
+    fun `verifyRequest`(`code`: kotlin.String): AuthHttpRequest
+    
+    companion object
+}
+
+/**
+ * One new password set from an emailed link: no phrase and no master key take part.
+ */
+open class SetPasswordFlowHandle: Disposable, AutoCloseable, SetPasswordFlowHandleInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+    /**
+     * `email` is the account's email (for the second-factor step); `token` comes from the link.
+     */
+    constructor(`policyResponse`: AuthHttpResponse, `email`: kotlin.String, `token`: kotlin.String) :
+        this(UniffiWithHandle, 
+    uniffiRustCallWithError(SignupFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_constructor_setpasswordflowhandle_new(
+    
+        FfiConverterTypeAuthHttpResponse.lower(`policyResponse`),FfiConverterString.lower(`email`),FfiConverterString.lower(`token`),_status)
+}
+    )
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_beebeeb_uniffi_fn_free_setpasswordflowhandle(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_beebeeb_uniffi_fn_clone_setpasswordflowhandle(handle, status)
+        }
+    }
+
+    
+    @Throws(SignupFlowFfiException::class)override fun `breachRequest`(`password`: kotlin.String): AuthHttpRequest? {
+            return FfiConverterOptionalTypeAuthHttpRequest.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SignupFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_setpasswordflowhandle_breach_request(
+        it,
+        FfiConverterString.lower(`password`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(SignupFlowFfiException::class)override fun `evaluate`(`password`: kotlin.String): PasswordEvaluationDto {
+            return FfiConverterTypePasswordEvaluationDto.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SignupFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_setpasswordflowhandle_evaluate(
+        it,
+        FfiConverterString.lower(`password`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(SignupFlowFfiException::class)override fun `onBreachResponse`(`status`: kotlin.UShort?, `body`: kotlin.String): BreachVerdictDto? {
+            return FfiConverterOptionalTypeBreachVerdictDto.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SignupFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_setpasswordflowhandle_on_breach_response(
+        it,
+        FfiConverterOptionalUShort.lower(`status`),FfiConverterString.lower(`body`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The last step without two-factor; the handle is spent after `SignedIn` and `SignInRequired`.
+     */
+    @Throws(SignupFlowFfiException::class)override fun `onFinalizeResponse`(`response`: AuthHttpResponse): SetPasswordDoneFfi {
+            return FfiConverterTypeSetPasswordDoneFfi.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SignupFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_setpasswordflowhandle_on_finalize_response(
+        it,
+        FfiConverterTypeAuthHttpResponse.lower(`response`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * In place of `on_finalize_response` when no answer came: the answer of the sign-in with the new
+     * password that worked, or `None` to go back to `set_password`.
+     */
+    @Throws(SignupFlowFfiException::class)override fun `onFinalizeUnanswered`(`session`: AuthHttpResponse?): SetPasswordDoneFfi? {
+            return FfiConverterOptionalTypeSetPasswordDoneFfi.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SignupFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_setpasswordflowhandle_on_finalize_unanswered(
+        it,
+        FfiConverterOptionalTypeAuthHttpResponse.lower(`session`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The finish request: send its `capabilities`, or an account with two-factor on ends in
+     * `SignInRequired`.
+     */
+    @Throws(SignupFlowFfiException::class)override fun `onRegisterResponse`(`response`: AuthHttpResponse): AuthHttpRequest {
+            return FfiConverterTypeAuthHttpRequest.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SignupFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_setpasswordflowhandle_on_register_response(
+        it,
+        FfiConverterTypeAuthHttpResponse.lower(`response`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * `SignedIn`, or `wrong_code` (ready for the next code). `partial_token_expired` and
+     * `account_deleted` end the flow; the new password holds, so signing in is the way on.
+     */
+    @Throws(SignupFlowFfiException::class)override fun `onVerifyResponse`(`response`: AuthHttpResponse): SetPasswordDoneFfi {
+            return FfiConverterTypeSetPasswordDoneFfi.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SignupFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_setpasswordflowhandle_on_verify_response(
+        it,
+        FfiConverterTypeAuthHttpResponse.lower(`response`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The same rules as sign-up, then the re-registration request.
+     */
+    @Throws(SignupFlowFfiException::class)override fun `setPassword`(`password`: kotlin.String, `confirmation`: kotlin.String): AuthHttpRequest {
+            return FfiConverterTypeAuthHttpRequest.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SignupFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_setpasswordflowhandle_set_password(
+        it,
+        FfiConverterString.lower(`password`),FfiConverterString.lower(`confirmation`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * After `SecondFactor`: the request for a 6-digit authenticator or 8-digit backup code.
+     */
+    @Throws(SignupFlowFfiException::class)override fun `verifyRequest`(`code`: kotlin.String): AuthHttpRequest {
+            return FfiConverterTypeAuthHttpRequest.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SignupFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_setpasswordflowhandle_verify_request(
+        it,
+        FfiConverterString.lower(`code`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSetPasswordFlowHandle: FfiConverter<SetPasswordFlowHandle, Long> {
+    override fun lower(value: SetPasswordFlowHandle): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): SetPasswordFlowHandle {
+        return SetPasswordFlowHandle(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): SetPasswordFlowHandle {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: SetPasswordFlowHandle) = 8UL
+
+    override fun write(value: SetPasswordFlowHandle, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
 public interface SettingsServiceHandleInterface {
     
     fun `loadLocal`(`deviceId`: kotlin.String, `product`: kotlin.String): DeviceSettingsData?
@@ -25244,7 +29721,8 @@ public interface SignInFlowInterface {
     fun `onResponse`(`response`: AuthHttpResponse): SignInStepFfi
     
     /**
-     * The session token, or `wrong_code` (the flow stays ready for the next code).
+     * The session token, or `wrong_code` (the flow stays ready for the next code). After
+     * `partial_token_expired` this sign-in is over: begin again with the password.
      */
     fun `onVerifyResponse`(`response`: AuthHttpResponse): kotlin.String
     
@@ -25381,7 +29859,8 @@ open class SignInFlow: Disposable, AutoCloseable, SignInFlowInterface
 
     
     /**
-     * The session token, or `wrong_code` (the flow stays ready for the next code).
+     * The session token, or `wrong_code` (the flow stays ready for the next code). After
+     * `partial_token_expired` this sign-in is over: begin again with the password.
      */
     @Throws(AuthFlowFfiException::class)override fun `onVerifyResponse`(`response`: AuthHttpResponse): kotlin.String {
             return FfiConverterString.lift(
@@ -26245,6 +30724,12 @@ public interface SignupFlowHandleInterface {
      */
     fun `challengePositions`(): List<kotlin.UInt>
     
+    /**
+     * The gate of `set_password`, in whatever step the words are. Nothing is kept: `set_password`
+     * with the same password comes once the words are saved.
+     */
+    fun `checkPassword`(`password`: kotlin.String, `confirmation`: kotlin.String): PasswordEvaluationDto
+    
     fun `confirmPhrase`(`answers`: List<kotlin.String>)
     
     fun `evaluate`(`password`: kotlin.String): PasswordEvaluationDto
@@ -26263,6 +30748,13 @@ public interface SignupFlowHandleInterface {
     fun `onRegisterStart`(`response`: AuthHttpResponse): AuthHttpRequest
     
     /**
+     * In place of `on_register_finish` when no answer came: the answer of the sign-in with the new
+     * password that found the account, or `None` when there is none, after which `register_start`
+     * can be asked for again.
+     */
+    fun `onRegisterUnanswered`(`session`: AuthHttpResponse?): SignupCreatedFfi?
+    
+    /**
      * The 12 words, for the one-time display. The same words on every call.
      */
     fun `phraseWords`(): List<kotlin.String>
@@ -26270,6 +30762,11 @@ public interface SignupFlowHandleInterface {
     fun `registerStart`(): AuthHttpRequest
     
     fun `sendCode`(`email`: kotlin.String): AuthHttpRequest
+    
+    /**
+     * The device's stable hardware id (a UUID), before `on_register_start`.
+     */
+    fun `setHardwareId`(`hardwareId`: kotlin.String)
     
     fun `setPassword`(`password`: kotlin.String, `confirmation`: kotlin.String): PasswordEvaluationDto
     
@@ -26479,6 +30976,24 @@ open class SignupFlowHandle: Disposable, AutoCloseable, SignupFlowHandleInterfac
     
 
     
+    /**
+     * The gate of `set_password`, in whatever step the words are. Nothing is kept: `set_password`
+     * with the same password comes once the words are saved.
+     */
+    @Throws(SignupFlowFfiException::class)override fun `checkPassword`(`password`: kotlin.String, `confirmation`: kotlin.String): PasswordEvaluationDto {
+            return FfiConverterTypePasswordEvaluationDto.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SignupFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_signupflowhandle_check_password(
+        it,
+        FfiConverterString.lower(`password`),FfiConverterString.lower(`confirmation`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(SignupFlowFfiException::class)override fun `confirmPhrase`(`answers`: List<kotlin.String>)
         = 
     callWithHandle {
@@ -26578,6 +31093,25 @@ open class SignupFlowHandle: Disposable, AutoCloseable, SignupFlowHandleInterfac
 
     
     /**
+     * In place of `on_register_finish` when no answer came: the answer of the sign-in with the new
+     * password that found the account, or `None` when there is none, after which `register_start`
+     * can be asked for again.
+     */
+    @Throws(SignupFlowFfiException::class)override fun `onRegisterUnanswered`(`session`: AuthHttpResponse?): SignupCreatedFfi? {
+            return FfiConverterOptionalTypeSignupCreatedFfi.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SignupFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_signupflowhandle_on_register_unanswered(
+        it,
+        FfiConverterOptionalTypeAuthHttpResponse.lower(`session`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * The 12 words, for the one-time display. The same words on every call.
      */
     @Throws(SignupFlowFfiException::class)override fun `phraseWords`(): List<kotlin.String> {
@@ -26619,6 +31153,22 @@ open class SignupFlowHandle: Disposable, AutoCloseable, SignupFlowHandleInterfac
     }
     )
     }
+    
+
+    
+    /**
+     * The device's stable hardware id (a UUID), before `on_register_start`.
+     */
+    @Throws(SignupFlowFfiException::class)override fun `setHardwareId`(`hardwareId`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(SignupFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_signupflowhandle_set_hardware_id(
+        it,
+        FfiConverterString.lower(`hardwareId`),_status)
+}
+    }
+    
     
 
     
@@ -27280,9 +31830,21 @@ public interface StepUpFlowInterface {
      */
     fun `attachConfirmToken`(`path`: kotlin.String, `bodyJson`: kotlin.String): AuthHttpRequest
     
+    /**
+     * Spend the token on a `GET`, `POST`, `PUT`, `PATCH` or `DELETE` of a path under `/api/v1/`, with
+     * the session. Anything else is `invalid_input`, and the token is still there.
+     */
+    fun `attachConfirmTokenTo`(`method`: kotlin.String, `path`: kotlin.String, `bodyJson`: kotlin.String?): AuthHttpRequest
+    
     fun `onResponse`(`response`: AuthHttpResponse): StepUpStepFfi
     
     fun `start`(): AuthHttpRequest
+    
+    /**
+     * Spend the token on a request the app builds itself: the value for its `X-Confirm-Token` header.
+     * It is gone from here afterwards; the app uses it at once and stores it nowhere.
+     */
+    fun `takeConfirmToken`(): kotlin.String
     
     companion object
 }
@@ -27413,6 +31975,24 @@ open class StepUpFlow: Disposable, AutoCloseable, StepUpFlowInterface
     
 
     
+    /**
+     * Spend the token on a `GET`, `POST`, `PUT`, `PATCH` or `DELETE` of a path under `/api/v1/`, with
+     * the session. Anything else is `invalid_input`, and the token is still there.
+     */
+    @Throws(AuthFlowFfiException::class)override fun `attachConfirmTokenTo`(`method`: kotlin.String, `path`: kotlin.String, `bodyJson`: kotlin.String?): AuthHttpRequest {
+            return FfiConverterTypeAuthHttpRequest.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AuthFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_stepupflow_attach_confirm_token_to(
+        it,
+        FfiConverterString.lower(`method`),FfiConverterString.lower(`path`),FfiConverterOptionalString.lower(`bodyJson`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(AuthFlowFfiException::class)override fun `onResponse`(`response`: AuthHttpResponse): StepUpStepFfi {
             return FfiConverterTypeStepUpStepFfi.lift(
     callWithHandle {
@@ -27432,6 +32012,24 @@ open class StepUpFlow: Disposable, AutoCloseable, StepUpFlowInterface
     callWithHandle {
     uniffiRustCallWithError(AuthFlowFfiException) { _status ->
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_stepupflow_start(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Spend the token on a request the app builds itself: the value for its `X-Confirm-Token` header.
+     * It is gone from here afterwards; the app uses it at once and stores it nowhere.
+     */
+    @Throws(AuthFlowFfiException::class)override fun `takeConfirmToken`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(AuthFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_stepupflow_take_confirm_token(
         it,
         _status)
 }
@@ -29553,7 +34151,15 @@ public object FfiConverterTypeWriteTargetHandle: FfiConverter<WriteTargetHandle,
 
 
 
+/**
+ * `kind` says what came out and which of the fields count.
+ */
 data class AccountFlowOutcome (
+    /**
+     * `done`, `password_changed`, `email_changed`, `totp_enrollment`, `backup_codes`, `revoked`,
+     * `deletion_none`, `deletion_requested`, `deletion_scheduled`, `deletion_cancelled`, `delete_link`,
+     * `erase_status` or `subscription_cancelled`.
+     */
     var `kind`: kotlin.String
     , 
     var `sessionToken`: kotlin.String?
@@ -29575,6 +34181,61 @@ data class AccountFlowOutcome (
     var `linkExpiresAt`: kotlin.String?
     , 
     var `notRestored`: List<kotlin.String>
+    , 
+    /**
+     * `password_changed`: whether the other sessions ended. None: the server did not say.
+     */
+    var `othersEnded`: kotlin.Boolean? = null 
+    , 
+    /**
+     * `delete_link`: whether the link still confirms or cancels.
+     */
+    var `linkValid`: kotlin.Boolean? = null 
+    , 
+    /**
+     * `delete_link`: `requested` (the link confirms) or `scheduled` (it cancels).
+     */
+    var `linkState`: kotlin.String? = null 
+    , 
+    /**
+     * `delete_link`: whether the deletion has a date.
+     */
+    var `scheduled`: kotlin.Boolean? = null 
+    , 
+    /**
+     * `delete_link`: the masked address of the account that the link belongs to.
+     */
+    var `emailMasked`: kotlin.String? = null 
+    , 
+    /**
+     * `delete_link` and `deletion_scheduled`: whether a store goes on charging for the plan.
+     */
+    var `storeSubscriptionActive`: kotlin.Boolean? = null 
+    , 
+    /**
+     * `erase_status`: how many files and folders there are.
+     */
+    var `liveItems`: kotlin.ULong? = null 
+    , 
+    /**
+     * `erase_status`: the mailed link was opened, so the wait runs.
+     */
+    var `verified`: kotlin.Boolean? = null 
+    , 
+    /**
+     * `erase_status`: when the files move to the trash, once verified.
+     */
+    var `dueAt`: kotlin.String? = null 
+    , 
+    /**
+     * `erase_status`: whether the request can still be taken back.
+     */
+    var `cancellable`: kotlin.Boolean? = null 
+    , 
+    /**
+     * `subscription_cancelled`: until when the plan works. None: it ended at once.
+     */
+    var `cancelAt`: kotlin.String? = null 
     
 ){
     
@@ -29602,6 +34263,17 @@ public object FfiConverterTypeAccountFlowOutcome: FfiConverterRustBuffer<Account
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterSequenceString.read(buf),
+            FfiConverterOptionalBoolean.read(buf),
+            FfiConverterOptionalBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalBoolean.read(buf),
+            FfiConverterOptionalULong.read(buf),
+            FfiConverterOptionalBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -29616,7 +34288,18 @@ public object FfiConverterTypeAccountFlowOutcome: FfiConverterRustBuffer<Account
             FfiConverterOptionalString.allocationSize(value.`shredAfter`) +
             FfiConverterOptionalString.allocationSize(value.`cancelUntil`) +
             FfiConverterOptionalString.allocationSize(value.`linkExpiresAt`) +
-            FfiConverterSequenceString.allocationSize(value.`notRestored`)
+            FfiConverterSequenceString.allocationSize(value.`notRestored`) +
+            FfiConverterOptionalBoolean.allocationSize(value.`othersEnded`) +
+            FfiConverterOptionalBoolean.allocationSize(value.`linkValid`) +
+            FfiConverterOptionalString.allocationSize(value.`linkState`) +
+            FfiConverterOptionalBoolean.allocationSize(value.`scheduled`) +
+            FfiConverterOptionalString.allocationSize(value.`emailMasked`) +
+            FfiConverterOptionalBoolean.allocationSize(value.`storeSubscriptionActive`) +
+            FfiConverterOptionalULong.allocationSize(value.`liveItems`) +
+            FfiConverterOptionalBoolean.allocationSize(value.`verified`) +
+            FfiConverterOptionalString.allocationSize(value.`dueAt`) +
+            FfiConverterOptionalBoolean.allocationSize(value.`cancellable`) +
+            FfiConverterOptionalString.allocationSize(value.`cancelAt`)
     )
 
     override fun write(value: AccountFlowOutcome, buf: ByteBuffer) {
@@ -29631,6 +34314,17 @@ public object FfiConverterTypeAccountFlowOutcome: FfiConverterRustBuffer<Account
             FfiConverterOptionalString.write(value.`cancelUntil`, buf)
             FfiConverterOptionalString.write(value.`linkExpiresAt`, buf)
             FfiConverterSequenceString.write(value.`notRestored`, buf)
+            FfiConverterOptionalBoolean.write(value.`othersEnded`, buf)
+            FfiConverterOptionalBoolean.write(value.`linkValid`, buf)
+            FfiConverterOptionalString.write(value.`linkState`, buf)
+            FfiConverterOptionalBoolean.write(value.`scheduled`, buf)
+            FfiConverterOptionalString.write(value.`emailMasked`, buf)
+            FfiConverterOptionalBoolean.write(value.`storeSubscriptionActive`, buf)
+            FfiConverterOptionalULong.write(value.`liveItems`, buf)
+            FfiConverterOptionalBoolean.write(value.`verified`, buf)
+            FfiConverterOptionalString.write(value.`dueAt`, buf)
+            FfiConverterOptionalBoolean.write(value.`cancellable`, buf)
+            FfiConverterOptionalString.write(value.`cancelAt`, buf)
     }
 }
 
@@ -29694,6 +34388,154 @@ public object FfiConverterTypeAccountFlowStep: FfiConverterRustBuffer<AccountFlo
 
 
 
+/**
+ * What the server measured, apart from what the device says.
+ */
+data class AccountMeasured (
+    var `at`: kotlin.String?
+    , 
+    var `country`: kotlin.String?
+    , 
+    /**
+     * Masked by the server.
+     */
+    var `address`: kotlin.String?
+    , 
+    /**
+     * `Some(false)`: warn that the request comes from another network.
+     */
+    var `sameNetwork`: kotlin.Boolean?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAccountMeasured: FfiConverterRustBuffer<AccountMeasured> {
+    override fun read(buf: ByteBuffer): AccountMeasured {
+        return AccountMeasured(
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AccountMeasured) = (
+            FfiConverterOptionalString.allocationSize(value.`at`) +
+            FfiConverterOptionalString.allocationSize(value.`country`) +
+            FfiConverterOptionalString.allocationSize(value.`address`) +
+            FfiConverterOptionalBoolean.allocationSize(value.`sameNetwork`)
+    )
+
+    override fun write(value: AccountMeasured, buf: ByteBuffer) {
+            FfiConverterOptionalString.write(value.`at`, buf)
+            FfiConverterOptionalString.write(value.`country`, buf)
+            FfiConverterOptionalString.write(value.`address`, buf)
+            FfiConverterOptionalBoolean.write(value.`sameNetwork`, buf)
+    }
+}
+
+
+
+data class AccountRequestFacts (
+    var `requestId`: kotlin.String
+    , 
+    var `clientId`: kotlin.String
+    , 
+    var `clientLabel`: kotlin.String
+    , 
+    /**
+     * `scan`, `redirect`, `typed` or `none`.
+     */
+    var `via`: kotlin.String
+    , 
+    var `deviceName`: kotlin.String
+    , 
+    var `deviceKind`: kotlin.String
+    , 
+    var `version`: kotlin.String
+    , 
+    var `checkWords`: List<kotlin.String>?
+    , 
+    var `scopes`: List<kotlin.String>?
+    , 
+    var `measured`: AccountMeasured
+    , 
+    var `expiresIn`: kotlin.ULong
+    , 
+    var `redirect`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAccountRequestFacts: FfiConverterRustBuffer<AccountRequestFacts> {
+    override fun read(buf: ByteBuffer): AccountRequestFacts {
+        return AccountRequestFacts(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalSequenceString.read(buf),
+            FfiConverterOptionalSequenceString.read(buf),
+            FfiConverterTypeAccountMeasured.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AccountRequestFacts) = (
+            FfiConverterString.allocationSize(value.`requestId`) +
+            FfiConverterString.allocationSize(value.`clientId`) +
+            FfiConverterString.allocationSize(value.`clientLabel`) +
+            FfiConverterString.allocationSize(value.`via`) +
+            FfiConverterString.allocationSize(value.`deviceName`) +
+            FfiConverterString.allocationSize(value.`deviceKind`) +
+            FfiConverterString.allocationSize(value.`version`) +
+            FfiConverterOptionalSequenceString.allocationSize(value.`checkWords`) +
+            FfiConverterOptionalSequenceString.allocationSize(value.`scopes`) +
+            FfiConverterTypeAccountMeasured.allocationSize(value.`measured`) +
+            FfiConverterULong.allocationSize(value.`expiresIn`) +
+            FfiConverterBoolean.allocationSize(value.`redirect`)
+    )
+
+    override fun write(value: AccountRequestFacts, buf: ByteBuffer) {
+            FfiConverterString.write(value.`requestId`, buf)
+            FfiConverterString.write(value.`clientId`, buf)
+            FfiConverterString.write(value.`clientLabel`, buf)
+            FfiConverterString.write(value.`via`, buf)
+            FfiConverterString.write(value.`deviceName`, buf)
+            FfiConverterString.write(value.`deviceKind`, buf)
+            FfiConverterString.write(value.`version`, buf)
+            FfiConverterOptionalSequenceString.write(value.`checkWords`, buf)
+            FfiConverterOptionalSequenceString.write(value.`scopes`, buf)
+            FfiConverterTypeAccountMeasured.write(value.`measured`, buf)
+            FfiConverterULong.write(value.`expiresIn`, buf)
+            FfiConverterBoolean.write(value.`redirect`, buf)
+    }
+}
+
+
+
 data class AccountSessionData (
     var `id`: kotlin.String
     , 
@@ -29737,6 +34579,214 @@ public object FfiConverterTypeAccountSessionData: FfiConverterRustBuffer<Account
             FfiConverterBoolean.write(value.`isCurrent`, buf)
             FfiConverterString.write(value.`createdAt`, buf)
             FfiConverterString.write(value.`expiresAt`, buf)
+    }
+}
+
+
+
+/**
+ * A finished sign-in. `session_token` is `None` only for the account page's cookie session.
+ */
+data class AccountSignedIn (
+    var `sessionToken`: kotlin.String?
+    , 
+    var `sessionId`: kotlin.String
+    , 
+    var `accountId`: kotlin.String
+    , 
+    var `email`: kotlin.String
+    , 
+    var `masterKey`: MasterKeyHandle
+    
+): Disposable{
+    
+
+    
+
+    
+    @Suppress("UNNECESSARY_SAFE_CALL") // codegen is much simpler if we unconditionally emit safe calls here
+    override fun destroy() {
+        
+    Disposable.destroy(
+        this.`sessionToken`,
+        this.`sessionId`,
+        this.`accountId`,
+        this.`email`,
+        this.`masterKey`
+    )
+    }
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAccountSignedIn: FfiConverterRustBuffer<AccountSignedIn> {
+    override fun read(buf: ByteBuffer): AccountSignedIn {
+        return AccountSignedIn(
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterTypeMasterKeyHandle.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AccountSignedIn) = (
+            FfiConverterOptionalString.allocationSize(value.`sessionToken`) +
+            FfiConverterString.allocationSize(value.`sessionId`) +
+            FfiConverterString.allocationSize(value.`accountId`) +
+            FfiConverterString.allocationSize(value.`email`) +
+            FfiConverterTypeMasterKeyHandle.allocationSize(value.`masterKey`)
+    )
+
+    override fun write(value: AccountSignedIn, buf: ByteBuffer) {
+            FfiConverterOptionalString.write(value.`sessionToken`, buf)
+            FfiConverterString.write(value.`sessionId`, buf)
+            FfiConverterString.write(value.`accountId`, buf)
+            FfiConverterString.write(value.`email`, buf)
+            FfiConverterTypeMasterKeyHandle.write(value.`masterKey`, buf)
+    }
+}
+
+
+
+/**
+ * One request of the flow. `form_body` is set for `/oauth/...` (send it with `content_type`);
+ * otherwise `body_json` is the JSON body.
+ */
+data class AccountSigninRequest (
+    var `method`: kotlin.String
+    , 
+    var `path`: kotlin.String
+    , 
+    var `bodyJson`: kotlin.String?
+    , 
+    var `formBody`: kotlin.String?
+    , 
+    var `contentType`: kotlin.String
+    , 
+    var `needsSession`: kotlin.Boolean
+    , 
+    var `confirmToken`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAccountSigninRequest: FfiConverterRustBuffer<AccountSigninRequest> {
+    override fun read(buf: ByteBuffer): AccountSigninRequest {
+        return AccountSigninRequest(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AccountSigninRequest) = (
+            FfiConverterString.allocationSize(value.`method`) +
+            FfiConverterString.allocationSize(value.`path`) +
+            FfiConverterOptionalString.allocationSize(value.`bodyJson`) +
+            FfiConverterOptionalString.allocationSize(value.`formBody`) +
+            FfiConverterString.allocationSize(value.`contentType`) +
+            FfiConverterBoolean.allocationSize(value.`needsSession`) +
+            FfiConverterOptionalString.allocationSize(value.`confirmToken`)
+    )
+
+    override fun write(value: AccountSigninRequest, buf: ByteBuffer) {
+            FfiConverterString.write(value.`method`, buf)
+            FfiConverterString.write(value.`path`, buf)
+            FfiConverterOptionalString.write(value.`bodyJson`, buf)
+            FfiConverterOptionalString.write(value.`formBody`, buf)
+            FfiConverterString.write(value.`contentType`, buf)
+            FfiConverterBoolean.write(value.`needsSession`, buf)
+            FfiConverterOptionalString.write(value.`confirmToken`, buf)
+    }
+}
+
+
+
+/**
+ * What the new device shows. None of it may be logged.
+ */
+data class AccountSigninShown (
+    /**
+     * The QR text (`beebeeb-link:v3:…`): plain text, never a web address.
+     */
+    var `qrText`: kotlin.String
+    , 
+    /**
+     * The 12 characters to type elsewhere (`ABCD-EFGH-JKLM`).
+     */
+    var `typedCode`: kotlin.String
+    , 
+    /**
+     * With a redirect address: the page to open on this device (the QR text follows `#`).
+     */
+    var `authorizeUrl`: kotlin.String?
+    , 
+    /**
+     * Where to type the code: always `/device` on the app's own account page.
+     */
+    var `verificationUri`: kotlin.String
+    , 
+    var `expiresIn`: kotlin.ULong
+    , 
+    var `interval`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAccountSigninShown: FfiConverterRustBuffer<AccountSigninShown> {
+    override fun read(buf: ByteBuffer): AccountSigninShown {
+        return AccountSigninShown(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AccountSigninShown) = (
+            FfiConverterString.allocationSize(value.`qrText`) +
+            FfiConverterString.allocationSize(value.`typedCode`) +
+            FfiConverterOptionalString.allocationSize(value.`authorizeUrl`) +
+            FfiConverterString.allocationSize(value.`verificationUri`) +
+            FfiConverterULong.allocationSize(value.`expiresIn`) +
+            FfiConverterULong.allocationSize(value.`interval`)
+    )
+
+    override fun write(value: AccountSigninShown, buf: ByteBuffer) {
+            FfiConverterString.write(value.`qrText`, buf)
+            FfiConverterString.write(value.`typedCode`, buf)
+            FfiConverterOptionalString.write(value.`authorizeUrl`, buf)
+            FfiConverterString.write(value.`verificationUri`, buf)
+            FfiConverterULong.write(value.`expiresIn`, buf)
+            FfiConverterULong.write(value.`interval`, buf)
     }
 }
 
@@ -30523,9 +35573,15 @@ data class AuthHttpRequest (
     var `needsSession`: kotlin.Boolean
     , 
     /**
-     * Single-use step-up token for the `X-Confirm-Token` header; only on a claim request.
+     * Single-use step-up token for the `X-Confirm-Token` header; only on the request it confirms.
      */
     var `confirmToken`: kotlin.String?
+    , 
+    /**
+     * The value for the `X-Beebeeb-Capabilities` header, when it is set: what the app can handle in
+     * the answer. An app that leaves the header out gets the answer of an older app.
+     */
+    var `capabilities`: kotlin.String? = null 
     
 ){
     
@@ -30547,6 +35603,7 @@ public object FfiConverterTypeAuthHttpRequest: FfiConverterRustBuffer<AuthHttpRe
             FfiConverterOptionalString.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -30555,7 +35612,8 @@ public object FfiConverterTypeAuthHttpRequest: FfiConverterRustBuffer<AuthHttpRe
             FfiConverterString.allocationSize(value.`path`) +
             FfiConverterOptionalString.allocationSize(value.`bodyJson`) +
             FfiConverterBoolean.allocationSize(value.`needsSession`) +
-            FfiConverterOptionalString.allocationSize(value.`confirmToken`)
+            FfiConverterOptionalString.allocationSize(value.`confirmToken`) +
+            FfiConverterOptionalString.allocationSize(value.`capabilities`)
     )
 
     override fun write(value: AuthHttpRequest, buf: ByteBuffer) {
@@ -30564,6 +35622,7 @@ public object FfiConverterTypeAuthHttpRequest: FfiConverterRustBuffer<AuthHttpRe
             FfiConverterOptionalString.write(value.`bodyJson`, buf)
             FfiConverterBoolean.write(value.`needsSession`, buf)
             FfiConverterOptionalString.write(value.`confirmToken`, buf)
+            FfiConverterOptionalString.write(value.`capabilities`, buf)
     }
 }
 
@@ -34407,6 +39466,111 @@ public object FfiConverterTypeLegacyFolderKeyRow: FfiConverterRustBuffer<LegacyF
 
 
 /**
+ * One signal.
+ */
+data class LiveFrameFfi (
+    /**
+     * `<product or area>.<name>`, or `wake`. One you do not know: do nothing.
+     */
+    var `kind`: kotlin.String
+    , 
+    /**
+     * A JSON object with the numbers and ids that belong to it; `{}` when there are none.
+     */
+    var `dataJson`: kotlin.String
+    , 
+    /**
+     * On a `wake`: the text to send after fetching what it stands for, over a socket of the same install and account.
+     */
+    var `ackText`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLiveFrameFfi: FfiConverterRustBuffer<LiveFrameFfi> {
+    override fun read(buf: ByteBuffer): LiveFrameFfi {
+        return LiveFrameFfi(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LiveFrameFfi) = (
+            FfiConverterString.allocationSize(value.`kind`) +
+            FfiConverterString.allocationSize(value.`dataJson`) +
+            FfiConverterOptionalString.allocationSize(value.`ackText`)
+    )
+
+    override fun write(value: LiveFrameFfi, buf: ByteBuffer) {
+            FfiConverterString.write(value.`kind`, buf)
+            FfiConverterString.write(value.`dataJson`, buf)
+            FfiConverterOptionalString.write(value.`ackText`, buf)
+    }
+}
+
+
+
+/**
+ * The socket to open. The session goes in the `Authorization` header and never in the address.
+ */
+data class LiveRequestFfi (
+    var `path`: kotlin.String
+    , 
+    /**
+     * When nothing at all came for this long, pings included, the socket is dead: close it and tell
+     * [`LiveRules::silent`]. The time the device slept counts.
+     */
+    var `silenceMs`: kotlin.ULong
+    , 
+    var `longestFrameBytes`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLiveRequestFfi: FfiConverterRustBuffer<LiveRequestFfi> {
+    override fun read(buf: ByteBuffer): LiveRequestFfi {
+        return LiveRequestFfi(
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LiveRequestFfi) = (
+            FfiConverterString.allocationSize(value.`path`) +
+            FfiConverterULong.allocationSize(value.`silenceMs`) +
+            FfiConverterUInt.allocationSize(value.`longestFrameBytes`)
+    )
+
+    override fun write(value: LiveRequestFfi, buf: ByteBuffer) {
+            FfiConverterString.write(value.`path`, buf)
+            FfiConverterULong.write(value.`silenceMs`, buf)
+            FfiConverterUInt.write(value.`longestFrameBytes`, buf)
+    }
+}
+
+
+
+/**
  * Decrypted name metadata (task 1908): `chunk_format` is what every content
  * reader of the file must be given (0 = unrecorded, 2 = v2).
  */
@@ -34803,6 +39967,242 @@ public object FfiConverterTypePendingDeviceLinkData: FfiConverterRustBuffer<Pend
 
 
 /**
+ * One record as the app stores it: a lower-case UUID (`records_new_id`), the product's bytes (nil: deleted here) and
+ * the bytes of this crate (empty for a new row). `sync` holds readable copies of the last body this device and the
+ * account agreed on and of what was sent since without an answer, also while `body` is nil: protect it exactly like
+ * `body` (same encryption, same file protection, never in a log).
+ */
+data class RecordRow (
+    var `id`: kotlin.String
+    , 
+    var `body`: SecretBytes?
+    , 
+    var `sync`: SecretBytes
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRecordRow: FfiConverterRustBuffer<RecordRow> {
+    override fun read(buf: ByteBuffer): RecordRow {
+        return RecordRow(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalTypeSecretBytes.read(buf),
+            FfiConverterTypeSecretBytes.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RecordRow) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterOptionalTypeSecretBytes.allocationSize(value.`body`) +
+            FfiConverterTypeSecretBytes.allocationSize(value.`sync`)
+    )
+
+    override fun write(value: RecordRow, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterOptionalTypeSecretBytes.write(value.`body`, buf)
+            FfiConverterTypeSecretBytes.write(value.`sync`, buf)
+    }
+}
+
+
+
+/**
+ * What the app stores in one transaction. `state` nil: remove the state.
+ */
+data class RecordsCommit (
+    var `state`: kotlin.ByteArray?
+    , 
+    var `put`: List<RecordRow>
+    , 
+    var `remove`: List<kotlin.String>
+    , 
+    /**
+     * Deleted on the account and not here, with the last body and an empty `sync`. Take them out of the rows; the
+     * product keeps them in the Trash of this device for a while.
+     */
+    var `gone`: List<RecordRow>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRecordsCommit: FfiConverterRustBuffer<RecordsCommit> {
+    override fun read(buf: ByteBuffer): RecordsCommit {
+        return RecordsCommit(
+            FfiConverterOptionalByteArray.read(buf),
+            FfiConverterSequenceTypeRecordRow.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceTypeRecordRow.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RecordsCommit) = (
+            FfiConverterOptionalByteArray.allocationSize(value.`state`) +
+            FfiConverterSequenceTypeRecordRow.allocationSize(value.`put`) +
+            FfiConverterSequenceString.allocationSize(value.`remove`) +
+            FfiConverterSequenceTypeRecordRow.allocationSize(value.`gone`)
+    )
+
+    override fun write(value: RecordsCommit, buf: ByteBuffer) {
+            FfiConverterOptionalByteArray.write(value.`state`, buf)
+            FfiConverterSequenceTypeRecordRow.write(value.`put`, buf)
+            FfiConverterSequenceString.write(value.`remove`, buf)
+            FfiConverterSequenceTypeRecordRow.write(value.`gone`, buf)
+    }
+}
+
+
+
+data class RecordsReport (
+    var `outcome`: RecordsOutcome
+    , 
+    /**
+     * On this device. `removed` counts what came in `RecordsCommit.gone`.
+     */
+    var `added`: kotlin.UInt
+    , 
+    var `changed`: kotlin.UInt
+    , 
+    var `removed`: kotlin.UInt
+    , 
+    /**
+     * Changed on both sides.
+     */
+    var `merged`: kotlin.UInt
+    , 
+    /**
+     * Changes and deletes the account took.
+     */
+    var `sent`: kotlin.UInt
+    , 
+    /**
+     * Changes of this device the account does not have yet.
+     */
+    var `waiting`: kotlin.UInt
+    , 
+    /**
+     * On the account, not opened with this key.
+     */
+    var `unreadable`: kotlin.UInt
+    , 
+    /**
+     * On the account, written by a newer app.
+     */
+    var `needsUpdate`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRecordsReport: FfiConverterRustBuffer<RecordsReport> {
+    override fun read(buf: ByteBuffer): RecordsReport {
+        return RecordsReport(
+            FfiConverterTypeRecordsOutcome.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RecordsReport) = (
+            FfiConverterTypeRecordsOutcome.allocationSize(value.`outcome`) +
+            FfiConverterUInt.allocationSize(value.`added`) +
+            FfiConverterUInt.allocationSize(value.`changed`) +
+            FfiConverterUInt.allocationSize(value.`removed`) +
+            FfiConverterUInt.allocationSize(value.`merged`) +
+            FfiConverterUInt.allocationSize(value.`sent`) +
+            FfiConverterUInt.allocationSize(value.`waiting`) +
+            FfiConverterUInt.allocationSize(value.`unreadable`) +
+            FfiConverterUInt.allocationSize(value.`needsUpdate`)
+    )
+
+    override fun write(value: RecordsReport, buf: ByteBuffer) {
+            FfiConverterTypeRecordsOutcome.write(value.`outcome`, buf)
+            FfiConverterUInt.write(value.`added`, buf)
+            FfiConverterUInt.write(value.`changed`, buf)
+            FfiConverterUInt.write(value.`removed`, buf)
+            FfiConverterUInt.write(value.`merged`, buf)
+            FfiConverterUInt.write(value.`sent`, buf)
+            FfiConverterUInt.write(value.`waiting`, buf)
+            FfiConverterUInt.write(value.`unreadable`, buf)
+            FfiConverterUInt.write(value.`needsUpdate`, buf)
+    }
+}
+
+
+
+/**
+ * Emptying the account: store `state` first, then send `request`, while the account of that state is the one signed in.
+ */
+data class RecordsWipe (
+    var `request`: AuthHttpRequest
+    , 
+    var `state`: kotlin.ByteArray
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRecordsWipe: FfiConverterRustBuffer<RecordsWipe> {
+    override fun read(buf: ByteBuffer): RecordsWipe {
+        return RecordsWipe(
+            FfiConverterTypeAuthHttpRequest.read(buf),
+            FfiConverterByteArray.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RecordsWipe) = (
+            FfiConverterTypeAuthHttpRequest.allocationSize(value.`request`) +
+            FfiConverterByteArray.allocationSize(value.`state`)
+    )
+
+    override fun write(value: RecordsWipe, buf: ByteBuffer) {
+            FfiConverterTypeAuthHttpRequest.write(value.`request`, buf)
+            FfiConverterByteArray.write(value.`state`, buf)
+    }
+}
+
+
+
+/**
  * The changes a recovery applies. The secret fields are [`SecretString`]s
  * (plain strings to Swift and Kotlin): wiped on drop, redacted in `Debug`.
  */
@@ -35048,6 +40448,21 @@ data class RequesterFactsFfi (
     var `client`: kotlin.String?
     , 
     var `os`: kotlin.String?
+    , 
+    /**
+     * Reported by the device itself, as its name, app and system are.
+     */
+    var `clientVersion`: kotlin.String? = null 
+    , 
+    /**
+     * Measured by the server; none when it does not say.
+     */
+    var `unusualPlace`: kotlin.Boolean? = null 
+    , 
+    /**
+     * Measured by the server; none when it does not say.
+     */
+    var `sameNetwork`: kotlin.Boolean? = null 
     
 ){
     
@@ -35071,6 +40486,9 @@ public object FfiConverterTypeRequesterFactsFfi: FfiConverterRustBuffer<Requeste
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalBoolean.read(buf),
+            FfiConverterOptionalBoolean.read(buf),
         )
     }
 
@@ -35081,7 +40499,10 @@ public object FfiConverterTypeRequesterFactsFfi: FfiConverterRustBuffer<Requeste
             FfiConverterOptionalString.allocationSize(value.`country`) +
             FfiConverterOptionalString.allocationSize(value.`deviceName`) +
             FfiConverterOptionalString.allocationSize(value.`client`) +
-            FfiConverterOptionalString.allocationSize(value.`os`)
+            FfiConverterOptionalString.allocationSize(value.`os`) +
+            FfiConverterOptionalString.allocationSize(value.`clientVersion`) +
+            FfiConverterOptionalBoolean.allocationSize(value.`unusualPlace`) +
+            FfiConverterOptionalBoolean.allocationSize(value.`sameNetwork`)
     )
 
     override fun write(value: RequesterFactsFfi, buf: ByteBuffer) {
@@ -35092,6 +40513,9 @@ public object FfiConverterTypeRequesterFactsFfi: FfiConverterRustBuffer<Requeste
             FfiConverterOptionalString.write(value.`deviceName`, buf)
             FfiConverterOptionalString.write(value.`client`, buf)
             FfiConverterOptionalString.write(value.`os`, buf)
+            FfiConverterOptionalString.write(value.`clientVersion`, buf)
+            FfiConverterOptionalBoolean.write(value.`unusualPlace`, buf)
+            FfiConverterOptionalBoolean.write(value.`sameNetwork`, buf)
     }
 }
 
@@ -35552,6 +40976,50 @@ public object FfiConverterTypeSearchResultData: FfiConverterRustBuffer<SearchRes
 
 
 /**
+ * One step that protects the account.
+ */
+data class SecurityCheckFfi (
+    /**
+     * `email_verified`, `two_factor`, `passkey` or `master_key_saved`.
+     */
+    var `key`: kotlin.String
+    , 
+    var `satisfied`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSecurityCheckFfi: FfiConverterRustBuffer<SecurityCheckFfi> {
+    override fun read(buf: ByteBuffer): SecurityCheckFfi {
+        return SecurityCheckFfi(
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SecurityCheckFfi) = (
+            FfiConverterString.allocationSize(value.`key`) +
+            FfiConverterBoolean.allocationSize(value.`satisfied`)
+    )
+
+    override fun write(value: SecurityCheckFfi, buf: ByteBuffer) {
+            FfiConverterString.write(value.`key`, buf)
+            FfiConverterBoolean.write(value.`satisfied`, buf)
+    }
+}
+
+
+
+/**
  * A shard coordinate — a target in a [`SyncPlanDto`].
  */
 data class ShardCoordDto (
@@ -35788,6 +41256,72 @@ public object FfiConverterTypeSignupCreatedFfi: FfiConverterRustBuffer<SignupCre
             FfiConverterString.write(value.`sessionToken`, buf)
             FfiConverterString.write(value.`userId`, buf)
             FfiConverterTypeMasterKeyHandle.write(value.`masterKey`, buf)
+    }
+}
+
+
+
+/**
+ * The numbers and links of the sign-up screens. A link that is not Beebeeb's own is left out.
+ */
+data class SignupPolicyFfi (
+    var `minLength`: kotlin.UInt
+    , 
+    var `codeLength`: kotlin.UInt
+    , 
+    var `codeTtlSecs`: kotlin.UInt
+    , 
+    var `resendAfterSecs`: kotlin.UInt
+    , 
+    var `termsVersion`: kotlin.String?
+    , 
+    var `termsUrl`: kotlin.String?
+    , 
+    var `privacyUrl`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSignupPolicyFfi: FfiConverterRustBuffer<SignupPolicyFfi> {
+    override fun read(buf: ByteBuffer): SignupPolicyFfi {
+        return SignupPolicyFfi(
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SignupPolicyFfi) = (
+            FfiConverterUInt.allocationSize(value.`minLength`) +
+            FfiConverterUInt.allocationSize(value.`codeLength`) +
+            FfiConverterUInt.allocationSize(value.`codeTtlSecs`) +
+            FfiConverterUInt.allocationSize(value.`resendAfterSecs`) +
+            FfiConverterOptionalString.allocationSize(value.`termsVersion`) +
+            FfiConverterOptionalString.allocationSize(value.`termsUrl`) +
+            FfiConverterOptionalString.allocationSize(value.`privacyUrl`)
+    )
+
+    override fun write(value: SignupPolicyFfi, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`minLength`, buf)
+            FfiConverterUInt.write(value.`codeLength`, buf)
+            FfiConverterUInt.write(value.`codeTtlSecs`, buf)
+            FfiConverterUInt.write(value.`resendAfterSecs`, buf)
+            FfiConverterOptionalString.write(value.`termsVersion`, buf)
+            FfiConverterOptionalString.write(value.`termsUrl`, buf)
+            FfiConverterOptionalString.write(value.`privacyUrl`, buf)
     }
 }
 
@@ -36185,6 +41719,208 @@ public object FfiConverterTypeWrappedRequestPrivate: FfiConverterRustBuffer<Wrap
 
 
 
+sealed class AccountApprovalStepFfi {
+    
+    /**
+     * Send this request and pass its answer to `on_response`.
+     */
+    data class Send(
+        val `request`: uniffi.beebeeb_uniffi.AccountSigninRequest) : AccountApprovalStepFfi()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * After `secs`, send `poll()`.
+     */
+    data class WaitForDevice(
+        val `secs`: kotlin.ULong) : AccountApprovalStepFfi()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Review(
+        val `facts`: uniffi.beebeeb_uniffi.AccountRequestFacts) : AccountApprovalStepFfi()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Approved. With a redirect, send the browser to `redirect_to`.
+     */
+    data class Approved(
+        val `redirectTo`: kotlin.String?) : AccountApprovalStepFfi()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * `reason`: `denied`, `wrong_code`, `product_off` (the account does not have the product of the
+     * app that asks), `expired` or `failed`. Then `denied_redirect_to()`.
+     */
+    data class Ended(
+        val `reason`: kotlin.String) : AccountApprovalStepFfi()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAccountApprovalStepFfi : FfiConverterRustBuffer<AccountApprovalStepFfi>{
+    override fun read(buf: ByteBuffer): AccountApprovalStepFfi {
+        return when(buf.getInt()) {
+            1 -> AccountApprovalStepFfi.Send(
+                FfiConverterTypeAccountSigninRequest.read(buf),
+                )
+            2 -> AccountApprovalStepFfi.WaitForDevice(
+                FfiConverterULong.read(buf),
+                )
+            3 -> AccountApprovalStepFfi.Review(
+                FfiConverterTypeAccountRequestFacts.read(buf),
+                )
+            4 -> AccountApprovalStepFfi.Approved(
+                FfiConverterOptionalString.read(buf),
+                )
+            5 -> AccountApprovalStepFfi.Ended(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: AccountApprovalStepFfi) = when(value) {
+        is AccountApprovalStepFfi.Send -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterTypeAccountSigninRequest.allocationSize(value.`request`)
+            )
+        }
+        is AccountApprovalStepFfi.WaitForDevice -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterULong.allocationSize(value.`secs`)
+            )
+        }
+        is AccountApprovalStepFfi.Review -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterTypeAccountRequestFacts.allocationSize(value.`facts`)
+            )
+        }
+        is AccountApprovalStepFfi.Approved -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterOptionalString.allocationSize(value.`redirectTo`)
+            )
+        }
+        is AccountApprovalStepFfi.Ended -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`reason`)
+            )
+        }
+    }
+
+    override fun write(value: AccountApprovalStepFfi, buf: ByteBuffer) {
+        when(value) {
+            is AccountApprovalStepFfi.Send -> {
+                buf.putInt(1)
+                FfiConverterTypeAccountSigninRequest.write(value.`request`, buf)
+                Unit
+            }
+            is AccountApprovalStepFfi.WaitForDevice -> {
+                buf.putInt(2)
+                FfiConverterULong.write(value.`secs`, buf)
+                Unit
+            }
+            is AccountApprovalStepFfi.Review -> {
+                buf.putInt(3)
+                FfiConverterTypeAccountRequestFacts.write(value.`facts`, buf)
+                Unit
+            }
+            is AccountApprovalStepFfi.Approved -> {
+                buf.putInt(4)
+                FfiConverterOptionalString.write(value.`redirectTo`, buf)
+                Unit
+            }
+            is AccountApprovalStepFfi.Ended -> {
+                buf.putInt(5)
+                FfiConverterString.write(value.`reason`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+
+enum class AccountDenyReason {
+    
+    REFUSED,
+    WRONG_CODE;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAccountDenyReason: FfiConverterRustBuffer<AccountDenyReason> {
+    override fun read(buf: ByteBuffer) = try {
+        AccountDenyReason.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: AccountDenyReason) = 4UL
+
+    override fun write(value: AccountDenyReason, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
 
 
 sealed class AccountFlowFfiException: kotlin.Exception() {
@@ -36194,10 +41930,21 @@ sealed class AccountFlowFfiException: kotlin.Exception() {
      */
     class Failed(
         
-        val `code`: kotlin.String
+        val `code`: kotlin.String, 
+        
+        /**
+         * How long to wait, with `rate_limited` and `password_locked`, when the server says so.
+         */
+        val `retryAfterSecs`: kotlin.ULong?, 
+        
+        /**
+         * The store that bills the plan, `apple` or `google_play`, with `store_renewal_unconfirmed`,
+         * `managed_by_apple` and `managed_by_google`.
+         */
+        val `store`: kotlin.String?
         ) : AccountFlowFfiException() {
         override val message
-            get() = "code=${ `code` }"
+            get() = "code=${ `code` }, retryAfterSecs=${ `retryAfterSecs` }, store=${ `store` }"
     }
     
 
@@ -36221,6 +41968,8 @@ public object FfiConverterTypeAccountFlowFfiError : FfiConverterRustBuffer<Accou
         return when(buf.getInt()) {
             1 -> AccountFlowFfiException.Failed(
                 FfiConverterString.read(buf),
+                FfiConverterOptionalULong.read(buf),
+                FfiConverterOptionalString.read(buf),
                 )
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
@@ -36232,6 +41981,8 @@ public object FfiConverterTypeAccountFlowFfiError : FfiConverterRustBuffer<Accou
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
                 + FfiConverterString.allocationSize(value.`code`)
+                + FfiConverterOptionalULong.allocationSize(value.`retryAfterSecs`)
+                + FfiConverterOptionalString.allocationSize(value.`store`)
             )
         }
     }
@@ -36241,6 +41992,237 @@ public object FfiConverterTypeAccountFlowFfiError : FfiConverterRustBuffer<Accou
             is AccountFlowFfiException.Failed -> {
                 buf.putInt(1)
                 FfiConverterString.write(value.`code`, buf)
+                FfiConverterOptionalULong.write(value.`retryAfterSecs`, buf)
+                FfiConverterOptionalString.write(value.`store`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+
+}
+
+
+
+sealed class AccountSignInStepFfi: Disposable  {
+    
+    /**
+     * Poll again after `secs`.
+     */
+    data class Waiting(
+        val `secs`: kotlin.ULong) : AccountSignInStepFfi()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Done(
+        val `signedIn`: uniffi.beebeeb_uniffi.AccountSignedIn) : AccountSignInStepFfi()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * `reason`: `denied`, `wrong_code` (start a fresh code at once), `product_off` (the account
+     * does not have this app's product), `expired` or `failed`.
+     */
+    data class Ended(
+        val `reason`: kotlin.String) : AccountSignInStepFfi()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+    @Suppress("UNNECESSARY_SAFE_CALL") // codegen is much simpler if we unconditionally emit safe calls here
+    override fun destroy() {
+        when(this) {
+            is AccountSignInStepFfi.Waiting -> {
+                
+    Disposable.destroy(
+        this.`secs`
+    )
+                
+            }
+            is AccountSignInStepFfi.Done -> {
+                
+    Disposable.destroy(
+        this.`signedIn`
+    )
+                
+            }
+            is AccountSignInStepFfi.Ended -> {
+                
+    Disposable.destroy(
+        this.`reason`
+    )
+                
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAccountSignInStepFfi : FfiConverterRustBuffer<AccountSignInStepFfi>{
+    override fun read(buf: ByteBuffer): AccountSignInStepFfi {
+        return when(buf.getInt()) {
+            1 -> AccountSignInStepFfi.Waiting(
+                FfiConverterULong.read(buf),
+                )
+            2 -> AccountSignInStepFfi.Done(
+                FfiConverterTypeAccountSignedIn.read(buf),
+                )
+            3 -> AccountSignInStepFfi.Ended(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: AccountSignInStepFfi) = when(value) {
+        is AccountSignInStepFfi.Waiting -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterULong.allocationSize(value.`secs`)
+            )
+        }
+        is AccountSignInStepFfi.Done -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterTypeAccountSignedIn.allocationSize(value.`signedIn`)
+            )
+        }
+        is AccountSignInStepFfi.Ended -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`reason`)
+            )
+        }
+    }
+
+    override fun write(value: AccountSignInStepFfi, buf: ByteBuffer) {
+        when(value) {
+            is AccountSignInStepFfi.Waiting -> {
+                buf.putInt(1)
+                FfiConverterULong.write(value.`secs`, buf)
+                Unit
+            }
+            is AccountSignInStepFfi.Done -> {
+                buf.putInt(2)
+                FfiConverterTypeAccountSignedIn.write(value.`signedIn`, buf)
+                Unit
+            }
+            is AccountSignInStepFfi.Ended -> {
+                buf.putInt(3)
+                FfiConverterString.write(value.`reason`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+
+
+sealed class AccountSigninFfiException: kotlin.Exception() {
+    
+    /**
+     * `code` is `AuthFlowError::code()` (`request_not_found`, `rate_limited`, `wrong_state`, …).
+     */
+    class Flow(
+        
+        val `code`: kotlin.String, 
+        
+        val `retryAfterSecs`: kotlin.ULong?
+        ) : AccountSigninFfiException() {
+        override val message
+            get() = "code=${ `code` }, retryAfterSecs=${ `retryAfterSecs` }"
+    }
+    
+    /**
+     * This device was removed from the account: remove the local account and keys.
+     */
+    class DeviceRevoked(
+        ) : AccountSigninFfiException() {
+        override val message
+            get() = ""
+    }
+    
+
+    
+
+
+    companion object ErrorHandler : UniffiRustCallStatusErrorHandler<AccountSigninFfiException> {
+        override fun lift(error_buf: RustBuffer.ByValue): AccountSigninFfiException = FfiConverterTypeAccountSigninFfiError.lift(error_buf)
+    }
+
+    
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAccountSigninFfiError : FfiConverterRustBuffer<AccountSigninFfiException> {
+    override fun read(buf: ByteBuffer): AccountSigninFfiException {
+        
+
+        return when(buf.getInt()) {
+            1 -> AccountSigninFfiException.Flow(
+                FfiConverterString.read(buf),
+                FfiConverterOptionalULong.read(buf),
+                )
+            2 -> AccountSigninFfiException.DeviceRevoked()
+            else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: AccountSigninFfiException): ULong {
+        return when(value) {
+            is AccountSigninFfiException.Flow -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.`code`)
+                + FfiConverterOptionalULong.allocationSize(value.`retryAfterSecs`)
+            )
+            is AccountSigninFfiException.DeviceRevoked -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+        }
+    }
+
+    override fun write(value: AccountSigninFfiException, buf: ByteBuffer) {
+        when(value) {
+            is AccountSigninFfiException.Flow -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.`code`, buf)
+                FfiConverterOptionalULong.write(value.`retryAfterSecs`, buf)
+                Unit
+            }
+            is AccountSigninFfiException.DeviceRevoked -> {
+                buf.putInt(2)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -38720,7 +44702,11 @@ sealed class DeviceRequestEventFfi: Disposable  {
      */
     data class Approved(
         val `sessionToken`: kotlin.String, 
-        val `masterKey`: uniffi.beebeeb_uniffi.MasterKeyHandle) : DeviceRequestEventFfi()
+        val `masterKey`: uniffi.beebeeb_uniffi.MasterKeyHandle, 
+        /**
+         * The name of the device that approved, ready to show, when the server says it. A hint, not proof.
+         */
+        val `approvedBy`: kotlin.String?) : DeviceRequestEventFfi()
         
     {
         
@@ -38746,7 +44732,8 @@ sealed class DeviceRequestEventFfi: Disposable  {
                 
     Disposable.destroy(
         this.`sessionToken`,
-        this.`masterKey`
+        this.`masterKey`,
+        this.`approvedBy`
     )
                 
             }
@@ -38775,6 +44762,7 @@ public object FfiConverterTypeDeviceRequestEventFfi : FfiConverterRustBuffer<Dev
             2 -> DeviceRequestEventFfi.Approved(
                 FfiConverterString.read(buf),
                 FfiConverterTypeMasterKeyHandle.read(buf),
+                FfiConverterOptionalString.read(buf),
                 )
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
         }
@@ -38796,6 +44784,7 @@ public object FfiConverterTypeDeviceRequestEventFfi : FfiConverterRustBuffer<Dev
                 4UL
                 + FfiConverterString.allocationSize(value.`sessionToken`)
                 + FfiConverterTypeMasterKeyHandle.allocationSize(value.`masterKey`)
+                + FfiConverterOptionalString.allocationSize(value.`approvedBy`)
             )
         }
     }
@@ -38813,6 +44802,7 @@ public object FfiConverterTypeDeviceRequestEventFfi : FfiConverterRustBuffer<Dev
                 buf.putInt(2)
                 FfiConverterString.write(value.`sessionToken`, buf)
                 FfiConverterTypeMasterKeyHandle.write(value.`masterKey`, buf)
+                FfiConverterOptionalString.write(value.`approvedBy`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -40777,6 +46767,82 @@ public object FfiConverterTypeInviteStepFfi : FfiConverterRustBuffer<InviteStepF
 
 
 
+sealed class KeyProofStepFfi {
+    
+    data class Send(
+        val `request`: uniffi.beebeeb_uniffi.AuthHttpRequest) : KeyProofStepFfi()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * The session is proven.
+     */
+    object Proven : KeyProofStepFfi()
+    
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeKeyProofStepFfi : FfiConverterRustBuffer<KeyProofStepFfi>{
+    override fun read(buf: ByteBuffer): KeyProofStepFfi {
+        return when(buf.getInt()) {
+            1 -> KeyProofStepFfi.Send(
+                FfiConverterTypeAuthHttpRequest.read(buf),
+                )
+            2 -> KeyProofStepFfi.Proven
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: KeyProofStepFfi) = when(value) {
+        is KeyProofStepFfi.Send -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterTypeAuthHttpRequest.allocationSize(value.`request`)
+            )
+        }
+        is KeyProofStepFfi.Proven -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+    }
+
+    override fun write(value: KeyProofStepFfi, buf: ByteBuffer) {
+        when(value) {
+            is KeyProofStepFfi.Send -> {
+                buf.putInt(1)
+                FfiConverterTypeAuthHttpRequest.write(value.`request`, buf)
+                Unit
+            }
+            is KeyProofStepFfi.Proven -> {
+                buf.putInt(2)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
 sealed class LinkStepFfi {
     
     data class Send(
@@ -40871,6 +46937,201 @@ public object FfiConverterTypeLinkStepFfi : FfiConverterRustBuffer<LinkStepFfi>{
 
 
 
+/**
+ * What to do after the end of a socket. Another session always ends the waiting.
+ */
+sealed class LiveNextFfi {
+    
+    /**
+     * Connect again after this wait, or sooner when the network changed or the app is used again.
+     */
+    data class ComeBack(
+        val `afterMs`: kotlin.ULong) : LiveNextFfi()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Signals were missed: the same, and read everything again.
+     */
+    data class ReadAgain(
+        val `afterMs`: kotlin.ULong) : LiveNextFfi()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * The server asked for this wait: nothing but another session makes it shorter.
+     */
+    data class Wait(
+        val `afterMs`: kotlin.ULong) : LiveNextFfi()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Connect only when the app is used again.
+     */
+    object WhenUsed : LiveNextFfi()
+    
+    
+    /**
+     * Ask `GET /api/v1/products` whether the session still stands; nothing connects before its answer. When it stands,
+     * connect after this wait. `install_refused`: then without the device id, until the install is registered again.
+     */
+    data class AskWho(
+        val `afterMs`: kotlin.ULong, 
+        val `installRefused`: kotlin.Boolean) : LiveNextFfi()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * There is no live socket here for this account. Stop; look again after this wait at the soonest.
+     */
+    data class NotThere(
+        val `afterMs`: kotlin.ULong) : LiveNextFfi()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLiveNextFfi : FfiConverterRustBuffer<LiveNextFfi>{
+    override fun read(buf: ByteBuffer): LiveNextFfi {
+        return when(buf.getInt()) {
+            1 -> LiveNextFfi.ComeBack(
+                FfiConverterULong.read(buf),
+                )
+            2 -> LiveNextFfi.ReadAgain(
+                FfiConverterULong.read(buf),
+                )
+            3 -> LiveNextFfi.Wait(
+                FfiConverterULong.read(buf),
+                )
+            4 -> LiveNextFfi.WhenUsed
+            5 -> LiveNextFfi.AskWho(
+                FfiConverterULong.read(buf),
+                FfiConverterBoolean.read(buf),
+                )
+            6 -> LiveNextFfi.NotThere(
+                FfiConverterULong.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: LiveNextFfi) = when(value) {
+        is LiveNextFfi.ComeBack -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterULong.allocationSize(value.`afterMs`)
+            )
+        }
+        is LiveNextFfi.ReadAgain -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterULong.allocationSize(value.`afterMs`)
+            )
+        }
+        is LiveNextFfi.Wait -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterULong.allocationSize(value.`afterMs`)
+            )
+        }
+        is LiveNextFfi.WhenUsed -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is LiveNextFfi.AskWho -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterULong.allocationSize(value.`afterMs`)
+                + FfiConverterBoolean.allocationSize(value.`installRefused`)
+            )
+        }
+        is LiveNextFfi.NotThere -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterULong.allocationSize(value.`afterMs`)
+            )
+        }
+    }
+
+    override fun write(value: LiveNextFfi, buf: ByteBuffer) {
+        when(value) {
+            is LiveNextFfi.ComeBack -> {
+                buf.putInt(1)
+                FfiConverterULong.write(value.`afterMs`, buf)
+                Unit
+            }
+            is LiveNextFfi.ReadAgain -> {
+                buf.putInt(2)
+                FfiConverterULong.write(value.`afterMs`, buf)
+                Unit
+            }
+            is LiveNextFfi.Wait -> {
+                buf.putInt(3)
+                FfiConverterULong.write(value.`afterMs`, buf)
+                Unit
+            }
+            is LiveNextFfi.WhenUsed -> {
+                buf.putInt(4)
+                Unit
+            }
+            is LiveNextFfi.AskWho -> {
+                buf.putInt(5)
+                FfiConverterULong.write(value.`afterMs`, buf)
+                FfiConverterBoolean.write(value.`installRefused`, buf)
+                Unit
+            }
+            is LiveNextFfi.NotThere -> {
+                buf.putInt(6)
+                FfiConverterULong.write(value.`afterMs`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
 
 enum class NetworkSignal {
     
@@ -40911,7 +47172,7 @@ public object FfiConverterTypeNetworkSignal: FfiConverterRustBuffer<NetworkSigna
 sealed class OffersFfiException: kotlin.Exception() {
     
     /**
-     * `code` is `bad_source`, `bad_products`, `bad_catalog` or `http`.
+     * `code` is `bad_source`, `bad_provider`, `bad_products`, `bad_catalog` or `http`.
      */
     class Offers(
         
@@ -41472,6 +47733,502 @@ public object FfiConverterTypePeerKeyExpectationFfi : FfiConverterRustBuffer<Pee
 
 
 
+
+
+sealed class RecordsFfiException: kotlin.Exception() {
+    
+    /**
+     * `code` is `RecordsError::code()` (`superseded`, `bad_state`, …), never anything of a record or an account.
+     */
+    class Records(
+        
+        val `code`: kotlin.String
+        ) : RecordsFfiException() {
+        override val message
+            get() = "code=${ `code` }"
+    }
+    
+
+    
+
+
+    companion object ErrorHandler : UniffiRustCallStatusErrorHandler<RecordsFfiException> {
+        override fun lift(error_buf: RustBuffer.ByValue): RecordsFfiException = FfiConverterTypeRecordsFfiError.lift(error_buf)
+    }
+
+    
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRecordsFfiError : FfiConverterRustBuffer<RecordsFfiException> {
+    override fun read(buf: ByteBuffer): RecordsFfiException {
+        
+
+        return when(buf.getInt()) {
+            1 -> RecordsFfiException.Records(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: RecordsFfiException): ULong {
+        return when(value) {
+            is RecordsFfiException.Records -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.`code`)
+            )
+        }
+    }
+
+    override fun write(value: RecordsFfiException, buf: ByteBuffer) {
+        when(value) {
+            is RecordsFfiException.Records -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.`code`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+
+}
+
+
+
+
+
+/**
+ * What a [`RecordsMerger`] that fails gives: "cannot", the same as `nil`.
+ */
+sealed class RecordsMergeException: kotlin.Exception() {
+    
+    class Cannot(
+        ) : RecordsMergeException() {
+        override val message
+            get() = ""
+    }
+    
+
+    
+
+
+    companion object ErrorHandler : UniffiRustCallStatusErrorHandler<RecordsMergeException> {
+        override fun lift(error_buf: RustBuffer.ByValue): RecordsMergeException = FfiConverterTypeRecordsMergeError.lift(error_buf)
+    }
+
+    
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRecordsMergeError : FfiConverterRustBuffer<RecordsMergeException> {
+    override fun read(buf: ByteBuffer): RecordsMergeException {
+        
+
+        return when(buf.getInt()) {
+            1 -> RecordsMergeException.Cannot()
+            else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: RecordsMergeException): ULong {
+        return when(value) {
+            is RecordsMergeException.Cannot -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+        }
+    }
+
+    override fun write(value: RecordsMergeException, buf: ByteBuffer) {
+        when(value) {
+            is RecordsMergeException.Cannot -> {
+                buf.putInt(1)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+
+}
+
+
+
+sealed class RecordsOutcome {
+    
+    object UpToDate : RecordsOutcome()
+    
+    
+    /**
+     * Read, but may not write (`product_not_enabled`, `account_frozen`). What was not sent waits.
+     */
+    data class ReadOnly(
+        val `code`: kotlin.String) : RecordsOutcome()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * May not even read.
+     */
+    data class Refused(
+        val `code`: kotlin.String) : RecordsOutcome()
+        
+    {
+        
+
+        companion object
+    }
+    
+    object SignedOut : RecordsOutcome()
+    
+    
+    /**
+     * Another device emptied the account: ask the person, then `records_answer_emptied`. Nothing was sent.
+     */
+    data class EmptiedElsewhere(
+        val `missing`: kotlin.UInt) : RecordsOutcome()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * This device asked to empty the account to stop using it, no answer came, and it was emptied: `records_start_over`.
+     * Nothing was sent, also when another device filled it again.
+     */
+    object Emptied : RecordsOutcome()
+    
+    
+    /**
+     * The account is full; what is waiting stays here.
+     */
+    object LimitReached : RecordsOutcome()
+    
+    
+    /**
+     * Nothing on the account opens with this key. Nothing was sent.
+     */
+    object KeyChanged : RecordsOutcome()
+    
+    
+    object Offline : RecordsOutcome()
+    
+    
+    data class Trouble(
+        val `code`: kotlin.String) : RecordsOutcome()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRecordsOutcome : FfiConverterRustBuffer<RecordsOutcome>{
+    override fun read(buf: ByteBuffer): RecordsOutcome {
+        return when(buf.getInt()) {
+            1 -> RecordsOutcome.UpToDate
+            2 -> RecordsOutcome.ReadOnly(
+                FfiConverterString.read(buf),
+                )
+            3 -> RecordsOutcome.Refused(
+                FfiConverterString.read(buf),
+                )
+            4 -> RecordsOutcome.SignedOut
+            5 -> RecordsOutcome.EmptiedElsewhere(
+                FfiConverterUInt.read(buf),
+                )
+            6 -> RecordsOutcome.Emptied
+            7 -> RecordsOutcome.LimitReached
+            8 -> RecordsOutcome.KeyChanged
+            9 -> RecordsOutcome.Offline
+            10 -> RecordsOutcome.Trouble(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: RecordsOutcome) = when(value) {
+        is RecordsOutcome.UpToDate -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is RecordsOutcome.ReadOnly -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`code`)
+            )
+        }
+        is RecordsOutcome.Refused -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`code`)
+            )
+        }
+        is RecordsOutcome.SignedOut -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is RecordsOutcome.EmptiedElsewhere -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`missing`)
+            )
+        }
+        is RecordsOutcome.Emptied -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is RecordsOutcome.LimitReached -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is RecordsOutcome.KeyChanged -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is RecordsOutcome.Offline -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is RecordsOutcome.Trouble -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`code`)
+            )
+        }
+    }
+
+    override fun write(value: RecordsOutcome, buf: ByteBuffer) {
+        when(value) {
+            is RecordsOutcome.UpToDate -> {
+                buf.putInt(1)
+                Unit
+            }
+            is RecordsOutcome.ReadOnly -> {
+                buf.putInt(2)
+                FfiConverterString.write(value.`code`, buf)
+                Unit
+            }
+            is RecordsOutcome.Refused -> {
+                buf.putInt(3)
+                FfiConverterString.write(value.`code`, buf)
+                Unit
+            }
+            is RecordsOutcome.SignedOut -> {
+                buf.putInt(4)
+                Unit
+            }
+            is RecordsOutcome.EmptiedElsewhere -> {
+                buf.putInt(5)
+                FfiConverterUInt.write(value.`missing`, buf)
+                Unit
+            }
+            is RecordsOutcome.Emptied -> {
+                buf.putInt(6)
+                Unit
+            }
+            is RecordsOutcome.LimitReached -> {
+                buf.putInt(7)
+                Unit
+            }
+            is RecordsOutcome.KeyChanged -> {
+                buf.putInt(8)
+                Unit
+            }
+            is RecordsOutcome.Offline -> {
+                buf.putInt(9)
+                Unit
+            }
+            is RecordsOutcome.Trouble -> {
+                buf.putInt(10)
+                FfiConverterString.write(value.`code`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+sealed class RecordsStep {
+    
+    /**
+     * Send it with the session of this run's account, then `answer`, or `failed` when no answer came. Another account is
+     * signed in by now, or nobody: do not send it, drop the run. Look every time, also after a `Wait`.
+     */
+    data class Send(
+        val `request`: uniffi.beebeeb_uniffi.AuthHttpRequest) : RecordsStep()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Read the state and these rows (nil: all rows of this account and product), `commit`, write, then `stored`.
+     */
+    data class Store(
+        val `ids`: List<kotlin.String>?) : RecordsStep()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Wait(
+        val `seconds`: kotlin.UInt) : RecordsStep()
+        
+    {
+        
+
+        companion object
+    }
+    
+    data class Done(
+        val `report`: uniffi.beebeeb_uniffi.RecordsReport) : RecordsStep()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRecordsStep : FfiConverterRustBuffer<RecordsStep>{
+    override fun read(buf: ByteBuffer): RecordsStep {
+        return when(buf.getInt()) {
+            1 -> RecordsStep.Send(
+                FfiConverterTypeAuthHttpRequest.read(buf),
+                )
+            2 -> RecordsStep.Store(
+                FfiConverterOptionalSequenceString.read(buf),
+                )
+            3 -> RecordsStep.Wait(
+                FfiConverterUInt.read(buf),
+                )
+            4 -> RecordsStep.Done(
+                FfiConverterTypeRecordsReport.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: RecordsStep) = when(value) {
+        is RecordsStep.Send -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterTypeAuthHttpRequest.allocationSize(value.`request`)
+            )
+        }
+        is RecordsStep.Store -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterOptionalSequenceString.allocationSize(value.`ids`)
+            )
+        }
+        is RecordsStep.Wait -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`seconds`)
+            )
+        }
+        is RecordsStep.Done -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterTypeRecordsReport.allocationSize(value.`report`)
+            )
+        }
+    }
+
+    override fun write(value: RecordsStep, buf: ByteBuffer) {
+        when(value) {
+            is RecordsStep.Send -> {
+                buf.putInt(1)
+                FfiConverterTypeAuthHttpRequest.write(value.`request`, buf)
+                Unit
+            }
+            is RecordsStep.Store -> {
+                buf.putInt(2)
+                FfiConverterOptionalSequenceString.write(value.`ids`, buf)
+                Unit
+            }
+            is RecordsStep.Wait -> {
+                buf.putInt(3)
+                FfiConverterUInt.write(value.`seconds`, buf)
+                Unit
+            }
+            is RecordsStep.Done -> {
+                buf.putInt(4)
+                FfiConverterTypeRecordsReport.write(value.`report`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
 sealed class RecoveredFfi: Disposable  {
     
     /**
@@ -41488,7 +48245,14 @@ sealed class RecoveredFfi: Disposable  {
     }
     
     /**
-     * The password changed; a normal sign-in comes next (two-factor on, or an older server).
+     * The password changed and two-factor is on: call `verify_request(code)`.
+     */
+    object SecondFactor : RecoveredFfi()
+    
+    
+    /**
+     * The password changed; a normal sign-in comes next (an older server, or a request that was sent
+     * without its `capabilities`).
      */
     object SignInRequired : RecoveredFfi()
     
@@ -41505,6 +48269,8 @@ sealed class RecoveredFfi: Disposable  {
         this.`masterKey`
     )
                 
+            }
+            is RecoveredFfi.SecondFactor -> {// Nothing to destroy
             }
             is RecoveredFfi.SignInRequired -> {// Nothing to destroy
             }
@@ -41529,7 +48295,8 @@ public object FfiConverterTypeRecoveredFfi : FfiConverterRustBuffer<RecoveredFfi
                 FfiConverterString.read(buf),
                 FfiConverterTypeMasterKeyHandle.read(buf),
                 )
-            2 -> RecoveredFfi.SignInRequired
+            2 -> RecoveredFfi.SecondFactor
+            3 -> RecoveredFfi.SignInRequired
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
         }
     }
@@ -41541,6 +48308,12 @@ public object FfiConverterTypeRecoveredFfi : FfiConverterRustBuffer<RecoveredFfi
                 4UL
                 + FfiConverterString.allocationSize(value.`sessionToken`)
                 + FfiConverterTypeMasterKeyHandle.allocationSize(value.`masterKey`)
+            )
+        }
+        is RecoveredFfi.SecondFactor -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
             )
         }
         is RecoveredFfi.SignInRequired -> {
@@ -41559,8 +48332,12 @@ public object FfiConverterTypeRecoveredFfi : FfiConverterRustBuffer<RecoveredFfi
                 FfiConverterTypeMasterKeyHandle.write(value.`masterKey`, buf)
                 Unit
             }
-            is RecoveredFfi.SignInRequired -> {
+            is RecoveredFfi.SecondFactor -> {
                 buf.putInt(2)
+                Unit
+            }
+            is RecoveredFfi.SignInRequired -> {
+                buf.putInt(3)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -42226,6 +49003,70 @@ public object FfiConverterTypeServiceErrorKind: FfiConverterRustBuffer<ServiceEr
 
 
 /**
+ * What the app does with its session after an answer.
+ */
+
+enum class SessionAnswerFfi {
+    
+    /**
+     * Nothing about the session: it stays.
+     */
+    FINE,
+    /**
+     * Somebody signed this device out: the app may clear what it keeps of the account.
+     */
+    REVOKED,
+    /**
+     * The session is over: keep the key and the data, and ask for a new sign-in. After a request that
+     * carried a password, a code or another proof it can also be that proof: ask who is signed in first.
+     */
+    ENDED,
+    /**
+     * A 401 that does not say what it is about: ask who is signed in.
+     */
+    ASK_WHO,
+    /**
+     * The account is frozen. The session stays.
+     */
+    FROZEN,
+    /**
+     * The account is suspended. Nothing is cleared.
+     */
+    SUSPENDED,
+    /**
+     * The account was deleted.
+     */
+    DELETED;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSessionAnswerFfi: FfiConverterRustBuffer<SessionAnswerFfi> {
+    override fun read(buf: ByteBuffer) = try {
+        SessionAnswerFfi.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: SessionAnswerFfi) = 4UL
+
+    override fun write(value: SessionAnswerFfi, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
  * What to do with an interrupted upload session — see
  * [`ChunkEncryptorHandle::resume_policy`] (task 1908 round 3).
  */
@@ -42262,6 +49103,103 @@ public object FfiConverterTypeSessionResumeAction: FfiConverterRustBuffer<Sessio
 
     override fun write(value: SessionResumeAction, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+sealed class SetPasswordDoneFfi {
+    
+    /**
+     * Signed in with the new password: store the session token, then drop it.
+     */
+    data class SignedIn(
+        val `sessionToken`: kotlin.String) : SetPasswordDoneFfi()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * The password changed and two-factor is on: call `verify_request(code)`.
+     */
+    object SecondFactor : SetPasswordDoneFfi()
+    
+    
+    /**
+     * The password changed; a normal sign-in comes next (an older server, or a request that was sent
+     * without its `capabilities`).
+     */
+    object SignInRequired : SetPasswordDoneFfi()
+    
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSetPasswordDoneFfi : FfiConverterRustBuffer<SetPasswordDoneFfi>{
+    override fun read(buf: ByteBuffer): SetPasswordDoneFfi {
+        return when(buf.getInt()) {
+            1 -> SetPasswordDoneFfi.SignedIn(
+                FfiConverterString.read(buf),
+                )
+            2 -> SetPasswordDoneFfi.SecondFactor
+            3 -> SetPasswordDoneFfi.SignInRequired
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: SetPasswordDoneFfi) = when(value) {
+        is SetPasswordDoneFfi.SignedIn -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`sessionToken`)
+            )
+        }
+        is SetPasswordDoneFfi.SecondFactor -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is SetPasswordDoneFfi.SignInRequired -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+    }
+
+    override fun write(value: SetPasswordDoneFfi, buf: ByteBuffer) {
+        when(value) {
+            is SetPasswordDoneFfi.SignedIn -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.`sessionToken`, buf)
+                Unit
+            }
+            is SetPasswordDoneFfi.SecondFactor -> {
+                buf.putInt(2)
+                Unit
+            }
+            is SetPasswordDoneFfi.SignInRequired -> {
+                buf.putInt(3)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
     }
 }
 
@@ -42556,7 +49494,8 @@ sealed class StepUpStepFfi {
     }
     
     /**
-     * The token is held inside; `attach_confirm_token` puts it on the consuming request.
+     * The token is held inside, for one request: `attach_confirm_token`, `attach_confirm_token_to`
+     * or `take_confirm_token`.
      */
     object Confirmed : StepUpStepFfi()
     
@@ -43426,6 +50365,82 @@ public object FfiConverterTypePlatformTransferCancellerCallback: FfiConverterCal
 
 
 
+/**
+ * The app's own rule for a record that both sides changed. Called inside [`RecordsRun::commit`], so inside the app's
+ * transaction: do not start another one here, and do not call the run (it answers `wrong_order` meanwhile).
+ */
+public interface RecordsMerger {
+    
+    /**
+     * Bytes in which nothing of either side is lost. `base` is what both started from; nil when that is not known.
+     * Nil or an error as the answer: "cannot" (a newer app wrote it); both stay where they are and the row waits.
+     */
+    fun `merge`(`id`: kotlin.String, `base`: kotlin.ByteArray?, `mine`: kotlin.ByteArray, `theirs`: kotlin.ByteArray): kotlin.ByteArray?
+    
+    companion object
+}
+
+
+
+// Put the implementation in an object so we don't pollute the top-level namespace
+internal object uniffiCallbackInterfaceRecordsMerger {
+    internal object `merge`: UniffiCallbackInterfaceRecordsMergerMethod0 {
+        override fun callback(`uniffiHandle`: Long,`id`: RustBuffer.ByValue,`base`: RustBuffer.ByValue,`mine`: RustBuffer.ByValue,`theirs`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeRecordsMerger.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`merge`(
+                    FfiConverterString.lift(`id`),
+                    FfiConverterOptionalByteArray.lift(`base`),
+                    FfiConverterByteArray.lift(`mine`),
+                    FfiConverterByteArray.lift(`theirs`),
+                )
+            }
+            val writeReturn = { value: kotlin.ByteArray? -> uniffiOutReturn.setValue(FfiConverterOptionalByteArray.lower(value)) }
+            uniffiTraitInterfaceCallWithError(
+                uniffiCallStatus,
+                makeCall,
+                writeReturn,
+                { e: RecordsMergeException -> FfiConverterTypeRecordsMergeError.lower(e) }
+            )
+        }
+    }
+
+    internal object uniffiFree: UniffiCallbackInterfaceFree {
+        override fun callback(handle: Long) {
+            FfiConverterTypeRecordsMerger.handleMap.remove(handle)
+        }
+    }
+
+    internal object uniffiClone: UniffiCallbackInterfaceClone {
+        override fun callback(handle: Long): Long {
+            return FfiConverterTypeRecordsMerger.handleMap.clone(handle)
+        }
+    }
+
+    internal var vtable = UniffiVTableCallbackInterfaceRecordsMerger.UniffiByValue(
+        uniffiFree,
+        uniffiClone,
+        `merge`,
+    )
+
+    // Registers the foreign callback with the Rust side.
+    // This method is generated for each callback interface.
+    internal fun register(lib: UniffiLib) {
+        lib.uniffi_beebeeb_uniffi_fn_init_callback_vtable_recordsmerger(vtable)
+    }
+}
+
+/**
+ * The ffiConverter which transforms the Callbacks in to handles to pass to Rust.
+ *
+ * @suppress
+ */
+public object FfiConverterTypeRecordsMerger: FfiConverterCallbackInterface<RecordsMerger>()
+
+
+
+
+
 public interface SecretStoreCallback {
     
     /**
@@ -43844,6 +50859,38 @@ public object FfiConverterOptionalTypeFileKeyHandle: FfiConverterRustBuffer<File
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeMasterKeyHandle: FfiConverterRustBuffer<MasterKeyHandle?> {
+    override fun read(buf: ByteBuffer): MasterKeyHandle? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeMasterKeyHandle.read(buf)
+    }
+
+    override fun allocationSize(value: MasterKeyHandle?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeMasterKeyHandle.allocationSize(value)
+        }
+    }
+
+    override fun write(value: MasterKeyHandle?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeMasterKeyHandle.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeWriteTargetHandle: FfiConverterRustBuffer<WriteTargetHandle?> {
     override fun read(buf: ByteBuffer): WriteTargetHandle? {
         if (buf.get().toInt() == 0) {
@@ -44058,6 +51105,38 @@ public object FfiConverterOptionalTypeAuthHttpRequest: FfiConverterRustBuffer<Au
         } else {
             buf.put(1)
             FfiConverterTypeAuthHttpRequest.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeAuthHttpResponse: FfiConverterRustBuffer<AuthHttpResponse?> {
+    override fun read(buf: ByteBuffer): AuthHttpResponse? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeAuthHttpResponse.read(buf)
+    }
+
+    override fun allocationSize(value: AuthHttpResponse?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeAuthHttpResponse.allocationSize(value)
+        }
+    }
+
+    override fun write(value: AuthHttpResponse?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeAuthHttpResponse.write(value, buf)
         }
     }
 }
@@ -44452,6 +51531,70 @@ public object FfiConverterOptionalTypeFileProviderItemData: FfiConverterRustBuff
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeLiveFrameFfi: FfiConverterRustBuffer<LiveFrameFfi?> {
+    override fun read(buf: ByteBuffer): LiveFrameFfi? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeLiveFrameFfi.read(buf)
+    }
+
+    override fun allocationSize(value: LiveFrameFfi?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeLiveFrameFfi.allocationSize(value)
+        }
+    }
+
+    override fun write(value: LiveFrameFfi?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeLiveFrameFfi.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeLiveRequestFfi: FfiConverterRustBuffer<LiveRequestFfi?> {
+    override fun read(buf: ByteBuffer): LiveRequestFfi? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeLiveRequestFfi.read(buf)
+    }
+
+    override fun allocationSize(value: LiveRequestFfi?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeLiveRequestFfi.allocationSize(value)
+        }
+    }
+
+    override fun write(value: LiveRequestFfi?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeLiveRequestFfi.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypePasskeyPromptResult: FfiConverterRustBuffer<PasskeyPromptResult?> {
     override fun read(buf: ByteBuffer): PasskeyPromptResult? {
         if (buf.get().toInt() == 0) {
@@ -44506,6 +51649,38 @@ public object FfiConverterOptionalTypeRequestRenameTarget: FfiConverterRustBuffe
         } else {
             buf.put(1)
             FfiConverterTypeRequestRenameTarget.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeSignupCreatedFfi: FfiConverterRustBuffer<SignupCreatedFfi?> {
+    override fun read(buf: ByteBuffer): SignupCreatedFfi? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeSignupCreatedFfi.read(buf)
+    }
+
+    override fun allocationSize(value: SignupCreatedFfi?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeSignupCreatedFfi.allocationSize(value)
+        }
+    }
+
+    override fun write(value: SignupCreatedFfi?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeSignupCreatedFfi.write(value, buf)
         }
     }
 }
@@ -44602,6 +51777,70 @@ public object FfiConverterOptionalTypeBreachVerdictDto: FfiConverterRustBuffer<B
         } else {
             buf.put(1)
             FfiConverterTypeBreachVerdictDto.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeRecoveredFfi: FfiConverterRustBuffer<RecoveredFfi?> {
+    override fun read(buf: ByteBuffer): RecoveredFfi? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeRecoveredFfi.read(buf)
+    }
+
+    override fun allocationSize(value: RecoveredFfi?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeRecoveredFfi.allocationSize(value)
+        }
+    }
+
+    override fun write(value: RecoveredFfi?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeRecoveredFfi.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeSetPasswordDoneFfi: FfiConverterRustBuffer<SetPasswordDoneFfi?> {
+    override fun read(buf: ByteBuffer): SetPasswordDoneFfi? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeSetPasswordDoneFfi.read(buf)
+    }
+
+    override fun allocationSize(value: SetPasswordDoneFfi?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeSetPasswordDoneFfi.allocationSize(value)
+        }
+    }
+
+    override fun write(value: SetPasswordDoneFfi?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeSetPasswordDoneFfi.write(value, buf)
         }
     }
 }
@@ -44730,6 +51969,38 @@ public object FfiConverterOptionalSequenceTypeBackupManifestRecordData: FfiConve
         } else {
             buf.put(1)
             FfiConverterSequenceTypeBackupManifestRecordData.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeSecretBytes: FfiConverterRustBuffer<SecretBytes?> {
+    override fun read(buf: ByteBuffer): SecretBytes? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeSecretBytes.read(buf)
+    }
+
+    override fun allocationSize(value: SecretBytes?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeSecretBytes.allocationSize(value)
+        }
+    }
+
+    override fun write(value: SecretBytes?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeSecretBytes.write(value, buf)
         }
     }
 }
@@ -46004,6 +53275,34 @@ public object FfiConverterSequenceTypePendingDeviceLinkData: FfiConverterRustBuf
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeRecordRow: FfiConverterRustBuffer<List<RecordRow>> {
+    override fun read(buf: ByteBuffer): List<RecordRow> {
+        val len = buf.getInt()
+        return List<RecordRow>(len) {
+            FfiConverterTypeRecordRow.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<RecordRow>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeRecordRow.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<RecordRow>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeRecordRow.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeSearchFileEntry: FfiConverterRustBuffer<List<SearchFileEntry>> {
     override fun read(buf: ByteBuffer): List<SearchFileEntry> {
         val len = buf.getInt()
@@ -46050,6 +53349,34 @@ public object FfiConverterSequenceTypeSearchResultData: FfiConverterRustBuffer<L
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeSearchResultData.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeSecurityCheckFfi: FfiConverterRustBuffer<List<SecurityCheckFfi>> {
+    override fun read(buf: ByteBuffer): List<SecurityCheckFfi> {
+        val len = buf.getInt()
+        return List<SecurityCheckFfi>(len) {
+            FfiConverterTypeSecurityCheckFfi.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<SecurityCheckFfi>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeSecurityCheckFfi.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<SecurityCheckFfi>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeSecurityCheckFfi.write(it, buf)
         }
     }
 }
@@ -46939,6 +54266,106 @@ public typealias FfiConverterTypeSecretString = FfiConverterString
     
 
         /**
+         * The master key out of the password copy. None: the server has no copy, or does not release it
+         * now. `password_wrap_unreadable`: the copy does not open with this password. Slow (one Argon2id
+         * run) when there is a copy: call it off the main thread.
+         */
+    @Throws(AuthFlowFfiException::class) fun `passwordWrapOpen`(`response`: AuthHttpResponse, `password`: kotlin.String, `accountId`: kotlin.String): MasterKeyHandle? {
+            return FfiConverterOptionalTypeMasterKeyHandle.lift(
+    uniffiRustCallWithError(AuthFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_password_wrap_open(
+    
+        FfiConverterTypeAuthHttpResponse.lower(`response`),FfiConverterString.lower(`password`),FfiConverterString.lower(`accountId`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Asks for the password copy, soon after a password sign-in. The answer goes to `password_wrap_open`.
+         */ fun `passwordWrapRequest`(): AuthHttpRequest {
+            return FfiConverterTypeAuthHttpRequest.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_password_wrap_request(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * The record of a new app PIN (4 to 12 digits), for the system's own key store. Slow on purpose:
+         * call it off the main thread.
+         */
+    @Throws(CryptoException::class) fun `appPinHash`(`pin`: kotlin.String): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_app_pin_hash(
+    
+        FfiConverterString.lower(`pin`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Whether `pin` is the PIN of the record `hash`. An error is not a wrong PIN: `InvalidInput` is a
+         * record that cannot be read, `Kdf` a phone without enough free memory. Slow on purpose.
+         */
+    @Throws(CryptoException::class) fun `appPinMatches`(`pin`: kotlin.String, `hash`: kotlin.ByteArray): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_app_pin_matches(
+    
+        FfiConverterString.lower(`pin`),FfiConverterByteArray.lower(`hash`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * How long to wait after this many wrong PINs in a row, in milliseconds, counted from the last one.
+         */ fun `appPinWaitMs`(`failures`: kotlin.UInt): kotlin.ULong {
+            return FfiConverterULong.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_app_pin_wait_ms(
+    
+        FfiConverterUInt.lower(`failures`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Whether `word` is one of the words a master key is made of: spaces around it and capitals do
+         * not matter. The start of a word is not a word.
+         */ fun `isMasterKeyWord`(`word`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_is_master_key_word(
+    
+        FfiConverterString.lower(`word`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Whether an answer is 401 `device_revoked`, for the app's transport to check on every signed-in
+         * call. Any other 401, a 5xx or no network keeps everything on the device.
+         */ fun `accountSigninIsDeviceRevoked`(`status`: kotlin.UShort, `bodyJson`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_account_signin_is_device_revoked(
+    
+        FfiConverterUShort.lower(`status`),FfiConverterString.lower(`bodyJson`),_status)
+}
+    )
+    }
+    
+
+        /**
          * A count as the archive words show it (`1,234`).
          */ fun `archiveCountLabel`(`n`: kotlin.ULong): kotlin.String {
             return FfiConverterString.lift(
@@ -46989,6 +54416,59 @@ public typealias FfiConverterTypeSecretString = FfiConverterString
     UniffiLib.uniffi_beebeeb_uniffi_fn_func_archive_text(
     
         FfiConverterString.lower(`key`),FfiConverterSequenceTypeArchiveTextArg.lower(`args`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Whether "Sign in" can be pressed: the email looks like an address and there is a password.
+         */ fun `authCanSubmit`(`email`: kotlin.String, `passwordLen`: kotlin.UInt): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_auth_can_submit(
+    
+        FfiConverterString.lower(`email`),FfiConverterUInt.lower(`passwordLen`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Where a device that asks opens its socket, relative to the API base.
+         */ fun `deviceSocketPath`(): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_device_socket_path(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * Whether a scanned text is the QR of a device that asks to be signed in, on one of the web app's own
+         * addresses (`https://<host>`, without a slash at the end). A yes opens the page where the code is typed.
+         */ fun `isDeviceRequestQr`(`text`: kotlin.String, `appOrigins`: List<kotlin.String>): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_is_device_request_qr(
+    
+        FfiConverterString.lower(`text`),FfiConverterSequenceString.lower(`appOrigins`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * A network address in short (`203.0.113.x`), empty for a text that is no address.
+         */ fun `maskedAddress`(`address`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_masked_address(
+    
+        FfiConverterString.lower(`address`),_status)
 }
     )
     }
@@ -47449,15 +54929,17 @@ public typealias FfiConverterTypeSecretString = FfiConverterString
 
         /**
          * Merge a catalog with the store's products. `source` is "default", "cache" or "server";
-         * `app` is the app id (`pass-ios`, `mobile-ios`); `store_products_json` is a JSON array of
-         * `{product_id, price, currency, display_price, trial_days}`. Returns the Offers JSON.
+         * `app` is the app id (`pass-ios`, `mobile-ios`); `provider` is the store, "apple" or
+         * "google_play"; `store_products_json` is a JSON array of
+         * `{product_id, price, currency, display_price, trial_days}`. Returns the Offers JSON. An app
+         * without products in that store gets every plan, with `periods` empty and `available` false.
          */
-    @Throws(OffersFfiException::class) fun `offersMerge`(`catalogJson`: kotlin.String, `source`: kotlin.String, `app`: kotlin.String, `storeProductsJson`: kotlin.String): kotlin.String {
+    @Throws(OffersFfiException::class) fun `offersMerge`(`catalogJson`: kotlin.String, `source`: kotlin.String, `app`: kotlin.String, `provider`: kotlin.String, `storeProductsJson`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(OffersFfiException) { _status ->
     UniffiLib.uniffi_beebeeb_uniffi_fn_func_offers_merge(
     
-        FfiConverterString.lower(`catalogJson`),FfiConverterString.lower(`source`),FfiConverterString.lower(`app`),FfiConverterString.lower(`storeProductsJson`),_status)
+        FfiConverterString.lower(`catalogJson`),FfiConverterString.lower(`source`),FfiConverterString.lower(`app`),FfiConverterString.lower(`provider`),FfiConverterString.lower(`storeProductsJson`),_status)
 }
     )
     }
@@ -47492,6 +54974,36 @@ public typealias FfiConverterTypeSecretString = FfiConverterString
     
 
         /**
+         * `AssertionStart` JSON + the platform's response in the JSON of the web standard → `login-finish` body. The passkey's
+         * PRF output stays out of it.
+         */
+    @Throws(CryptoException::class) fun `passkeyAssertionFinishFromJson`(`startJson`: kotlin.String, `responseJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_passkey_assertion_finish_from_json(
+    
+        FfiConverterString.lower(`startJson`),FfiConverterString.lower(`responseJson`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * `AssertionStart` JSON (from [`passkey_parse_assertion_start`]) → the options in the JSON of the web standard, for a
+         * platform that takes that text. They ask for the PRF output that opens the escrow.
+         */
+    @Throws(CryptoException::class) fun `passkeyAssertionOptionsJson`(`startJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_passkey_assertion_options_json(
+    
+        FfiConverterString.lower(`startJson`),_status)
+}
+    )
+    }
+    
+
+        /**
          * The `vault-key-escrow` body for a credential id and a blob from [`passkey_wrap_vault_key`].
          */ fun `passkeyEscrowBody`(`credentialId`: kotlin.ByteArray, `blob`: kotlin.ByteArray): kotlin.String {
             return FfiConverterString.lift(
@@ -47512,6 +55024,21 @@ public typealias FfiConverterTypeSecretString = FfiConverterString
     UniffiLib.uniffi_beebeeb_uniffi_fn_func_passkey_hmac_secret_salt(
     
         _status)
+}
+    )
+    }
+    
+
+        /**
+         * The master key from the same response and the answer of `GET /api/v1/auth/vault-key-escrow/{id}`. None when the
+         * passkey gave no PRF output or the answer holds no escrow (a 404); `passkey_vault_unwrap_failed` when it does not open.
+         */
+    @Throws(CryptoException::class) fun `passkeyOpenFromJson`(`responseJson`: kotlin.String, `escrowAnswerJson`: kotlin.String): MasterKeyHandle? {
+            return FfiConverterOptionalTypeMasterKeyHandle.lift(
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_passkey_open_from_json(
+    
+        FfiConverterString.lower(`responseJson`),FfiConverterString.lower(`escrowAnswerJson`),_status)
 }
     )
     }
@@ -47617,6 +55144,118 @@ public typealias FfiConverterTypeSecretString = FfiConverterString
     
 
         /**
+         * After the answer to `records_wipe_request`, over all rows. `send_again`: everything of this device goes up again
+         * with the next run; otherwise as `records_start_over`. `resync_required`: another device was first and nothing was
+         * removed; start a run.
+         */
+    @Throws(RecordsFfiException::class) fun `recordsAfterWipe`(`accountId`: kotlin.String, `product`: kotlin.String, `masterKey`: MasterKeyHandle, `state`: kotlin.ByteArray?, `rows`: List<RecordRow>, `response`: AuthHttpResponse, `sendAgain`: kotlin.Boolean): RecordsCommit {
+            return FfiConverterTypeRecordsCommit.lift(
+    uniffiRustCallWithError(RecordsFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_records_after_wipe(
+    
+        FfiConverterString.lower(`accountId`),FfiConverterString.lower(`product`),FfiConverterTypeMasterKeyHandle.lower(`masterKey`),FfiConverterOptionalByteArray.lower(`state`),FfiConverterSequenceTypeRecordRow.lower(`rows`),FfiConverterTypeAuthHttpResponse.lower(`response`),FfiConverterBoolean.lower(`sendAgain`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The person's answer to `EmptiedElsewhere`, over all rows. `send_again` false: remove here what was removed there
+         * (own unsent changes stay).
+         */
+    @Throws(RecordsFfiException::class) fun `recordsAnswerEmptied`(`state`: kotlin.ByteArray?, `rows`: List<RecordRow>, `sendAgain`: kotlin.Boolean): RecordsCommit {
+            return FfiConverterTypeRecordsCommit.lift(
+    uniffiRustCallWithError(RecordsFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_records_answer_emptied(
+    
+        FfiConverterOptionalByteArray.lower(`state`),FfiConverterSequenceTypeRecordRow.lower(`rows`),FfiConverterBoolean.lower(`sendAgain`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Whether `records.changed` with this revision tells this device something new.
+         */ fun `recordsBehind`(`state`: kotlin.ByteArray?, `revision`: kotlin.Long): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_records_behind(
+    
+        FfiConverterOptionalByteArray.lower(`state`),FfiConverterLong.lower(`revision`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The longest body a record can have.
+         */ fun `recordsMaxBodyBytes`(): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_records_max_body_bytes(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * The id of a new record. Never use the id of a deleted record again.
+         */ fun `recordsNewId`(): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_records_new_id(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * The account does not have this row as it is now. True as well for an id that is not one: such a row is never sent.
+         */ fun `recordsRowWaiting`(`row`: RecordRow): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_records_row_waiting(
+    
+        FfiConverterTypeRecordRow.lower(`row`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Forget the account and keep every body. A row whose id is not one was never on an account and is left as it is.
+         */ fun `recordsStartOver`(`rows`: List<RecordRow>): RecordsCommit {
+            return FfiConverterTypeRecordsCommit.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_records_start_over(
+    
+        FfiConverterSequenceTypeRecordRow.lower(`rows`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Remove everything of this product from the account, as the last complete run saw it. The token comes from the
+         * step-up. Store the state first, then send the request. `bad_state`: no complete run yet. `send_again` is the same here
+         * and in `records_after_wipe`.
+         */
+    @Throws(RecordsFfiException::class) fun `recordsWipeRequest`(`product`: kotlin.String, `state`: kotlin.ByteArray?, `sendAgain`: kotlin.Boolean, `confirmToken`: kotlin.String): RecordsWipe {
+            return FfiConverterTypeRecordsWipe.lift(
+    uniffiRustCallWithError(RecordsFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_records_wipe_request(
+    
+        FfiConverterString.lower(`product`),FfiConverterOptionalByteArray.lower(`state`),FfiConverterBoolean.lower(`sendAgain`),FfiConverterString.lower(`confirmToken`),_status)
+}
+    )
+    }
+    
+
+        /**
          * Mint a guest (F) item id with NO master key (task 2275 §15). The anonymous
          * uploader path uses this; the id is a canonical RFC 9562 UUID v8.
          */
@@ -47626,6 +55265,35 @@ public typealias FfiConverterTypeSecretString = FfiConverterString
     UniffiLib.uniffi_beebeeb_uniffi_fn_func_mint_guest_item_id(
     
         _status)
+}
+    )
+    }
+    
+
+        /**
+         * The checks in the answer to `GET /api/v1/account/security-score`. One the server does not know is
+         * not in the list, so an empty list is no score, not a score of nothing.
+         */
+    @Throws(AccountFlowFfiException::class) fun `securityChecks`(`response`: AuthHttpResponse): List<SecurityCheckFfi> {
+            return FfiConverterSequenceTypeSecurityCheckFfi.lift(
+    uniffiRustCallWithError(AccountFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_security_checks(
+    
+        FfiConverterTypeAuthHttpResponse.lower(`response`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * What the answer to a request with the session says about that session. Asking who is signed in is
+         * `GET /api/v1/auth/me`: there `Ended` is certain, and a 200 says that the session stands.
+         */ fun `sessionAnswerMeaning`(`response`: AuthHttpResponse): SessionAnswerFfi {
+            return FfiConverterTypeSessionAnswerFfi.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_session_answer_meaning(
+    
+        FfiConverterTypeAuthHttpResponse.lower(`response`),_status)
 }
     )
     }
@@ -47786,6 +55454,20 @@ public typealias FfiConverterTypeSecretString = FfiConverterString
     UniffiLib.uniffi_beebeeb_uniffi_fn_func_recovery_unknown_word_positions(
     
         FfiConverterSequenceString.lower(`words`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Read the answer to [`signup_policy_request`] for the screens. The flows take the answer itself.
+         */
+    @Throws(SignupFlowFfiException::class) fun `signupPolicyParse`(`response`: AuthHttpResponse): SignupPolicyFfi {
+            return FfiConverterTypeSignupPolicyFfi.lift(
+    uniffiRustCallWithError(SignupFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_signup_policy_parse(
+    
+        FfiConverterTypeAuthHttpResponse.lower(`response`),_status)
 }
     )
     }

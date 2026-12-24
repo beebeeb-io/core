@@ -620,12 +620,315 @@ fileprivate struct FfiConverterData: FfiConverterRustBuffer {
 
 
 
+public protocol AccountApprovalFlowProtocol: AnyObject, Sendable {
+    
+    /**
+     * Approve with the account key (after `Review` and the device's own user check). This object
+     * holds a copy of the key until the answer to this request is in: `cancel()` when none comes.
+     */
+    func approve(masterKey: MasterKeyHandle, accountId: String) throws  -> AccountSigninRequest
+    
+    /**
+     * Approve a Station request (no key moves) with an `X-Confirm-Token` of purpose `device_approval`.
+     */
+    func approveWithoutKey(confirmToken: String, name: String?) throws  -> AccountSigninRequest
+    
+    /**
+     * Wipes the copy of the account key at once and goes back to the review (`approve` or `deny`
+     * again). Call it when the request of `approve` could not be sent or got no answer, and when the
+     * person leaves the screen or the app is locked. Without a key in hand it changes nothing.
+     */
+    func cancel() 
+    
+    /**
+     * After `Ended` on a denial or `product_off`: where to send the browser, when the approval began
+     * at an authorize address with a return address.
+     */
+    func deniedRedirectTo()  -> String?
+    
+    /**
+     * Refuse. May be called again until its answer is in.
+     */
+    func deny(reason: AccountDenyReason) throws  -> AccountSigninRequest
+    
+    /**
+     * The answer to the last request this flow handed out. An error (but `request_not_found`,
+     * `already_handled` and `device_revoked`) leaves the approval where the person can go on: while a
+     * typed code is checked, `poll` again; after `approve`, `approve` or `deny` again (`wrong_state`:
+     * the approval was sent already and this object is done); after `deny` the refusal may not be
+     * stored, `deny` again. An error on the look-up ends this object: begin a new one with the same
+     * QR or code, because nothing was guessed yet. `protocol` ends it too; once the look-up was
+     * answered, a typed code is used up then and the new device has to show another.
+     */
+    func onResponse(response: AuthHttpResponse) throws  -> AccountApprovalStepFfi
+    
+    /**
+     * Ask again while a typed code is checked: after `WaitForDevice`, an error or no answer. Never
+     * type the code again for that: it would count as a second guess and end the request. After a wrong
+     * code this is the refusal once more, until the server has it.
+     */
+    func poll() throws  -> AccountSigninRequest
+    
+    /**
+     * The look-up request (once).
+     */
+    func start() throws  -> AccountSigninRequest
+    
+}
+open class AccountApprovalFlow: AccountApprovalFlowProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_beebeeb_uniffi_fn_clone_accountapprovalflow(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_beebeeb_uniffi_fn_free_accountapprovalflow(handle, $0) }
+    }
+
+    
+    /**
+     * From an authorize address (`{page}/authorize?request=…#<QR text>`).
+     */
+public static func fromAuthorizeUrl(url: String)throws  -> AccountApprovalFlow  {
+    return try  FfiConverterTypeAccountApprovalFlow_lift(try rustCallWithError(FfiConverterTypeAccountSigninFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_constructor_accountapprovalflow_from_authorize_url(
+        FfiConverterString.lower(url),$0
+    )
+})
+}
+    
+    /**
+     * From a scanned QR (`beebeeb-link:v3:…`).
+     */
+public static func fromScan(scanned: String)throws  -> AccountApprovalFlow  {
+    return try  FfiConverterTypeAccountApprovalFlow_lift(try rustCallWithError(FfiConverterTypeAccountSigninFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_constructor_accountapprovalflow_from_scan(
+        FfiConverterString.lower(scanned),$0
+    )
+})
+}
+    
+    /**
+     * From a typed code: only the first 4 of 12 characters (all 8 of a Station code) reach the server.
+     * `invalid_input` for 8 that no Station code has, and for any two groups of a code of 12.
+     * Ask whether the new device is a Station before giving 8.
+     */
+public static func fromTyped(typed: String)throws  -> AccountApprovalFlow  {
+    return try  FfiConverterTypeAccountApprovalFlow_lift(try rustCallWithError(FfiConverterTypeAccountSigninFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_constructor_accountapprovalflow_from_typed(
+        FfiConverterString.lower(typed),$0
+    )
+})
+}
+    
+
+    
+    /**
+     * Approve with the account key (after `Review` and the device's own user check). This object
+     * holds a copy of the key until the answer to this request is in: `cancel()` when none comes.
+     */
+open func approve(masterKey: MasterKeyHandle, accountId: String)throws  -> AccountSigninRequest  {
+    return try  FfiConverterTypeAccountSigninRequest_lift(try rustCallWithError(FfiConverterTypeAccountSigninFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_accountapprovalflow_approve(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeMasterKeyHandle_lower(masterKey),
+        FfiConverterString.lower(accountId),$0
+    )
+})
+}
+    
+    /**
+     * Approve a Station request (no key moves) with an `X-Confirm-Token` of purpose `device_approval`.
+     */
+open func approveWithoutKey(confirmToken: String, name: String?)throws  -> AccountSigninRequest  {
+    return try  FfiConverterTypeAccountSigninRequest_lift(try rustCallWithError(FfiConverterTypeAccountSigninFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_accountapprovalflow_approve_without_key(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(confirmToken),
+        FfiConverterOptionString.lower(name),$0
+    )
+})
+}
+    
+    /**
+     * Wipes the copy of the account key at once and goes back to the review (`approve` or `deny`
+     * again). Call it when the request of `approve` could not be sent or got no answer, and when the
+     * person leaves the screen or the app is locked. Without a key in hand it changes nothing.
+     */
+open func cancel()  {try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_method_accountapprovalflow_cancel(
+            self.uniffiCloneHandle(),$0
+    )
+}
+}
+    
+    /**
+     * After `Ended` on a denial or `product_off`: where to send the browser, when the approval began
+     * at an authorize address with a return address.
+     */
+open func deniedRedirectTo() -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_method_accountapprovalflow_denied_redirect_to(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * Refuse. May be called again until its answer is in.
+     */
+open func deny(reason: AccountDenyReason)throws  -> AccountSigninRequest  {
+    return try  FfiConverterTypeAccountSigninRequest_lift(try rustCallWithError(FfiConverterTypeAccountSigninFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_accountapprovalflow_deny(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeAccountDenyReason_lower(reason),$0
+    )
+})
+}
+    
+    /**
+     * The answer to the last request this flow handed out. An error (but `request_not_found`,
+     * `already_handled` and `device_revoked`) leaves the approval where the person can go on: while a
+     * typed code is checked, `poll` again; after `approve`, `approve` or `deny` again (`wrong_state`:
+     * the approval was sent already and this object is done); after `deny` the refusal may not be
+     * stored, `deny` again. An error on the look-up ends this object: begin a new one with the same
+     * QR or code, because nothing was guessed yet. `protocol` ends it too; once the look-up was
+     * answered, a typed code is used up then and the new device has to show another.
+     */
+open func onResponse(response: AuthHttpResponse)throws  -> AccountApprovalStepFfi  {
+    return try  FfiConverterTypeAccountApprovalStepFfi_lift(try rustCallWithError(FfiConverterTypeAccountSigninFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_accountapprovalflow_on_response(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeAuthHttpResponse_lower(response),$0
+    )
+})
+}
+    
+    /**
+     * Ask again while a typed code is checked: after `WaitForDevice`, an error or no answer. Never
+     * type the code again for that: it would count as a second guess and end the request. After a wrong
+     * code this is the refusal once more, until the server has it.
+     */
+open func poll()throws  -> AccountSigninRequest  {
+    return try  FfiConverterTypeAccountSigninRequest_lift(try rustCallWithError(FfiConverterTypeAccountSigninFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_accountapprovalflow_poll(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * The look-up request (once).
+     */
+open func start()throws  -> AccountSigninRequest  {
+    return try  FfiConverterTypeAccountSigninRequest_lift(try rustCallWithError(FfiConverterTypeAccountSigninFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_accountapprovalflow_start(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountApprovalFlow: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = AccountApprovalFlow
+
+    public static func lift(_ handle: UInt64) throws -> AccountApprovalFlow {
+        return AccountApprovalFlow(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: AccountApprovalFlow) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountApprovalFlow {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: AccountApprovalFlow, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountApprovalFlow_lift(_ handle: UInt64) throws -> AccountApprovalFlow {
+    return try FfiConverterTypeAccountApprovalFlow.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountApprovalFlow_lower(_ value: AccountApprovalFlow) -> UInt64 {
+    return FfiConverterTypeAccountApprovalFlow.lower(value)
+}
+
+
+
+
+
+
 /**
  * One account flow at a time. Drive it from ONE sequence.
  */
 public protocol AccountFlowHandleProtocol: AnyObject, Sendable {
     
     func abandon() 
+    
+    /**
+     * Cancels the plan that is paid on the web. A plan of a store is refused with the store's code.
+     */
+    func cancelSubscription() throws  -> AccountFlowStep
     
     func changeEmail(newEmail: String, password: String, recoveryCheckB64: String, x25519PublicB64: String) throws  -> AccountFlowStep
     
@@ -637,13 +940,20 @@ public protocol AccountFlowHandleProtocol: AnyObject, Sendable {
     func changePassword(current: String, newPassword: String, recoveryCheckB64: String, x25519PublicB64: String, onboardingStatus: UInt16, onboardingBody: String, breachCheck: BreachCheckHandle?) throws  -> AccountFlowStep
     
     /**
+     * [`Self::change_password`] that also stores a new password copy of the master key, sealed under
+     * the new password for `account_id` (the user id of the signed-in account). A wrong current password
+     * sends no copy. The `resume` that gives the last request is slow, as opening the keys is.
+     */
+    func changePasswordWrapped(current: String, newPassword: String, masterKey: MasterKeyHandle, accountId: String, signOutOthers: Bool, onboardingStatus: UInt16, onboardingBody: String, breachCheck: BreachCheckHandle?) throws  -> AccountFlowStep
+    
+    /**
      * Delete step 2: step-up + the second factor on a 2FA account; the server mails a link.
      */
     func deleteAccount(password: String, code: String?) throws  -> AccountFlowStep
     
     /**
      * `delete_account` for a person who was told that their plan renews through a store and goes
-     * on, after the error code `store_renewal_unconfirmed`.
+     * on, after the error code `store_renewal_unconfirmed` (its `store` says which one).
      * This gets past that refusal; others can follow. When the code is asked for after it, call
      * this again with the code: it does a new step-up.
      */
@@ -660,11 +970,50 @@ public protocol AccountFlowHandleProtocol: AnyObject, Sendable {
     func deleteConfirm(linkToken: String) throws  -> AccountFlowStep
     
     /**
+     * What a mailed link (or its token) is for, without using it up. Works without a session.
+     */
+    func deleteLinkInfo(linkToken: String) throws  -> AccountFlowStep
+    
+    /**
+     * Mails the link of the open deletion request again; the link before it stops working.
+     */
+    func deleteResend() throws  -> AccountFlowStep
+    
+    /**
+     * Where the deletion stands: `deletion_none`, `deletion_requested` or `deletion_scheduled`. Any
+     * error means "not known", never "none".
+     */
+    func deletionState() throws  -> AccountFlowStep
+    
+    func eraseCancel() throws  -> AccountFlowStep
+    
+    /**
+     * Asks to erase all files, with the number of items the person typed. The server mails a link first.
+     */
+    func eraseRequest(password: String, confirmCount: UInt64) throws  -> AccountFlowStep
+    
+    func eraseStatus() throws  -> AccountFlowStep
+    
+    /**
      * New backup codes with the current authenticator code; the authenticator stays.
      */
     func regenerateBackupCodes(code: String) throws  -> AccountFlowStep
     
-    func resume(status: UInt16, bodyText: String) throws  -> AccountFlowStep
+    /**
+     * Sends the code of the waiting email change again; outcome `email_changed` with the new address.
+     * `rate_limited` without a time to wait: it was sent as often as allowed, start the change again.
+     */
+    func resendEmailCode() throws  -> AccountFlowStep
+    
+    /**
+     * The answer to the last request. `retry_after_secs` is its `Retry-After` header.
+     */
+    func resume(status: UInt16, bodyText: String, retryAfterSecs: UInt64?) throws  -> AccountFlowStep
+    
+    /**
+     * Signs a device out: every session on it ends. `device_id` is the `id` in the list of devices.
+     */
+    func revokeDevice(deviceId: String) throws  -> AccountFlowStep
     
     func revokeOtherSessions() throws  -> AccountFlowStep
     
@@ -677,6 +1026,10 @@ public protocol AccountFlowHandleProtocol: AnyObject, Sendable {
     
     func setDisplayName(name: String) throws  -> AccountFlowStep
     
+    /**
+     * The setup stays in this handle until this succeeds or [`Self::abandon`]: call it again after a
+     * wrong code, a refusal or no answer.
+     */
     func totpConfirm(code: String) throws  -> AccountFlowStep
     
     func totpDisable(code: String) throws  -> AccountFlowStep
@@ -758,6 +1111,17 @@ open func abandon()  {try! rustCall() {
 }
 }
     
+    /**
+     * Cancels the plan that is paid on the web. A plan of a store is refused with the store's code.
+     */
+open func cancelSubscription()throws  -> AccountFlowStep  {
+    return try  FfiConverterTypeAccountFlowStep_lift(try rustCallWithError(FfiConverterTypeAccountFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_accountflowhandle_cancel_subscription(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
 open func changeEmail(newEmail: String, password: String, recoveryCheckB64: String, x25519PublicB64: String)throws  -> AccountFlowStep  {
     return try  FfiConverterTypeAccountFlowStep_lift(try rustCallWithError(FfiConverterTypeAccountFlowFfiError_lift) {
     uniffi_beebeeb_uniffi_fn_method_accountflowhandle_change_email(
@@ -791,6 +1155,27 @@ open func changePassword(current: String, newPassword: String, recoveryCheckB64:
 }
     
     /**
+     * [`Self::change_password`] that also stores a new password copy of the master key, sealed under
+     * the new password for `account_id` (the user id of the signed-in account). A wrong current password
+     * sends no copy. The `resume` that gives the last request is slow, as opening the keys is.
+     */
+open func changePasswordWrapped(current: String, newPassword: String, masterKey: MasterKeyHandle, accountId: String, signOutOthers: Bool, onboardingStatus: UInt16, onboardingBody: String, breachCheck: BreachCheckHandle?)throws  -> AccountFlowStep  {
+    return try  FfiConverterTypeAccountFlowStep_lift(try rustCallWithError(FfiConverterTypeAccountFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_accountflowhandle_change_password_wrapped(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(current),
+        FfiConverterString.lower(newPassword),
+        FfiConverterTypeMasterKeyHandle_lower(masterKey),
+        FfiConverterString.lower(accountId),
+        FfiConverterBool.lower(signOutOthers),
+        FfiConverterUInt16.lower(onboardingStatus),
+        FfiConverterString.lower(onboardingBody),
+        FfiConverterOptionTypeBreachCheckHandle.lower(breachCheck),$0
+    )
+})
+}
+    
+    /**
      * Delete step 2: step-up + the second factor on a 2FA account; the server mails a link.
      */
 open func deleteAccount(password: String, code: String?)throws  -> AccountFlowStep  {
@@ -805,7 +1190,7 @@ open func deleteAccount(password: String, code: String?)throws  -> AccountFlowSt
     
     /**
      * `delete_account` for a person who was told that their plan renews through a store and goes
-     * on, after the error code `store_renewal_unconfirmed`.
+     * on, after the error code `store_renewal_unconfirmed` (its `store` says which one).
      * This gets past that refusal; others can follow. When the code is asked for after it, call
      * this again with the code: it does a new step-up.
      */
@@ -844,6 +1229,70 @@ open func deleteConfirm(linkToken: String)throws  -> AccountFlowStep  {
 }
     
     /**
+     * What a mailed link (or its token) is for, without using it up. Works without a session.
+     */
+open func deleteLinkInfo(linkToken: String)throws  -> AccountFlowStep  {
+    return try  FfiConverterTypeAccountFlowStep_lift(try rustCallWithError(FfiConverterTypeAccountFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_accountflowhandle_delete_link_info(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(linkToken),$0
+    )
+})
+}
+    
+    /**
+     * Mails the link of the open deletion request again; the link before it stops working.
+     */
+open func deleteResend()throws  -> AccountFlowStep  {
+    return try  FfiConverterTypeAccountFlowStep_lift(try rustCallWithError(FfiConverterTypeAccountFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_accountflowhandle_delete_resend(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * Where the deletion stands: `deletion_none`, `deletion_requested` or `deletion_scheduled`. Any
+     * error means "not known", never "none".
+     */
+open func deletionState()throws  -> AccountFlowStep  {
+    return try  FfiConverterTypeAccountFlowStep_lift(try rustCallWithError(FfiConverterTypeAccountFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_accountflowhandle_deletion_state(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+open func eraseCancel()throws  -> AccountFlowStep  {
+    return try  FfiConverterTypeAccountFlowStep_lift(try rustCallWithError(FfiConverterTypeAccountFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_accountflowhandle_erase_cancel(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * Asks to erase all files, with the number of items the person typed. The server mails a link first.
+     */
+open func eraseRequest(password: String, confirmCount: UInt64)throws  -> AccountFlowStep  {
+    return try  FfiConverterTypeAccountFlowStep_lift(try rustCallWithError(FfiConverterTypeAccountFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_accountflowhandle_erase_request(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(password),
+        FfiConverterUInt64.lower(confirmCount),$0
+    )
+})
+}
+    
+open func eraseStatus()throws  -> AccountFlowStep  {
+    return try  FfiConverterTypeAccountFlowStep_lift(try rustCallWithError(FfiConverterTypeAccountFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_accountflowhandle_erase_status(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
      * New backup codes with the current authenticator code; the authenticator stays.
      */
 open func regenerateBackupCodes(code: String)throws  -> AccountFlowStep  {
@@ -855,12 +1304,40 @@ open func regenerateBackupCodes(code: String)throws  -> AccountFlowStep  {
 })
 }
     
-open func resume(status: UInt16, bodyText: String)throws  -> AccountFlowStep  {
+    /**
+     * Sends the code of the waiting email change again; outcome `email_changed` with the new address.
+     * `rate_limited` without a time to wait: it was sent as often as allowed, start the change again.
+     */
+open func resendEmailCode()throws  -> AccountFlowStep  {
+    return try  FfiConverterTypeAccountFlowStep_lift(try rustCallWithError(FfiConverterTypeAccountFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_accountflowhandle_resend_email_code(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * The answer to the last request. `retry_after_secs` is its `Retry-After` header.
+     */
+open func resume(status: UInt16, bodyText: String, retryAfterSecs: UInt64? = nil)throws  -> AccountFlowStep  {
     return try  FfiConverterTypeAccountFlowStep_lift(try rustCallWithError(FfiConverterTypeAccountFlowFfiError_lift) {
     uniffi_beebeeb_uniffi_fn_method_accountflowhandle_resume(
             self.uniffiCloneHandle(),
         FfiConverterUInt16.lower(status),
-        FfiConverterString.lower(bodyText),$0
+        FfiConverterString.lower(bodyText),
+        FfiConverterOptionUInt64.lower(retryAfterSecs),$0
+    )
+})
+}
+    
+    /**
+     * Signs a device out: every session on it ends. `device_id` is the `id` in the list of devices.
+     */
+open func revokeDevice(deviceId: String)throws  -> AccountFlowStep  {
+    return try  FfiConverterTypeAccountFlowStep_lift(try rustCallWithError(FfiConverterTypeAccountFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_accountflowhandle_revoke_device(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(deviceId),$0
     )
 })
 }
@@ -904,6 +1381,10 @@ open func setDisplayName(name: String)throws  -> AccountFlowStep  {
 })
 }
     
+    /**
+     * The setup stays in this handle until this succeeds or [`Self::abandon`]: call it again after a
+     * wrong code, a refusal or no answer.
+     */
 open func totpConfirm(code: String)throws  -> AccountFlowStep  {
     return try  FfiConverterTypeAccountFlowStep_lift(try rustCallWithError(FfiConverterTypeAccountFlowFfiError_lift) {
     uniffi_beebeeb_uniffi_fn_method_accountflowhandle_totp_confirm(
@@ -1106,10 +1587,248 @@ public func FfiConverterTypeAccountReplacementHandle_lower(_ value: AccountRepla
 
 
 
+public protocol AccountSignInFlowProtocol: AnyObject, Sendable {
+    
+    /**
+     * The browser came back to the registered redirect address with `callback_url`: the request to
+     * send, then `on_token`. For a refusal that is an ordinary poll, whose answer ends the sign-in
+     * with `denied`. `invalid_input`: the callback is not this sign-in's, or came twice; the sign-in
+     * goes on. `wrong_state`: the sign-in is over.
+     */
+    func finishRedirect(callbackUrl: String) throws  -> AccountSigninRequest
+    
+    func onStarted(response: AuthHttpResponse) throws  -> AccountSigninShown
+    
+    /**
+     * The answer to a poll or to `finish_redirect`.
+     */
+    func onToken(response: AuthHttpResponse) throws  -> AccountSignInStepFfi
+    
+    func poll() throws  -> AccountSigninRequest
+    
+    /**
+     * The device-authorization request (once).
+     */
+    func start() throws  -> AccountSigninRequest
+    
+    /**
+     * Seals the state for the trip to the browser (the key is the app's, kept in its key store).
+     */
+    func suspend(sealKey: Data) throws  -> String
+    
+}
+open class AccountSignInFlow: AccountSignInFlowProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_beebeeb_uniffi_fn_clone_accountsigninflow(self.handle, $0) }
+    }
+    /**
+     * `client_id` is one the server knows (`drive-ios`, `drive-desktop`, …). `device_kind` is `web`, `extension`,
+     * `desktop` (a Mac or Windows app too), `ios`, `android`, `cli` or `app`. `redirect_uri`, for a
+     * client on the same device as the account page, makes the flow offer the redirect. `account_origin`
+     * is where that page is (`https://<host>[:port]`, `http` only on this device itself); without it the
+     * public one. It is a setting of the app: `on_started` refuses an `authorize_url` or a
+     * `verification_uri` on any other page (`protocol`).
+     */
+public convenience init(clientId: String, deviceName: String, deviceKind: String, version: String, redirectUri: String?, accountOrigin: String? = nil)throws  {
+    let handle =
+        try rustCallWithError(FfiConverterTypeAccountSigninFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_constructor_accountsigninflow_new(
+        FfiConverterString.lower(clientId),
+        FfiConverterString.lower(deviceName),
+        FfiConverterString.lower(deviceKind),
+        FfiConverterString.lower(version),
+        FfiConverterOptionString.lower(redirectUri),
+        FfiConverterOptionString.lower(accountOrigin),$0
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_beebeeb_uniffi_fn_free_accountsigninflow(handle, $0) }
+    }
+
+    
+    /**
+     * Picks a suspended sign-in up again (the app was away while the browser was open).
+     */
+public static func resume(blob: String, sealKey: Data)throws  -> AccountSignInFlow  {
+    return try  FfiConverterTypeAccountSignInFlow_lift(try rustCallWithError(FfiConverterTypeAccountSigninFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_constructor_accountsigninflow_resume(
+        FfiConverterString.lower(blob),
+        FfiConverterData.lower(sealKey),$0
+    )
+})
+}
+    
+
+    
+    /**
+     * The browser came back to the registered redirect address with `callback_url`: the request to
+     * send, then `on_token`. For a refusal that is an ordinary poll, whose answer ends the sign-in
+     * with `denied`. `invalid_input`: the callback is not this sign-in's, or came twice; the sign-in
+     * goes on. `wrong_state`: the sign-in is over.
+     */
+open func finishRedirect(callbackUrl: String)throws  -> AccountSigninRequest  {
+    return try  FfiConverterTypeAccountSigninRequest_lift(try rustCallWithError(FfiConverterTypeAccountSigninFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_accountsigninflow_finish_redirect(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(callbackUrl),$0
+    )
+})
+}
+    
+open func onStarted(response: AuthHttpResponse)throws  -> AccountSigninShown  {
+    return try  FfiConverterTypeAccountSigninShown_lift(try rustCallWithError(FfiConverterTypeAccountSigninFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_accountsigninflow_on_started(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeAuthHttpResponse_lower(response),$0
+    )
+})
+}
+    
+    /**
+     * The answer to a poll or to `finish_redirect`.
+     */
+open func onToken(response: AuthHttpResponse)throws  -> AccountSignInStepFfi  {
+    return try  FfiConverterTypeAccountSignInStepFfi_lift(try rustCallWithError(FfiConverterTypeAccountSigninFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_accountsigninflow_on_token(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeAuthHttpResponse_lower(response),$0
+    )
+})
+}
+    
+open func poll()throws  -> AccountSigninRequest  {
+    return try  FfiConverterTypeAccountSigninRequest_lift(try rustCallWithError(FfiConverterTypeAccountSigninFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_accountsigninflow_poll(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * The device-authorization request (once).
+     */
+open func start()throws  -> AccountSigninRequest  {
+    return try  FfiConverterTypeAccountSigninRequest_lift(try rustCallWithError(FfiConverterTypeAccountSigninFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_accountsigninflow_start(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * Seals the state for the trip to the browser (the key is the app's, kept in its key store).
+     */
+open func suspend(sealKey: Data)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeAccountSigninFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_accountsigninflow_suspend(
+            self.uniffiCloneHandle(),
+        FfiConverterData.lower(sealKey),$0
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountSignInFlow: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = AccountSignInFlow
+
+    public static func lift(_ handle: UInt64) throws -> AccountSignInFlow {
+        return AccountSignInFlow(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: AccountSignInFlow) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountSignInFlow {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: AccountSignInFlow, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountSignInFlow_lift(_ handle: UInt64) throws -> AccountSignInFlow {
+    return try FfiConverterTypeAccountSignInFlow.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountSignInFlow_lower(_ value: AccountSignInFlow) -> UInt64 {
+    return FfiConverterTypeAccountSignInFlow.lower(value)
+}
+
+
+
+
+
+
+/**
+ * One request, one object: a try that failed before the request was claimed can be repeated on it.
+ */
 public protocol ApprovalFlowProtocol: AnyObject, Sendable {
     
     /**
-     * Approve after the app's own biometric prompt: step-up, claim, relay.
+     * Approve after the app's own biometric prompt: step-up, claim, relay. After an error from here, or from
+     * `on_response` before the claim was sent, call it again or `deny`; an approval that is over answers
+     * `wrong_state`.
      */
     func approve(typedCode: String, password: String, masterKey: MasterKeyHandle) throws  -> AuthHttpRequest
     
@@ -1120,15 +1839,28 @@ public protocol ApprovalFlowProtocol: AnyObject, Sendable {
      */
     func deny() throws  -> AuthHttpRequest
     
+    /**
+     * After an error other than `request_not_found` the request can be denied or approved again.
+     */
     func onDenyResponse(response: AuthHttpResponse) throws 
     
     func onLookupResponse(response: AuthHttpResponse) throws  -> RequesterFactsFfi
     
     func onResponse(response: AuthHttpResponse) throws  -> ApproveStepFfi
     
+    /**
+     * No answer came to the last request of `approve` or `deny`. Returns when the request can be approved
+     * again or denied; `result_unknown` when the claim was sent: it is over, and the other device can have
+     * the keys.
+     */
+    func onUnanswered() throws 
+    
     func start() throws  -> AuthHttpRequest
     
 }
+/**
+ * One request, one object: a try that failed before the request was claimed can be repeated on it.
+ */
 open class ApprovalFlow: ApprovalFlowProtocol, @unchecked Sendable {
     fileprivate let handle: UInt64
 
@@ -1194,7 +1926,9 @@ public convenience init(code: String)throws  {
 
     
     /**
-     * Approve after the app's own biometric prompt: step-up, claim, relay.
+     * Approve after the app's own biometric prompt: step-up, claim, relay. After an error from here, or from
+     * `on_response` before the claim was sent, call it again or `deny`; an approval that is over answers
+     * `wrong_state`.
      */
 open func approve(typedCode: String, password: String, masterKey: MasterKeyHandle)throws  -> AuthHttpRequest  {
     return try  FfiConverterTypeAuthHttpRequest_lift(try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
@@ -1227,6 +1961,9 @@ open func deny()throws  -> AuthHttpRequest  {
 })
 }
     
+    /**
+     * After an error other than `request_not_found` the request can be denied or approved again.
+     */
 open func onDenyResponse(response: AuthHttpResponse)throws   {try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
     uniffi_beebeeb_uniffi_fn_method_approvalflow_on_deny_response(
             self.uniffiCloneHandle(),
@@ -1251,6 +1988,18 @@ open func onResponse(response: AuthHttpResponse)throws  -> ApproveStepFfi  {
         FfiConverterTypeAuthHttpResponse_lower(response),$0
     )
 })
+}
+    
+    /**
+     * No answer came to the last request of `approve` or `deny`. Returns when the request can be approved
+     * again or denied; `result_unknown` when the claim was sent: it is over, and the other device can have
+     * the keys.
+     */
+open func onUnanswered()throws   {try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_approvalflow_on_unanswered(
+            self.uniffiCloneHandle(),$0
+    )
+}
 }
     
 open func start()throws  -> AuthHttpRequest  {
@@ -8342,6 +9091,397 @@ public func FfiConverterTypeFolderShareFlow_lower(_ value: FolderShareFlow) -> U
 
 
 /**
+ * Proves to the server that this session holds the account's master key. An error ends the flow; a
+ * new try is a new object.
+ */
+public protocol KeyProofFlowProtocol: AnyObject, Sendable {
+    
+    /**
+     * The next request, or that the session is proven. `phrase_not_accepted`: this is not the
+     * account's key. `key_binding_missing`: the server has no public key of the account.
+     */
+    func onResponse(response: AuthHttpResponse) throws  -> KeyProofStepFfi
+    
+    /**
+     * The first request (once). `invalid_input`: the key handle was cleared.
+     */
+    func start() throws  -> AuthHttpRequest
+    
+}
+/**
+ * Proves to the server that this session holds the account's master key. An error ends the flow; a
+ * new try is a new object.
+ */
+open class KeyProofFlow: KeyProofFlowProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_beebeeb_uniffi_fn_clone_keyproofflow(self.handle, $0) }
+    }
+public convenience init(masterKey: MasterKeyHandle) {
+    let handle =
+        try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_constructor_keyproofflow_new(
+        FfiConverterTypeMasterKeyHandle_lower(masterKey),$0
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_beebeeb_uniffi_fn_free_keyproofflow(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * The next request, or that the session is proven. `phrase_not_accepted`: this is not the
+     * account's key. `key_binding_missing`: the server has no public key of the account.
+     */
+open func onResponse(response: AuthHttpResponse)throws  -> KeyProofStepFfi  {
+    return try  FfiConverterTypeKeyProofStepFfi_lift(try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_keyproofflow_on_response(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeAuthHttpResponse_lower(response),$0
+    )
+})
+}
+    
+    /**
+     * The first request (once). `invalid_input`: the key handle was cleared.
+     */
+open func start()throws  -> AuthHttpRequest  {
+    return try  FfiConverterTypeAuthHttpRequest_lift(try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_keyproofflow_start(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKeyProofFlow: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = KeyProofFlow
+
+    public static func lift(_ handle: UInt64) throws -> KeyProofFlow {
+        return KeyProofFlow(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: KeyProofFlow) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KeyProofFlow {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: KeyProofFlow, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKeyProofFlow_lift(_ handle: UInt64) throws -> KeyProofFlow {
+    return try FfiConverterTypeKeyProofFlow.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKeyProofFlow_lower(_ value: KeyProofFlow) -> UInt64 {
+    return FfiConverterTypeKeyProofFlow.lower(value)
+}
+
+
+
+
+
+
+/**
+ * The rules for one connection that is kept open. Keep it for as long as that lasts: it counts the failures in a row.
+ *
+ * `random` is a number from 0 to 999, drawn anew for each call. `held_ms` is how long the socket had been open, 0 when it
+ * never opened.
+ */
+public protocol LiveRulesProtocol: AnyObject, Sendable {
+    
+    /**
+     * The socket ended, or could not be opened and no answer came either. `close_code`: the one of the server, nil without one.
+     */
+    func closed(closeCode: UInt16?, heldMs: UInt64, random: UInt32)  -> LiveNextFfi
+    
+    /**
+     * Nil for a text that is no signal: pass it over.
+     */
+    func readFrame(text: String)  -> LiveFrameFfi?
+    
+    /**
+     * The server answered with this HTTP status instead of opening the socket. `retry_after_secs`: its `Retry-After`.
+     */
+    func refused(status: UInt16, retryAfterSecs: UInt64?, random: UInt32)  -> LiveNextFfi
+    
+    /**
+     * The socket for one to six products by their slug. `device_id`: the server's id of this install, which turns on its
+     * `wake`. `idle`: for a phone in the background, the server pings seldom. Nil when a slug or the id is not one.
+     */
+    func request(products: [String], deviceId: String?, idle: Bool)  -> LiveRequestFfi?
+    
+    /**
+     * Another session or another network: the next failure waits one second again.
+     */
+    func reset() 
+    
+    /**
+     * Nothing came for `silence_ms`, and the app closed the socket itself.
+     */
+    func silent(heldMs: UInt64, random: UInt32)  -> LiveNextFfi
+    
+}
+/**
+ * The rules for one connection that is kept open. Keep it for as long as that lasts: it counts the failures in a row.
+ *
+ * `random` is a number from 0 to 999, drawn anew for each call. `held_ms` is how long the socket had been open, 0 when it
+ * never opened.
+ */
+open class LiveRules: LiveRulesProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_beebeeb_uniffi_fn_clone_liverules(self.handle, $0) }
+    }
+public convenience init() {
+    let handle =
+        try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_constructor_liverules_new($0
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_beebeeb_uniffi_fn_free_liverules(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * The socket ended, or could not be opened and no answer came either. `close_code`: the one of the server, nil without one.
+     */
+open func closed(closeCode: UInt16?, heldMs: UInt64, random: UInt32) -> LiveNextFfi  {
+    return try!  FfiConverterTypeLiveNextFfi_lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_method_liverules_closed(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionUInt16.lower(closeCode),
+        FfiConverterUInt64.lower(heldMs),
+        FfiConverterUInt32.lower(random),$0
+    )
+})
+}
+    
+    /**
+     * Nil for a text that is no signal: pass it over.
+     */
+open func readFrame(text: String) -> LiveFrameFfi?  {
+    return try!  FfiConverterOptionTypeLiveFrameFfi.lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_method_liverules_read_frame(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(text),$0
+    )
+})
+}
+    
+    /**
+     * The server answered with this HTTP status instead of opening the socket. `retry_after_secs`: its `Retry-After`.
+     */
+open func refused(status: UInt16, retryAfterSecs: UInt64?, random: UInt32) -> LiveNextFfi  {
+    return try!  FfiConverterTypeLiveNextFfi_lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_method_liverules_refused(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt16.lower(status),
+        FfiConverterOptionUInt64.lower(retryAfterSecs),
+        FfiConverterUInt32.lower(random),$0
+    )
+})
+}
+    
+    /**
+     * The socket for one to six products by their slug. `device_id`: the server's id of this install, which turns on its
+     * `wake`. `idle`: for a phone in the background, the server pings seldom. Nil when a slug or the id is not one.
+     */
+open func request(products: [String], deviceId: String?, idle: Bool) -> LiveRequestFfi?  {
+    return try!  FfiConverterOptionTypeLiveRequestFfi.lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_method_liverules_request(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceString.lower(products),
+        FfiConverterOptionString.lower(deviceId),
+        FfiConverterBool.lower(idle),$0
+    )
+})
+}
+    
+    /**
+     * Another session or another network: the next failure waits one second again.
+     */
+open func reset()  {try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_method_liverules_reset(
+            self.uniffiCloneHandle(),$0
+    )
+}
+}
+    
+    /**
+     * Nothing came for `silence_ms`, and the app closed the socket itself.
+     */
+open func silent(heldMs: UInt64, random: UInt32) -> LiveNextFfi  {
+    return try!  FfiConverterTypeLiveNextFfi_lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_method_liverules_silent(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt64.lower(heldMs),
+        FfiConverterUInt32.lower(random),$0
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLiveRules: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = LiveRules
+
+    public static func lift(_ handle: UInt64) throws -> LiveRules {
+        return LiveRules(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: LiveRules) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LiveRules {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: LiveRules, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLiveRules_lift(_ handle: UInt64) throws -> LiveRules {
+    return try FfiConverterTypeLiveRules.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLiveRules_lower(_ value: LiveRules) -> UInt64 {
+    return FfiConverterTypeLiveRules.lower(value)
+}
+
+
+
+
+
+
+/**
  * Opaque handle to a MasterKey. The key bytes never leave Rust except via
  * `export_for_keychain`, which is only called once to persist to the OS keychain.
  */
@@ -8582,6 +9722,24 @@ public protocol MasterKeyHandleProtocol: AnyObject, Sendable {
     func wrapOwnerFileKey(itemId: String, inner: FileKeyHandle) throws  -> EncryptedData
     
     /**
+     * Whether both handles hold the same master key, compared in constant time.
+     */
+    func isSameKey(other: MasterKeyHandle) throws  -> Bool
+    
+    /**
+     * The master key sealed for this device, for the app to store. `device_secret` is 32 random
+     * bytes the app makes once and keeps in the system's own key store, apart from the blob;
+     * `account_id` is the lowercase user id from `GET /auth/me`.
+     */
+    func sealForDevice(deviceSecret: Data, accountId: String) throws  -> Data
+    
+    /**
+     * The account's X25519 public key, 32 bytes. Not secret: the server and the people who share
+     * with this account have it too.
+     */
+    func x25519PublicKey() throws  -> Data
+    
+    /**
      * **Legacy**: resolve a 2236 request row for reading. Returns a
      * decrypt-only content handle and the opened name; it never hands back a
      * content or name key, so a caller cannot seal a name with it. Renames go
@@ -8684,12 +9842,27 @@ open class MasterKeyHandle: MasterKeyHandleProtocol, @unchecked Sendable {
 
     
     /**
-     * Reconstruct a MasterKeyHandle from the 12 words of a master key.
+     * Reconstruct a MasterKeyHandle from the 12 words of a master key. Capitals and extra
+     * spaces do not matter.
      */
 public static func fromRecoveryPhrase(phrase: String)throws  -> MasterKeyHandle  {
     return try  FfiConverterTypeMasterKeyHandle_lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
     uniffi_beebeeb_uniffi_fn_constructor_masterkeyhandle_from_recovery_phrase(
         FfiConverterString.lower(phrase),$0
+    )
+})
+}
+    
+    /**
+     * Opens what `seal_for_device` made. Another secret, another account and changed bytes are
+     * one error, `Decryption`.
+     */
+public static func openDeviceSeal(sealed: Data, deviceSecret: Data, accountId: String)throws  -> MasterKeyHandle  {
+    return try  FfiConverterTypeMasterKeyHandle_lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
+    uniffi_beebeeb_uniffi_fn_constructor_masterkeyhandle_open_device_seal(
+        FfiConverterData.lower(sealed),
+        FfiConverterData.lower(deviceSecret),
+        FfiConverterString.lower(accountId),$0
     )
 })
 }
@@ -9238,6 +10411,45 @@ open func wrapOwnerFileKey(itemId: String, inner: FileKeyHandle)throws  -> Encry
 }
     
     /**
+     * Whether both handles hold the same master key, compared in constant time.
+     */
+open func isSameKey(other: MasterKeyHandle)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_is_same_key(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeMasterKeyHandle_lower(other),$0
+    )
+})
+}
+    
+    /**
+     * The master key sealed for this device, for the app to store. `device_secret` is 32 random
+     * bytes the app makes once and keeps in the system's own key store, apart from the blob;
+     * `account_id` is the lowercase user id from `GET /auth/me`.
+     */
+open func sealForDevice(deviceSecret: Data, accountId: String)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_seal_for_device(
+            self.uniffiCloneHandle(),
+        FfiConverterData.lower(deviceSecret),
+        FfiConverterString.lower(accountId),$0
+    )
+})
+}
+    
+    /**
+     * The account's X25519 public key, 32 bytes. Not secret: the server and the people who share
+     * with this account have it too.
+     */
+open func x25519PublicKey()throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_x25519_public_key(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
      * **Legacy**: resolve a 2236 request row for reading. Returns a
      * decrypt-only content handle and the opened name; it never hands back a
      * content or name key, so a caller cannot seal a name with it. Renames go
@@ -9576,19 +10788,57 @@ public protocol NativeClientHandleProtocol: AnyObject, Sendable {
      */
     func archives(downloads: DownloadServiceHandle, uploads: UploadServiceHandle, tempRoot: String, platform: String) throws  -> ArchiveServiceHandle
     
+    /**
+     * Signs this handle in with a session that the app keeps itself, in a store of its own, and returns the account
+     * generation. For an account package that does not use core's store: it calls this at every start and after every
+     * sign-in, and [`Self::drop_adopted_session`] when the session ends. Nothing is written to a store, and
+     * `secret_access` is not asked. `master_key` is copied; the caller may clear its handle afterwards.
+     *
+     * Call it again with each new token. With the same account and key the generation stays and all work goes on, on
+     * the new token. Another account or another key is a new generation, and work of the session before it ends.
+     *
+     * `InvalidInput`: an empty account or token, or a key handle that was cleared. `VaultClosed` on a closed vault.
+     */
+    func adoptSession(accountId: String, token: String, masterKey: MasterKeyHandle) throws  -> UInt64
+    
     func auth()  -> AuthServiceHandle
     
     func contacts(store: StoreHandle)  -> ContactServiceHandle
     
+    /**
+     * Whether somebody signed this device out (`Client::device_revoked`). Read it when the event `session_expired` comes.
+     * True: what belongs to the account leaves this device: delete the data of the app, then call
+     * [`Self::leave_revoked_device`], or [`Self::drop_adopted_session`] for a session the app keeps itself. False: the session just ended; keep everything and ask to sign in. False again from
+     * the next sign-in or sign-out on.
+     */
+    func deviceRevoked()  -> Bool
+    
     func devices()  -> DeviceServiceHandle
     
     func downloads(store: StoreHandle, cacheRoot: String, cacheLimitBytes: UInt64, memoryClass: String) throws  -> DownloadServiceHandle
+    
+    /**
+     * Takes a session of [`Self::adopt_session`] out of this process, and returns the new account generation: the key
+     * is wiped, the event `work_stopped` goes out, and every `WorkFiles`, live socket and transfer of it ends. Nothing in
+     * a store is touched and nothing is sent: the app ends the session at the server and deletes what it keeps. It is
+     * the last step here on a device that somebody signed out, too, in place of [`Self::leave_revoked_device`].
+     */
+    func dropAdoptedSession() throws  -> UInt64
     
     func events()  -> EventStreamHandle
     
     func files()  -> FileServiceHandle
     
     func generation()  -> UInt64
+    
+    /**
+     * The last step on a device that somebody signed out: call it when [`Self::device_revoked`] was true and the app
+     * deleted its own data of the account, then show signing in. It sends nothing. The session of this app goes, and
+     * with the last app on the device also the account key and the owner (`Client::leave_revoked_device`).
+     *
+     * After an error something may be left: call it again, also when `device_revoked` is false by then.
+     */
+    func leaveRevokedDevice() throws 
     
     func loadSession(expectedUser: String, appId: String) throws  -> Bool
     
@@ -9778,6 +11028,28 @@ open func archives(downloads: DownloadServiceHandle, uploads: UploadServiceHandl
 })
 }
     
+    /**
+     * Signs this handle in with a session that the app keeps itself, in a store of its own, and returns the account
+     * generation. For an account package that does not use core's store: it calls this at every start and after every
+     * sign-in, and [`Self::drop_adopted_session`] when the session ends. Nothing is written to a store, and
+     * `secret_access` is not asked. `master_key` is copied; the caller may clear its handle afterwards.
+     *
+     * Call it again with each new token. With the same account and key the generation stays and all work goes on, on
+     * the new token. Another account or another key is a new generation, and work of the session before it ends.
+     *
+     * `InvalidInput`: an empty account or token, or a key handle that was cleared. `VaultClosed` on a closed vault.
+     */
+open func adoptSession(accountId: String, token: String, masterKey: MasterKeyHandle)throws  -> UInt64  {
+    return try  FfiConverterUInt64.lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_adopt_session(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(accountId),
+        FfiConverterString.lower(token),
+        FfiConverterTypeMasterKeyHandle_lower(masterKey),$0
+    )
+})
+}
+    
 open func auth() -> AuthServiceHandle  {
     return try!  FfiConverterTypeAuthServiceHandle_lift(try! rustCall() {
     uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_auth(
@@ -9791,6 +11063,20 @@ open func contacts(store: StoreHandle) -> ContactServiceHandle  {
     uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_contacts(
             self.uniffiCloneHandle(),
         FfiConverterTypeStoreHandle_lower(store),$0
+    )
+})
+}
+    
+    /**
+     * Whether somebody signed this device out (`Client::device_revoked`). Read it when the event `session_expired` comes.
+     * True: what belongs to the account leaves this device: delete the data of the app, then call
+     * [`Self::leave_revoked_device`], or [`Self::drop_adopted_session`] for a session the app keeps itself. False: the session just ended; keep everything and ask to sign in. False again from
+     * the next sign-in or sign-out on.
+     */
+open func deviceRevoked() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_device_revoked(
+            self.uniffiCloneHandle(),$0
     )
 })
 }
@@ -9811,6 +11097,20 @@ open func downloads(store: StoreHandle, cacheRoot: String, cacheLimitBytes: UInt
         FfiConverterString.lower(cacheRoot),
         FfiConverterUInt64.lower(cacheLimitBytes),
         FfiConverterString.lower(memoryClass),$0
+    )
+})
+}
+    
+    /**
+     * Takes a session of [`Self::adopt_session`] out of this process, and returns the new account generation: the key
+     * is wiped, the event `work_stopped` goes out, and every `WorkFiles`, live socket and transfer of it ends. Nothing in
+     * a store is touched and nothing is sent: the app ends the session at the server and deletes what it keeps. It is
+     * the last step here on a device that somebody signed out, too, in place of [`Self::leave_revoked_device`].
+     */
+open func dropAdoptedSession()throws  -> UInt64  {
+    return try  FfiConverterUInt64.lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_drop_adopted_session(
+            self.uniffiCloneHandle(),$0
     )
 })
 }
@@ -9837,6 +11137,20 @@ open func generation() -> UInt64  {
             self.uniffiCloneHandle(),$0
     )
 })
+}
+    
+    /**
+     * The last step on a device that somebody signed out: call it when [`Self::device_revoked`] was true and the app
+     * deleted its own data of the account, then show signing in. It sends nothing. The session of this app goes, and
+     * with the last app on the device also the account key and the owner (`Client::leave_revoked_device`).
+     *
+     * After an error something may be left: call it again, also when `device_revoked` is false by then.
+     */
+open func leaveRevokedDevice()throws   {try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_nativeclienthandle_leave_revoked_device(
+            self.uniffiCloneHandle(),$0
+    )
+}
 }
     
 open func loadSession(expectedUser: String, appId: String)throws  -> Bool  {
@@ -10195,6 +11509,281 @@ public func FfiConverterTypeNewItemIdHandle_lower(_ value: NewItemIdHandle) -> U
 
 
 
+/**
+ * The step-up with one of the account's own passkeys. It ends with the same token as [`StepUpFlow`].
+ */
+public protocol PasskeyStepUpFlowProtocol: AnyObject, Sendable {
+    
+    /**
+     * As `StepUpFlow::attach_confirm_token`, for a path under `/api/v1/`.
+     */
+    func attachConfirmToken(path: String, bodyJson: String) throws  -> AuthHttpRequest
+    
+    /**
+     * As `StepUpFlow::attach_confirm_token_to`.
+     */
+    func attachConfirmTokenTo(method: String, path: String, bodyJson: String?) throws  -> AuthHttpRequest
+    
+    /**
+     * The finish request for the platform's response in the JSON of the web standard. A text that can't
+     * be read is `invalid_input`, and another one can be given.
+     */
+    func finish(responseJson: String) throws  -> AuthHttpRequest
+    
+    /**
+     * [`Self::finish`] with core's `NativeAssertion` JSON.
+     */
+    func finishNative(assertionJson: String) throws  -> AuthHttpRequest
+    
+    /**
+     * The options as core's `AssertionStart` JSON (`user_id` is empty); then `finish_native`.
+     */
+    func nativeOptionsJson(response: AuthHttpResponse) throws  -> String
+    
+    /**
+     * Confirmed when this returns: the token is held inside, for one request. `invalid_credentials`: the
+     * server did not accept the passkey.
+     */
+    func onFinishResponse(response: AuthHttpResponse) throws 
+    
+    /**
+     * The options in the JSON of the web standard; then `finish`. This or `native_options_json`, once.
+     */
+    func optionsJson(response: AuthHttpResponse) throws  -> String
+    
+    func start() throws  -> AuthHttpRequest
+    
+    /**
+     * As `StepUpFlow::take_confirm_token`.
+     */
+    func takeConfirmToken() throws  -> String
+    
+}
+/**
+ * The step-up with one of the account's own passkeys. It ends with the same token as [`StepUpFlow`].
+ */
+open class PasskeyStepUpFlow: PasskeyStepUpFlowProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_beebeeb_uniffi_fn_clone_passkeystepupflow(self.handle, $0) }
+    }
+    /**
+     * The relying party the app expects, as in `passkey_parse_assertion_start`.
+     */
+public convenience init(expectedRpId: String, allowLocalhost: Bool) {
+    let handle =
+        try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_constructor_passkeystepupflow_new(
+        FfiConverterString.lower(expectedRpId),
+        FfiConverterBool.lower(allowLocalhost),$0
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_beebeeb_uniffi_fn_free_passkeystepupflow(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * As `StepUpFlow::attach_confirm_token`, for a path under `/api/v1/`.
+     */
+open func attachConfirmToken(path: String, bodyJson: String)throws  -> AuthHttpRequest  {
+    return try  FfiConverterTypeAuthHttpRequest_lift(try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_passkeystepupflow_attach_confirm_token(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(path),
+        FfiConverterString.lower(bodyJson),$0
+    )
+})
+}
+    
+    /**
+     * As `StepUpFlow::attach_confirm_token_to`.
+     */
+open func attachConfirmTokenTo(method: String, path: String, bodyJson: String?)throws  -> AuthHttpRequest  {
+    return try  FfiConverterTypeAuthHttpRequest_lift(try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_passkeystepupflow_attach_confirm_token_to(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(method),
+        FfiConverterString.lower(path),
+        FfiConverterOptionString.lower(bodyJson),$0
+    )
+})
+}
+    
+    /**
+     * The finish request for the platform's response in the JSON of the web standard. A text that can't
+     * be read is `invalid_input`, and another one can be given.
+     */
+open func finish(responseJson: String)throws  -> AuthHttpRequest  {
+    return try  FfiConverterTypeAuthHttpRequest_lift(try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_passkeystepupflow_finish(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(responseJson),$0
+    )
+})
+}
+    
+    /**
+     * [`Self::finish`] with core's `NativeAssertion` JSON.
+     */
+open func finishNative(assertionJson: String)throws  -> AuthHttpRequest  {
+    return try  FfiConverterTypeAuthHttpRequest_lift(try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_passkeystepupflow_finish_native(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(assertionJson),$0
+    )
+})
+}
+    
+    /**
+     * The options as core's `AssertionStart` JSON (`user_id` is empty); then `finish_native`.
+     */
+open func nativeOptionsJson(response: AuthHttpResponse)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_passkeystepupflow_native_options_json(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeAuthHttpResponse_lower(response),$0
+    )
+})
+}
+    
+    /**
+     * Confirmed when this returns: the token is held inside, for one request. `invalid_credentials`: the
+     * server did not accept the passkey.
+     */
+open func onFinishResponse(response: AuthHttpResponse)throws   {try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_passkeystepupflow_on_finish_response(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeAuthHttpResponse_lower(response),$0
+    )
+}
+}
+    
+    /**
+     * The options in the JSON of the web standard; then `finish`. This or `native_options_json`, once.
+     */
+open func optionsJson(response: AuthHttpResponse)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_passkeystepupflow_options_json(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeAuthHttpResponse_lower(response),$0
+    )
+})
+}
+    
+open func start()throws  -> AuthHttpRequest  {
+    return try  FfiConverterTypeAuthHttpRequest_lift(try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_passkeystepupflow_start(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * As `StepUpFlow::take_confirm_token`.
+     */
+open func takeConfirmToken()throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_passkeystepupflow_take_confirm_token(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePasskeyStepUpFlow: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = PasskeyStepUpFlow
+
+    public static func lift(_ handle: UInt64) throws -> PasskeyStepUpFlow {
+        return PasskeyStepUpFlow(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: PasskeyStepUpFlow) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PasskeyStepUpFlow {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: PasskeyStepUpFlow, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePasskeyStepUpFlow_lift(_ handle: UInt64) throws -> PasskeyStepUpFlow {
+    return try FfiConverterTypePasskeyStepUpFlow.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePasskeyStepUpFlow_lower(_ value: PasskeyStepUpFlow) -> UInt64 {
+    return FfiConverterTypePasskeyStepUpFlow.lower(value)
+}
+
+
+
+
+
+
 public protocol PasswordAcceptedHandleProtocol: AnyObject, Sendable {
     
     func canonicalEmail()  -> String
@@ -10322,6 +11911,165 @@ public func FfiConverterTypePasswordAcceptedHandle_lower(_ value: PasswordAccept
 
 
 /**
+ * Stores a new password copy of the master key. Send `start()`, then what each `on_response` gives,
+ * until it gives none: stored. An error ends the flow; a new try is a new object.
+ */
+public protocol PasswordWrapFlowProtocol: AnyObject, Sendable {
+    
+    /**
+     * The next request, or none: stored. The second and the third call are slow: call it off the
+     * main thread. `password_wrap_stale`: the password changed meanwhile, nothing was stored.
+     */
+    func onResponse(response: AuthHttpResponse) throws  -> AuthHttpRequest?
+    
+    /**
+     * The first request (once).
+     */
+    func start() throws  -> AuthHttpRequest
+    
+}
+/**
+ * Stores a new password copy of the master key. Send `start()`, then what each `on_response` gives,
+ * until it gives none: stored. An error ends the flow; a new try is a new object.
+ */
+open class PasswordWrapFlow: PasswordWrapFlowProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_beebeeb_uniffi_fn_clone_passwordwrapflow(self.handle, $0) }
+    }
+public convenience init(masterKey: MasterKeyHandle, password: String, accountId: String)throws  {
+    let handle =
+        try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_constructor_passwordwrapflow_new(
+        FfiConverterTypeMasterKeyHandle_lower(masterKey),
+        FfiConverterString.lower(password),
+        FfiConverterString.lower(accountId),$0
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_beebeeb_uniffi_fn_free_passwordwrapflow(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * The next request, or none: stored. The second and the third call are slow: call it off the
+     * main thread. `password_wrap_stale`: the password changed meanwhile, nothing was stored.
+     */
+open func onResponse(response: AuthHttpResponse)throws  -> AuthHttpRequest?  {
+    return try  FfiConverterOptionTypeAuthHttpRequest.lift(try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_passwordwrapflow_on_response(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeAuthHttpResponse_lower(response),$0
+    )
+})
+}
+    
+    /**
+     * The first request (once).
+     */
+open func start()throws  -> AuthHttpRequest  {
+    return try  FfiConverterTypeAuthHttpRequest_lift(try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_passwordwrapflow_start(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePasswordWrapFlow: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = PasswordWrapFlow
+
+    public static func lift(_ handle: UInt64) throws -> PasswordWrapFlow {
+        return PasswordWrapFlow(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: PasswordWrapFlow) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PasswordWrapFlow {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: PasswordWrapFlow, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePasswordWrapFlow_lift(_ handle: UInt64) throws -> PasswordWrapFlow {
+    return try FfiConverterTypePasswordWrapFlow.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePasswordWrapFlow_lower(_ value: PasswordWrapFlow) -> UInt64 {
+    return FfiConverterTypePasswordWrapFlow.lower(value)
+}
+
+
+
+
+
+
+/**
  * One recovery: the phrase is checked by the server, then a new password is registered.
  */
 public protocol PhraseRecoveryHandleProtocol: AnyObject, Sendable {
@@ -10333,13 +12081,29 @@ public protocol PhraseRecoveryHandleProtocol: AnyObject, Sendable {
     func onBreachResponse(status: UInt16?, body: String) throws  -> BreachVerdictDto?
     
     /**
-     * The last step; the handle is spent afterwards.
+     * The last step without two-factor; the handle is spent after `SignedIn` and `SignInRequired`.
      */
     func onFinalizeResponse(response: AuthHttpResponse) throws  -> RecoveredFfi
     
+    /**
+     * In place of `on_finalize_response` when no answer came: the answer of the sign-in with the new
+     * password that worked, or `None` to go back to `set_password`.
+     */
+    func onFinalizeUnanswered(session: AuthHttpResponse?) throws  -> RecoveredFfi?
+    
+    /**
+     * The finalize request: send its `capabilities`, or an account with two-factor on ends in
+     * `SignInRequired`.
+     */
     func onRegisterResponse(response: AuthHttpResponse) throws  -> AuthHttpRequest
     
     func onStartResponse(response: AuthHttpResponse) throws 
+    
+    /**
+     * `SignedIn`, or `wrong_code` (ready for the next code). `partial_token_expired` and
+     * `account_deleted` end the recovery; the new password holds, so signing in is the way on.
+     */
+    func onVerifyResponse(response: AuthHttpResponse) throws  -> RecoveredFfi
     
     /**
      * DW-A49: the same rules as sign-up, then the re-registration request.
@@ -10347,6 +12111,11 @@ public protocol PhraseRecoveryHandleProtocol: AnyObject, Sendable {
     func setPassword(password: String, confirmation: String) throws  -> AuthHttpRequest
     
     func start() throws  -> AuthHttpRequest
+    
+    /**
+     * After `SecondFactor`: the request for a 6-digit authenticator or 8-digit backup code.
+     */
+    func verifyRequest(code: String) throws  -> AuthHttpRequest
     
 }
 /**
@@ -10447,7 +12216,7 @@ open func onBreachResponse(status: UInt16?, body: String)throws  -> BreachVerdic
 }
     
     /**
-     * The last step; the handle is spent afterwards.
+     * The last step without two-factor; the handle is spent after `SignedIn` and `SignInRequired`.
      */
 open func onFinalizeResponse(response: AuthHttpResponse)throws  -> RecoveredFfi  {
     return try  FfiConverterTypeRecoveredFfi_lift(try rustCallWithError(FfiConverterTypeSignupFlowFfiError_lift) {
@@ -10458,6 +12227,23 @@ open func onFinalizeResponse(response: AuthHttpResponse)throws  -> RecoveredFfi 
 })
 }
     
+    /**
+     * In place of `on_finalize_response` when no answer came: the answer of the sign-in with the new
+     * password that worked, or `None` to go back to `set_password`.
+     */
+open func onFinalizeUnanswered(session: AuthHttpResponse?)throws  -> RecoveredFfi?  {
+    return try  FfiConverterOptionTypeRecoveredFfi.lift(try rustCallWithError(FfiConverterTypeSignupFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_phraserecoveryhandle_on_finalize_unanswered(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionTypeAuthHttpResponse.lower(session),$0
+    )
+})
+}
+    
+    /**
+     * The finalize request: send its `capabilities`, or an account with two-factor on ends in
+     * `SignInRequired`.
+     */
 open func onRegisterResponse(response: AuthHttpResponse)throws  -> AuthHttpRequest  {
     return try  FfiConverterTypeAuthHttpRequest_lift(try rustCallWithError(FfiConverterTypeSignupFlowFfiError_lift) {
     uniffi_beebeeb_uniffi_fn_method_phraserecoveryhandle_on_register_response(
@@ -10473,6 +12259,19 @@ open func onStartResponse(response: AuthHttpResponse)throws   {try rustCallWithE
         FfiConverterTypeAuthHttpResponse_lower(response),$0
     )
 }
+}
+    
+    /**
+     * `SignedIn`, or `wrong_code` (ready for the next code). `partial_token_expired` and
+     * `account_deleted` end the recovery; the new password holds, so signing in is the way on.
+     */
+open func onVerifyResponse(response: AuthHttpResponse)throws  -> RecoveredFfi  {
+    return try  FfiConverterTypeRecoveredFfi_lift(try rustCallWithError(FfiConverterTypeSignupFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_phraserecoveryhandle_on_verify_response(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeAuthHttpResponse_lower(response),$0
+    )
+})
 }
     
     /**
@@ -10492,6 +12291,18 @@ open func start()throws  -> AuthHttpRequest  {
     return try  FfiConverterTypeAuthHttpRequest_lift(try rustCallWithError(FfiConverterTypeSignupFlowFfiError_lift) {
     uniffi_beebeeb_uniffi_fn_method_phraserecoveryhandle_start(
             self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * After `SecondFactor`: the request for a 6-digit authenticator or 8-digit backup code.
+     */
+open func verifyRequest(code: String)throws  -> AuthHttpRequest  {
+    return try  FfiConverterTypeAuthHttpRequest_lift(try rustCallWithError(FfiConverterTypeSignupFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_phraserecoveryhandle_verify_request(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(code),$0
     )
 })
 }
@@ -10539,6 +12350,213 @@ public func FfiConverterTypePhraseRecoveryHandle_lift(_ handle: UInt64) throws -
 #endif
 public func FfiConverterTypePhraseRecoveryHandle_lower(_ value: PhraseRecoveryHandle) -> UInt64 {
     return FfiConverterTypePhraseRecoveryHandle.lower(value)
+}
+
+
+
+
+
+
+/**
+ * One run: ask `next`, do what it says, tell it how that went. `beebeeb-records/README.md` has the loop. A run may be
+ * dropped at any moment.
+ */
+public protocol RecordsRunProtocol: AnyObject, Sendable {
+    
+    func answer(response: AuthHttpResponse) throws 
+    
+    /**
+     * Call it inside the transaction, with the state and the rows read in that transaction. `superseded`: roll back
+     * and drop the run.
+     */
+    func commit(state: Data?, rows: [RecordRow]) throws  -> RecordsCommit
+    
+    /**
+     * No answer: no internet, a timeout.
+     */
+    func failed() throws 
+    
+    /**
+     * What to do now; the same step again until it is answered. While a `commit` is going on: wait a second.
+     */
+    func next()  -> RecordsStep
+    
+    /**
+     * The transaction of the last `commit` succeeded.
+     */
+    func stored() throws 
+    
+}
+/**
+ * One run: ask `next`, do what it says, tell it how that went. `beebeeb-records/README.md` has the loop. A run may be
+ * dropped at any moment.
+ */
+open class RecordsRun: RecordsRunProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_beebeeb_uniffi_fn_clone_recordsrun(self.handle, $0) }
+    }
+    /**
+     * `device_id` is a random UUID the app keeps on this device; `state` is what the app stored, nil before the first
+     * run. A state of another account or product is refused (`other_account`).
+     */
+public convenience init(accountId: String, product: String, deviceId: String, masterKey: MasterKeyHandle, merger: RecordsMerger, state: Data?)throws  {
+    let handle =
+        try rustCallWithError(FfiConverterTypeRecordsFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_constructor_recordsrun_new(
+        FfiConverterString.lower(accountId),
+        FfiConverterString.lower(product),
+        FfiConverterString.lower(deviceId),
+        FfiConverterTypeMasterKeyHandle_lower(masterKey),
+        FfiConverterCallbackInterfaceRecordsMerger_lower(merger),
+        FfiConverterOptionData.lower(state),$0
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_beebeeb_uniffi_fn_free_recordsrun(handle, $0) }
+    }
+
+    
+
+    
+open func answer(response: AuthHttpResponse)throws   {try rustCallWithError(FfiConverterTypeRecordsFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_recordsrun_answer(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeAuthHttpResponse_lower(response),$0
+    )
+}
+}
+    
+    /**
+     * Call it inside the transaction, with the state and the rows read in that transaction. `superseded`: roll back
+     * and drop the run.
+     */
+open func commit(state: Data?, rows: [RecordRow])throws  -> RecordsCommit  {
+    return try  FfiConverterTypeRecordsCommit_lift(try rustCallWithError(FfiConverterTypeRecordsFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_recordsrun_commit(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionData.lower(state),
+        FfiConverterSequenceTypeRecordRow.lower(rows),$0
+    )
+})
+}
+    
+    /**
+     * No answer: no internet, a timeout.
+     */
+open func failed()throws   {try rustCallWithError(FfiConverterTypeRecordsFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_recordsrun_failed(
+            self.uniffiCloneHandle(),$0
+    )
+}
+}
+    
+    /**
+     * What to do now; the same step again until it is answered. While a `commit` is going on: wait a second.
+     */
+open func next() -> RecordsStep  {
+    return try!  FfiConverterTypeRecordsStep_lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_method_recordsrun_next(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * The transaction of the last `commit` succeeded.
+     */
+open func stored()throws   {try rustCallWithError(FfiConverterTypeRecordsFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_recordsrun_stored(
+            self.uniffiCloneHandle(),$0
+    )
+}
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRecordsRun: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = RecordsRun
+
+    public static func lift(_ handle: UInt64) throws -> RecordsRun {
+        return RecordsRun(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: RecordsRun) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RecordsRun {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: RecordsRun, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRecordsRun_lift(_ handle: UInt64) throws -> RecordsRun {
+    return try FfiConverterTypeRecordsRun.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRecordsRun_lower(_ value: RecordsRun) -> UInt64 {
+    return FfiConverterTypeRecordsRun.lower(value)
 }
 
 
@@ -11763,6 +13781,274 @@ public func FfiConverterTypeServiceCoordinatorHandle_lower(_ value: ServiceCoord
 
 
 
+/**
+ * One new password set from an emailed link: no phrase and no master key take part.
+ */
+public protocol SetPasswordFlowHandleProtocol: AnyObject, Sendable {
+    
+    func breachRequest(password: String) throws  -> AuthHttpRequest?
+    
+    func evaluate(password: String) throws  -> PasswordEvaluationDto
+    
+    func onBreachResponse(status: UInt16?, body: String) throws  -> BreachVerdictDto?
+    
+    /**
+     * The last step without two-factor; the handle is spent after `SignedIn` and `SignInRequired`.
+     */
+    func onFinalizeResponse(response: AuthHttpResponse) throws  -> SetPasswordDoneFfi
+    
+    /**
+     * In place of `on_finalize_response` when no answer came: the answer of the sign-in with the new
+     * password that worked, or `None` to go back to `set_password`.
+     */
+    func onFinalizeUnanswered(session: AuthHttpResponse?) throws  -> SetPasswordDoneFfi?
+    
+    /**
+     * The finish request: send its `capabilities`, or an account with two-factor on ends in
+     * `SignInRequired`.
+     */
+    func onRegisterResponse(response: AuthHttpResponse) throws  -> AuthHttpRequest
+    
+    /**
+     * `SignedIn`, or `wrong_code` (ready for the next code). `partial_token_expired` and
+     * `account_deleted` end the flow; the new password holds, so signing in is the way on.
+     */
+    func onVerifyResponse(response: AuthHttpResponse) throws  -> SetPasswordDoneFfi
+    
+    /**
+     * The same rules as sign-up, then the re-registration request.
+     */
+    func setPassword(password: String, confirmation: String) throws  -> AuthHttpRequest
+    
+    /**
+     * After `SecondFactor`: the request for a 6-digit authenticator or 8-digit backup code.
+     */
+    func verifyRequest(code: String) throws  -> AuthHttpRequest
+    
+}
+/**
+ * One new password set from an emailed link: no phrase and no master key take part.
+ */
+open class SetPasswordFlowHandle: SetPasswordFlowHandleProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_beebeeb_uniffi_fn_clone_setpasswordflowhandle(self.handle, $0) }
+    }
+    /**
+     * `email` is the account's email (for the second-factor step); `token` comes from the link.
+     */
+public convenience init(policyResponse: AuthHttpResponse, email: String, token: String)throws  {
+    let handle =
+        try rustCallWithError(FfiConverterTypeSignupFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_constructor_setpasswordflowhandle_new(
+        FfiConverterTypeAuthHttpResponse_lower(policyResponse),
+        FfiConverterString.lower(email),
+        FfiConverterString.lower(token),$0
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_beebeeb_uniffi_fn_free_setpasswordflowhandle(handle, $0) }
+    }
+
+    
+
+    
+open func breachRequest(password: String)throws  -> AuthHttpRequest?  {
+    return try  FfiConverterOptionTypeAuthHttpRequest.lift(try rustCallWithError(FfiConverterTypeSignupFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_setpasswordflowhandle_breach_request(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(password),$0
+    )
+})
+}
+    
+open func evaluate(password: String)throws  -> PasswordEvaluationDto  {
+    return try  FfiConverterTypePasswordEvaluationDto_lift(try rustCallWithError(FfiConverterTypeSignupFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_setpasswordflowhandle_evaluate(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(password),$0
+    )
+})
+}
+    
+open func onBreachResponse(status: UInt16?, body: String)throws  -> BreachVerdictDto?  {
+    return try  FfiConverterOptionTypeBreachVerdictDto.lift(try rustCallWithError(FfiConverterTypeSignupFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_setpasswordflowhandle_on_breach_response(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionUInt16.lower(status),
+        FfiConverterString.lower(body),$0
+    )
+})
+}
+    
+    /**
+     * The last step without two-factor; the handle is spent after `SignedIn` and `SignInRequired`.
+     */
+open func onFinalizeResponse(response: AuthHttpResponse)throws  -> SetPasswordDoneFfi  {
+    return try  FfiConverterTypeSetPasswordDoneFfi_lift(try rustCallWithError(FfiConverterTypeSignupFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_setpasswordflowhandle_on_finalize_response(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeAuthHttpResponse_lower(response),$0
+    )
+})
+}
+    
+    /**
+     * In place of `on_finalize_response` when no answer came: the answer of the sign-in with the new
+     * password that worked, or `None` to go back to `set_password`.
+     */
+open func onFinalizeUnanswered(session: AuthHttpResponse?)throws  -> SetPasswordDoneFfi?  {
+    return try  FfiConverterOptionTypeSetPasswordDoneFfi.lift(try rustCallWithError(FfiConverterTypeSignupFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_setpasswordflowhandle_on_finalize_unanswered(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionTypeAuthHttpResponse.lower(session),$0
+    )
+})
+}
+    
+    /**
+     * The finish request: send its `capabilities`, or an account with two-factor on ends in
+     * `SignInRequired`.
+     */
+open func onRegisterResponse(response: AuthHttpResponse)throws  -> AuthHttpRequest  {
+    return try  FfiConverterTypeAuthHttpRequest_lift(try rustCallWithError(FfiConverterTypeSignupFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_setpasswordflowhandle_on_register_response(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeAuthHttpResponse_lower(response),$0
+    )
+})
+}
+    
+    /**
+     * `SignedIn`, or `wrong_code` (ready for the next code). `partial_token_expired` and
+     * `account_deleted` end the flow; the new password holds, so signing in is the way on.
+     */
+open func onVerifyResponse(response: AuthHttpResponse)throws  -> SetPasswordDoneFfi  {
+    return try  FfiConverterTypeSetPasswordDoneFfi_lift(try rustCallWithError(FfiConverterTypeSignupFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_setpasswordflowhandle_on_verify_response(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeAuthHttpResponse_lower(response),$0
+    )
+})
+}
+    
+    /**
+     * The same rules as sign-up, then the re-registration request.
+     */
+open func setPassword(password: String, confirmation: String)throws  -> AuthHttpRequest  {
+    return try  FfiConverterTypeAuthHttpRequest_lift(try rustCallWithError(FfiConverterTypeSignupFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_setpasswordflowhandle_set_password(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(password),
+        FfiConverterString.lower(confirmation),$0
+    )
+})
+}
+    
+    /**
+     * After `SecondFactor`: the request for a 6-digit authenticator or 8-digit backup code.
+     */
+open func verifyRequest(code: String)throws  -> AuthHttpRequest  {
+    return try  FfiConverterTypeAuthHttpRequest_lift(try rustCallWithError(FfiConverterTypeSignupFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_setpasswordflowhandle_verify_request(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(code),$0
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSetPasswordFlowHandle: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = SetPasswordFlowHandle
+
+    public static func lift(_ handle: UInt64) throws -> SetPasswordFlowHandle {
+        return SetPasswordFlowHandle(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: SetPasswordFlowHandle) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SetPasswordFlowHandle {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: SetPasswordFlowHandle, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSetPasswordFlowHandle_lift(_ handle: UInt64) throws -> SetPasswordFlowHandle {
+    return try FfiConverterTypeSetPasswordFlowHandle.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSetPasswordFlowHandle_lower(_ value: SetPasswordFlowHandle) -> UInt64 {
+    return FfiConverterTypeSetPasswordFlowHandle.lower(value)
+}
+
+
+
+
+
+
 public protocol SettingsServiceHandleProtocol: AnyObject, Sendable {
     
     func loadLocal(deviceId: String, product: String) throws  -> DeviceSettingsData?
@@ -12052,7 +14338,8 @@ public protocol SignInFlowProtocol: AnyObject, Sendable {
     func onResponse(response: AuthHttpResponse) throws  -> SignInStepFfi
     
     /**
-     * The session token, or `wrong_code` (the flow stays ready for the next code).
+     * The session token, or `wrong_code` (the flow stays ready for the next code). After
+     * `partial_token_expired` this sign-in is over: begin again with the password.
      */
     func onVerifyResponse(response: AuthHttpResponse) throws  -> String
     
@@ -12139,7 +14426,8 @@ open func onResponse(response: AuthHttpResponse)throws  -> SignInStepFfi  {
 }
     
     /**
-     * The session token, or `wrong_code` (the flow stays ready for the next code).
+     * The session token, or `wrong_code` (the flow stays ready for the next code). After
+     * `partial_token_expired` this sign-in is over: begin again with the password.
      */
 open func onVerifyResponse(response: AuthHttpResponse)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
@@ -12689,6 +14977,12 @@ public protocol SignupFlowHandleProtocol: AnyObject, Sendable {
      */
     func challengePositions() throws  -> [UInt32]
     
+    /**
+     * The gate of `set_password`, in whatever step the words are. Nothing is kept: `set_password`
+     * with the same password comes once the words are saved.
+     */
+    func checkPassword(password: String, confirmation: String) throws  -> PasswordEvaluationDto
+    
     func confirmPhrase(answers: [String]) throws 
     
     func evaluate(password: String) throws  -> PasswordEvaluationDto
@@ -12707,6 +15001,13 @@ public protocol SignupFlowHandleProtocol: AnyObject, Sendable {
     func onRegisterStart(response: AuthHttpResponse) throws  -> AuthHttpRequest
     
     /**
+     * In place of `on_register_finish` when no answer came: the answer of the sign-in with the new
+     * password that found the account, or `None` when there is none, after which `register_start`
+     * can be asked for again.
+     */
+    func onRegisterUnanswered(session: AuthHttpResponse?) throws  -> SignupCreatedFfi?
+    
+    /**
      * The 12 words, for the one-time display. The same words on every call.
      */
     func phraseWords() throws  -> [String]
@@ -12714,6 +15015,11 @@ public protocol SignupFlowHandleProtocol: AnyObject, Sendable {
     func registerStart() throws  -> AuthHttpRequest
     
     func sendCode(email: String) throws  -> AuthHttpRequest
+    
+    /**
+     * The device's stable hardware id (a UUID), before `on_register_start`.
+     */
+    func setHardwareId(hardwareId: String) throws 
     
     func setPassword(password: String, confirmation: String) throws  -> PasswordEvaluationDto
     
@@ -12849,6 +15155,20 @@ open func challengePositions()throws  -> [UInt32]  {
 })
 }
     
+    /**
+     * The gate of `set_password`, in whatever step the words are. Nothing is kept: `set_password`
+     * with the same password comes once the words are saved.
+     */
+open func checkPassword(password: String, confirmation: String)throws  -> PasswordEvaluationDto  {
+    return try  FfiConverterTypePasswordEvaluationDto_lift(try rustCallWithError(FfiConverterTypeSignupFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_signupflowhandle_check_password(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(password),
+        FfiConverterString.lower(confirmation),$0
+    )
+})
+}
+    
 open func confirmPhrase(answers: [String])throws   {try rustCallWithError(FfiConverterTypeSignupFlowFfiError_lift) {
     uniffi_beebeeb_uniffi_fn_method_signupflowhandle_confirm_phrase(
             self.uniffiCloneHandle(),
@@ -12914,6 +15234,20 @@ open func onRegisterStart(response: AuthHttpResponse)throws  -> AuthHttpRequest 
 }
     
     /**
+     * In place of `on_register_finish` when no answer came: the answer of the sign-in with the new
+     * password that found the account, or `None` when there is none, after which `register_start`
+     * can be asked for again.
+     */
+open func onRegisterUnanswered(session: AuthHttpResponse?)throws  -> SignupCreatedFfi?  {
+    return try  FfiConverterOptionTypeSignupCreatedFfi.lift(try rustCallWithError(FfiConverterTypeSignupFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_signupflowhandle_on_register_unanswered(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionTypeAuthHttpResponse.lower(session),$0
+    )
+})
+}
+    
+    /**
      * The 12 words, for the one-time display. The same words on every call.
      */
 open func phraseWords()throws  -> [String]  {
@@ -12939,6 +15273,17 @@ open func sendCode(email: String)throws  -> AuthHttpRequest  {
         FfiConverterString.lower(email),$0
     )
 })
+}
+    
+    /**
+     * The device's stable hardware id (a UUID), before `on_register_start`.
+     */
+open func setHardwareId(hardwareId: String)throws   {try rustCallWithError(FfiConverterTypeSignupFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_signupflowhandle_set_hardware_id(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(hardwareId),$0
+    )
+}
 }
     
 open func setPassword(password: String, confirmation: String)throws  -> PasswordEvaluationDto  {
@@ -13289,9 +15634,21 @@ public protocol StepUpFlowProtocol: AnyObject, Sendable {
      */
     func attachConfirmToken(path: String, bodyJson: String) throws  -> AuthHttpRequest
     
+    /**
+     * Spend the token on a `GET`, `POST`, `PUT`, `PATCH` or `DELETE` of a path under `/api/v1/`, with
+     * the session. Anything else is `invalid_input`, and the token is still there.
+     */
+    func attachConfirmTokenTo(method: String, path: String, bodyJson: String?) throws  -> AuthHttpRequest
+    
     func onResponse(response: AuthHttpResponse) throws  -> StepUpStepFfi
     
     func start() throws  -> AuthHttpRequest
+    
+    /**
+     * Spend the token on a request the app builds itself: the value for its `X-Confirm-Token` header.
+     * It is gone from here afterwards; the app uses it at once and stores it nowhere.
+     */
+    func takeConfirmToken() throws  -> String
     
 }
 open class StepUpFlow: StepUpFlowProtocol, @unchecked Sendable {
@@ -13374,6 +15731,21 @@ open func attachConfirmToken(path: String, bodyJson: String)throws  -> AuthHttpR
 })
 }
     
+    /**
+     * Spend the token on a `GET`, `POST`, `PUT`, `PATCH` or `DELETE` of a path under `/api/v1/`, with
+     * the session. Anything else is `invalid_input`, and the token is still there.
+     */
+open func attachConfirmTokenTo(method: String, path: String, bodyJson: String?)throws  -> AuthHttpRequest  {
+    return try  FfiConverterTypeAuthHttpRequest_lift(try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_stepupflow_attach_confirm_token_to(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(method),
+        FfiConverterString.lower(path),
+        FfiConverterOptionString.lower(bodyJson),$0
+    )
+})
+}
+    
 open func onResponse(response: AuthHttpResponse)throws  -> StepUpStepFfi  {
     return try  FfiConverterTypeStepUpStepFfi_lift(try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
     uniffi_beebeeb_uniffi_fn_method_stepupflow_on_response(
@@ -13386,6 +15758,18 @@ open func onResponse(response: AuthHttpResponse)throws  -> StepUpStepFfi  {
 open func start()throws  -> AuthHttpRequest  {
     return try  FfiConverterTypeAuthHttpRequest_lift(try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
     uniffi_beebeeb_uniffi_fn_method_stepupflow_start(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * Spend the token on a request the app builds itself: the value for its `X-Confirm-Token` header.
+     * It is gone from here afterwards; the app uses it at once and stores it nowhere.
+     */
+open func takeConfirmToken()throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_stepupflow_take_confirm_token(
             self.uniffiCloneHandle(),$0
     )
 })
@@ -14496,7 +16880,15 @@ public func FfiConverterTypeWriteTargetHandle_lower(_ value: WriteTargetHandle) 
 
 
 
+/**
+ * `kind` says what came out and which of the fields count.
+ */
 public struct AccountFlowOutcome: Equatable, Hashable {
+    /**
+     * `done`, `password_changed`, `email_changed`, `totp_enrollment`, `backup_codes`, `revoked`,
+     * `deletion_none`, `deletion_requested`, `deletion_scheduled`, `deletion_cancelled`, `delete_link`,
+     * `erase_status` or `subscription_cancelled`.
+     */
     public var kind: String
     public var sessionToken: String?
     public var email: String?
@@ -14508,10 +16900,92 @@ public struct AccountFlowOutcome: Equatable, Hashable {
     public var cancelUntil: String?
     public var linkExpiresAt: String?
     public var notRestored: [String]
+    /**
+     * `password_changed`: whether the other sessions ended. None: the server did not say.
+     */
+    public var othersEnded: Bool?
+    /**
+     * `delete_link`: whether the link still confirms or cancels.
+     */
+    public var linkValid: Bool?
+    /**
+     * `delete_link`: `requested` (the link confirms) or `scheduled` (it cancels).
+     */
+    public var linkState: String?
+    /**
+     * `delete_link`: whether the deletion has a date.
+     */
+    public var scheduled: Bool?
+    /**
+     * `delete_link`: the masked address of the account that the link belongs to.
+     */
+    public var emailMasked: String?
+    /**
+     * `delete_link` and `deletion_scheduled`: whether a store goes on charging for the plan.
+     */
+    public var storeSubscriptionActive: Bool?
+    /**
+     * `erase_status`: how many files and folders there are.
+     */
+    public var liveItems: UInt64?
+    /**
+     * `erase_status`: the mailed link was opened, so the wait runs.
+     */
+    public var verified: Bool?
+    /**
+     * `erase_status`: when the files move to the trash, once verified.
+     */
+    public var dueAt: String?
+    /**
+     * `erase_status`: whether the request can still be taken back.
+     */
+    public var cancellable: Bool?
+    /**
+     * `subscription_cancelled`: until when the plan works. None: it ended at once.
+     */
+    public var cancelAt: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(kind: String, sessionToken: String?, email: String?, totpSecret: String?, otpauthUri: String?, backupCodes: [String], revoked: UInt32, shredAfter: String?, cancelUntil: String?, linkExpiresAt: String?, notRestored: [String]) {
+    public init(
+        /**
+         * `done`, `password_changed`, `email_changed`, `totp_enrollment`, `backup_codes`, `revoked`,
+         * `deletion_none`, `deletion_requested`, `deletion_scheduled`, `deletion_cancelled`, `delete_link`,
+         * `erase_status` or `subscription_cancelled`.
+         */kind: String, sessionToken: String?, email: String?, totpSecret: String?, otpauthUri: String?, backupCodes: [String], revoked: UInt32, shredAfter: String?, cancelUntil: String?, linkExpiresAt: String?, notRestored: [String], 
+        /**
+         * `password_changed`: whether the other sessions ended. None: the server did not say.
+         */othersEnded: Bool? = nil, 
+        /**
+         * `delete_link`: whether the link still confirms or cancels.
+         */linkValid: Bool? = nil, 
+        /**
+         * `delete_link`: `requested` (the link confirms) or `scheduled` (it cancels).
+         */linkState: String? = nil, 
+        /**
+         * `delete_link`: whether the deletion has a date.
+         */scheduled: Bool? = nil, 
+        /**
+         * `delete_link`: the masked address of the account that the link belongs to.
+         */emailMasked: String? = nil, 
+        /**
+         * `delete_link` and `deletion_scheduled`: whether a store goes on charging for the plan.
+         */storeSubscriptionActive: Bool? = nil, 
+        /**
+         * `erase_status`: how many files and folders there are.
+         */liveItems: UInt64? = nil, 
+        /**
+         * `erase_status`: the mailed link was opened, so the wait runs.
+         */verified: Bool? = nil, 
+        /**
+         * `erase_status`: when the files move to the trash, once verified.
+         */dueAt: String? = nil, 
+        /**
+         * `erase_status`: whether the request can still be taken back.
+         */cancellable: Bool? = nil, 
+        /**
+         * `subscription_cancelled`: until when the plan works. None: it ended at once.
+         */cancelAt: String? = nil) {
         self.kind = kind
         self.sessionToken = sessionToken
         self.email = email
@@ -14523,6 +16997,17 @@ public struct AccountFlowOutcome: Equatable, Hashable {
         self.cancelUntil = cancelUntil
         self.linkExpiresAt = linkExpiresAt
         self.notRestored = notRestored
+        self.othersEnded = othersEnded
+        self.linkValid = linkValid
+        self.linkState = linkState
+        self.scheduled = scheduled
+        self.emailMasked = emailMasked
+        self.storeSubscriptionActive = storeSubscriptionActive
+        self.liveItems = liveItems
+        self.verified = verified
+        self.dueAt = dueAt
+        self.cancellable = cancellable
+        self.cancelAt = cancelAt
     }
 
     
@@ -14551,7 +17036,18 @@ public struct FfiConverterTypeAccountFlowOutcome: FfiConverterRustBuffer {
                 shredAfter: FfiConverterOptionString.read(from: &buf), 
                 cancelUntil: FfiConverterOptionString.read(from: &buf), 
                 linkExpiresAt: FfiConverterOptionString.read(from: &buf), 
-                notRestored: FfiConverterSequenceString.read(from: &buf)
+                notRestored: FfiConverterSequenceString.read(from: &buf), 
+                othersEnded: FfiConverterOptionBool.read(from: &buf), 
+                linkValid: FfiConverterOptionBool.read(from: &buf), 
+                linkState: FfiConverterOptionString.read(from: &buf), 
+                scheduled: FfiConverterOptionBool.read(from: &buf), 
+                emailMasked: FfiConverterOptionString.read(from: &buf), 
+                storeSubscriptionActive: FfiConverterOptionBool.read(from: &buf), 
+                liveItems: FfiConverterOptionUInt64.read(from: &buf), 
+                verified: FfiConverterOptionBool.read(from: &buf), 
+                dueAt: FfiConverterOptionString.read(from: &buf), 
+                cancellable: FfiConverterOptionBool.read(from: &buf), 
+                cancelAt: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -14567,6 +17063,17 @@ public struct FfiConverterTypeAccountFlowOutcome: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.cancelUntil, into: &buf)
         FfiConverterOptionString.write(value.linkExpiresAt, into: &buf)
         FfiConverterSequenceString.write(value.notRestored, into: &buf)
+        FfiConverterOptionBool.write(value.othersEnded, into: &buf)
+        FfiConverterOptionBool.write(value.linkValid, into: &buf)
+        FfiConverterOptionString.write(value.linkState, into: &buf)
+        FfiConverterOptionBool.write(value.scheduled, into: &buf)
+        FfiConverterOptionString.write(value.emailMasked, into: &buf)
+        FfiConverterOptionBool.write(value.storeSubscriptionActive, into: &buf)
+        FfiConverterOptionUInt64.write(value.liveItems, into: &buf)
+        FfiConverterOptionBool.write(value.verified, into: &buf)
+        FfiConverterOptionString.write(value.dueAt, into: &buf)
+        FfiConverterOptionBool.write(value.cancellable, into: &buf)
+        FfiConverterOptionString.write(value.cancelAt, into: &buf)
     }
 }
 
@@ -14656,6 +17163,183 @@ public func FfiConverterTypeAccountFlowStep_lower(_ value: AccountFlowStep) -> R
 }
 
 
+/**
+ * What the server measured, apart from what the device says.
+ */
+public struct AccountMeasured: Equatable, Hashable {
+    public var at: String?
+    public var country: String?
+    /**
+     * Masked by the server.
+     */
+    public var address: String?
+    /**
+     * `Some(false)`: warn that the request comes from another network.
+     */
+    public var sameNetwork: Bool?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(at: String?, country: String?, 
+        /**
+         * Masked by the server.
+         */address: String?, 
+        /**
+         * `Some(false)`: warn that the request comes from another network.
+         */sameNetwork: Bool?) {
+        self.at = at
+        self.country = country
+        self.address = address
+        self.sameNetwork = sameNetwork
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AccountMeasured: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountMeasured: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountMeasured {
+        return
+            try AccountMeasured(
+                at: FfiConverterOptionString.read(from: &buf), 
+                country: FfiConverterOptionString.read(from: &buf), 
+                address: FfiConverterOptionString.read(from: &buf), 
+                sameNetwork: FfiConverterOptionBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AccountMeasured, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.at, into: &buf)
+        FfiConverterOptionString.write(value.country, into: &buf)
+        FfiConverterOptionString.write(value.address, into: &buf)
+        FfiConverterOptionBool.write(value.sameNetwork, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountMeasured_lift(_ buf: RustBuffer) throws -> AccountMeasured {
+    return try FfiConverterTypeAccountMeasured.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountMeasured_lower(_ value: AccountMeasured) -> RustBuffer {
+    return FfiConverterTypeAccountMeasured.lower(value)
+}
+
+
+public struct AccountRequestFacts: Equatable, Hashable {
+    public var requestId: String
+    public var clientId: String
+    public var clientLabel: String
+    /**
+     * `scan`, `redirect`, `typed` or `none`.
+     */
+    public var via: String
+    public var deviceName: String
+    public var deviceKind: String
+    public var version: String
+    public var checkWords: [String]?
+    public var scopes: [String]?
+    public var measured: AccountMeasured
+    public var expiresIn: UInt64
+    public var redirect: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(requestId: String, clientId: String, clientLabel: String, 
+        /**
+         * `scan`, `redirect`, `typed` or `none`.
+         */via: String, deviceName: String, deviceKind: String, version: String, checkWords: [String]?, scopes: [String]?, measured: AccountMeasured, expiresIn: UInt64, redirect: Bool) {
+        self.requestId = requestId
+        self.clientId = clientId
+        self.clientLabel = clientLabel
+        self.via = via
+        self.deviceName = deviceName
+        self.deviceKind = deviceKind
+        self.version = version
+        self.checkWords = checkWords
+        self.scopes = scopes
+        self.measured = measured
+        self.expiresIn = expiresIn
+        self.redirect = redirect
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AccountRequestFacts: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountRequestFacts: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountRequestFacts {
+        return
+            try AccountRequestFacts(
+                requestId: FfiConverterString.read(from: &buf), 
+                clientId: FfiConverterString.read(from: &buf), 
+                clientLabel: FfiConverterString.read(from: &buf), 
+                via: FfiConverterString.read(from: &buf), 
+                deviceName: FfiConverterString.read(from: &buf), 
+                deviceKind: FfiConverterString.read(from: &buf), 
+                version: FfiConverterString.read(from: &buf), 
+                checkWords: FfiConverterOptionSequenceString.read(from: &buf), 
+                scopes: FfiConverterOptionSequenceString.read(from: &buf), 
+                measured: FfiConverterTypeAccountMeasured.read(from: &buf), 
+                expiresIn: FfiConverterUInt64.read(from: &buf), 
+                redirect: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AccountRequestFacts, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.requestId, into: &buf)
+        FfiConverterString.write(value.clientId, into: &buf)
+        FfiConverterString.write(value.clientLabel, into: &buf)
+        FfiConverterString.write(value.via, into: &buf)
+        FfiConverterString.write(value.deviceName, into: &buf)
+        FfiConverterString.write(value.deviceKind, into: &buf)
+        FfiConverterString.write(value.version, into: &buf)
+        FfiConverterOptionSequenceString.write(value.checkWords, into: &buf)
+        FfiConverterOptionSequenceString.write(value.scopes, into: &buf)
+        FfiConverterTypeAccountMeasured.write(value.measured, into: &buf)
+        FfiConverterUInt64.write(value.expiresIn, into: &buf)
+        FfiConverterBool.write(value.redirect, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountRequestFacts_lift(_ buf: RustBuffer) throws -> AccountRequestFacts {
+    return try FfiConverterTypeAccountRequestFacts.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountRequestFacts_lower(_ value: AccountRequestFacts) -> RustBuffer {
+    return FfiConverterTypeAccountRequestFacts.lower(value)
+}
+
+
 public struct AccountSessionData: Equatable, Hashable {
     public var id: String
     public var isCurrent: Bool
@@ -14715,6 +17399,250 @@ public func FfiConverterTypeAccountSessionData_lift(_ buf: RustBuffer) throws ->
 #endif
 public func FfiConverterTypeAccountSessionData_lower(_ value: AccountSessionData) -> RustBuffer {
     return FfiConverterTypeAccountSessionData.lower(value)
+}
+
+
+/**
+ * A finished sign-in. `session_token` is `None` only for the account page's cookie session.
+ */
+public struct AccountSignedIn {
+    public var sessionToken: String?
+    public var sessionId: String
+    public var accountId: String
+    public var email: String
+    public var masterKey: MasterKeyHandle
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(sessionToken: String?, sessionId: String, accountId: String, email: String, masterKey: MasterKeyHandle) {
+        self.sessionToken = sessionToken
+        self.sessionId = sessionId
+        self.accountId = accountId
+        self.email = email
+        self.masterKey = masterKey
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AccountSignedIn: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountSignedIn: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountSignedIn {
+        return
+            try AccountSignedIn(
+                sessionToken: FfiConverterOptionString.read(from: &buf), 
+                sessionId: FfiConverterString.read(from: &buf), 
+                accountId: FfiConverterString.read(from: &buf), 
+                email: FfiConverterString.read(from: &buf), 
+                masterKey: FfiConverterTypeMasterKeyHandle.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AccountSignedIn, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.sessionToken, into: &buf)
+        FfiConverterString.write(value.sessionId, into: &buf)
+        FfiConverterString.write(value.accountId, into: &buf)
+        FfiConverterString.write(value.email, into: &buf)
+        FfiConverterTypeMasterKeyHandle.write(value.masterKey, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountSignedIn_lift(_ buf: RustBuffer) throws -> AccountSignedIn {
+    return try FfiConverterTypeAccountSignedIn.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountSignedIn_lower(_ value: AccountSignedIn) -> RustBuffer {
+    return FfiConverterTypeAccountSignedIn.lower(value)
+}
+
+
+/**
+ * One request of the flow. `form_body` is set for `/oauth/...` (send it with `content_type`);
+ * otherwise `body_json` is the JSON body.
+ */
+public struct AccountSigninRequest: Equatable, Hashable {
+    public var method: String
+    public var path: String
+    public var bodyJson: String?
+    public var formBody: String?
+    public var contentType: String
+    public var needsSession: Bool
+    public var confirmToken: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(method: String, path: String, bodyJson: String?, formBody: String?, contentType: String, needsSession: Bool, confirmToken: String?) {
+        self.method = method
+        self.path = path
+        self.bodyJson = bodyJson
+        self.formBody = formBody
+        self.contentType = contentType
+        self.needsSession = needsSession
+        self.confirmToken = confirmToken
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AccountSigninRequest: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountSigninRequest: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountSigninRequest {
+        return
+            try AccountSigninRequest(
+                method: FfiConverterString.read(from: &buf), 
+                path: FfiConverterString.read(from: &buf), 
+                bodyJson: FfiConverterOptionString.read(from: &buf), 
+                formBody: FfiConverterOptionString.read(from: &buf), 
+                contentType: FfiConverterString.read(from: &buf), 
+                needsSession: FfiConverterBool.read(from: &buf), 
+                confirmToken: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AccountSigninRequest, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.method, into: &buf)
+        FfiConverterString.write(value.path, into: &buf)
+        FfiConverterOptionString.write(value.bodyJson, into: &buf)
+        FfiConverterOptionString.write(value.formBody, into: &buf)
+        FfiConverterString.write(value.contentType, into: &buf)
+        FfiConverterBool.write(value.needsSession, into: &buf)
+        FfiConverterOptionString.write(value.confirmToken, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountSigninRequest_lift(_ buf: RustBuffer) throws -> AccountSigninRequest {
+    return try FfiConverterTypeAccountSigninRequest.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountSigninRequest_lower(_ value: AccountSigninRequest) -> RustBuffer {
+    return FfiConverterTypeAccountSigninRequest.lower(value)
+}
+
+
+/**
+ * What the new device shows. None of it may be logged.
+ */
+public struct AccountSigninShown: Equatable, Hashable {
+    /**
+     * The QR text (`beebeeb-link:v3:…`): plain text, never a web address.
+     */
+    public var qrText: String
+    /**
+     * The 12 characters to type elsewhere (`ABCD-EFGH-JKLM`).
+     */
+    public var typedCode: String
+    /**
+     * With a redirect address: the page to open on this device (the QR text follows `#`).
+     */
+    public var authorizeUrl: String?
+    /**
+     * Where to type the code: always `/device` on the app's own account page.
+     */
+    public var verificationUri: String
+    public var expiresIn: UInt64
+    public var interval: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The QR text (`beebeeb-link:v3:…`): plain text, never a web address.
+         */qrText: String, 
+        /**
+         * The 12 characters to type elsewhere (`ABCD-EFGH-JKLM`).
+         */typedCode: String, 
+        /**
+         * With a redirect address: the page to open on this device (the QR text follows `#`).
+         */authorizeUrl: String?, 
+        /**
+         * Where to type the code: always `/device` on the app's own account page.
+         */verificationUri: String, expiresIn: UInt64, interval: UInt64) {
+        self.qrText = qrText
+        self.typedCode = typedCode
+        self.authorizeUrl = authorizeUrl
+        self.verificationUri = verificationUri
+        self.expiresIn = expiresIn
+        self.interval = interval
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AccountSigninShown: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountSigninShown: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountSigninShown {
+        return
+            try AccountSigninShown(
+                qrText: FfiConverterString.read(from: &buf), 
+                typedCode: FfiConverterString.read(from: &buf), 
+                authorizeUrl: FfiConverterOptionString.read(from: &buf), 
+                verificationUri: FfiConverterString.read(from: &buf), 
+                expiresIn: FfiConverterUInt64.read(from: &buf), 
+                interval: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AccountSigninShown, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.qrText, into: &buf)
+        FfiConverterString.write(value.typedCode, into: &buf)
+        FfiConverterOptionString.write(value.authorizeUrl, into: &buf)
+        FfiConverterString.write(value.verificationUri, into: &buf)
+        FfiConverterUInt64.write(value.expiresIn, into: &buf)
+        FfiConverterUInt64.write(value.interval, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountSigninShown_lift(_ buf: RustBuffer) throws -> AccountSigninShown {
+    return try FfiConverterTypeAccountSigninShown.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountSigninShown_lower(_ value: AccountSigninShown) -> RustBuffer {
+    return FfiConverterTypeAccountSigninShown.lower(value)
 }
 
 
@@ -15711,21 +18639,31 @@ public struct AuthHttpRequest: Equatable, Hashable {
     public var bodyJson: String?
     public var needsSession: Bool
     /**
-     * Single-use step-up token for the `X-Confirm-Token` header; only on a claim request.
+     * Single-use step-up token for the `X-Confirm-Token` header; only on the request it confirms.
      */
     public var confirmToken: String?
+    /**
+     * The value for the `X-Beebeeb-Capabilities` header, when it is set: what the app can handle in
+     * the answer. An app that leaves the header out gets the answer of an older app.
+     */
+    public var capabilities: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
     public init(method: String, path: String, bodyJson: String?, needsSession: Bool, 
         /**
-         * Single-use step-up token for the `X-Confirm-Token` header; only on a claim request.
-         */confirmToken: String?) {
+         * Single-use step-up token for the `X-Confirm-Token` header; only on the request it confirms.
+         */confirmToken: String?, 
+        /**
+         * The value for the `X-Beebeeb-Capabilities` header, when it is set: what the app can handle in
+         * the answer. An app that leaves the header out gets the answer of an older app.
+         */capabilities: String? = nil) {
         self.method = method
         self.path = path
         self.bodyJson = bodyJson
         self.needsSession = needsSession
         self.confirmToken = confirmToken
+        self.capabilities = capabilities
     }
 
     
@@ -15748,7 +18686,8 @@ public struct FfiConverterTypeAuthHttpRequest: FfiConverterRustBuffer {
                 path: FfiConverterString.read(from: &buf), 
                 bodyJson: FfiConverterOptionString.read(from: &buf), 
                 needsSession: FfiConverterBool.read(from: &buf), 
-                confirmToken: FfiConverterOptionString.read(from: &buf)
+                confirmToken: FfiConverterOptionString.read(from: &buf), 
+                capabilities: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -15758,6 +18697,7 @@ public struct FfiConverterTypeAuthHttpRequest: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.bodyJson, into: &buf)
         FfiConverterBool.write(value.needsSession, into: &buf)
         FfiConverterOptionString.write(value.confirmToken, into: &buf)
+        FfiConverterOptionString.write(value.capabilities, into: &buf)
     }
 }
 
@@ -20700,6 +23640,154 @@ public func FfiConverterTypeLegacyFolderKeyRow_lower(_ value: LegacyFolderKeyRow
 
 
 /**
+ * One signal.
+ */
+public struct LiveFrameFfi: Equatable, Hashable {
+    /**
+     * `<product or area>.<name>`, or `wake`. One you do not know: do nothing.
+     */
+    public var kind: String
+    /**
+     * A JSON object with the numbers and ids that belong to it; `{}` when there are none.
+     */
+    public var dataJson: String
+    /**
+     * On a `wake`: the text to send after fetching what it stands for, over a socket of the same install and account.
+     */
+    public var ackText: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * `<product or area>.<name>`, or `wake`. One you do not know: do nothing.
+         */kind: String, 
+        /**
+         * A JSON object with the numbers and ids that belong to it; `{}` when there are none.
+         */dataJson: String, 
+        /**
+         * On a `wake`: the text to send after fetching what it stands for, over a socket of the same install and account.
+         */ackText: String?) {
+        self.kind = kind
+        self.dataJson = dataJson
+        self.ackText = ackText
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension LiveFrameFfi: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLiveFrameFfi: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LiveFrameFfi {
+        return
+            try LiveFrameFfi(
+                kind: FfiConverterString.read(from: &buf), 
+                dataJson: FfiConverterString.read(from: &buf), 
+                ackText: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LiveFrameFfi, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.kind, into: &buf)
+        FfiConverterString.write(value.dataJson, into: &buf)
+        FfiConverterOptionString.write(value.ackText, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLiveFrameFfi_lift(_ buf: RustBuffer) throws -> LiveFrameFfi {
+    return try FfiConverterTypeLiveFrameFfi.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLiveFrameFfi_lower(_ value: LiveFrameFfi) -> RustBuffer {
+    return FfiConverterTypeLiveFrameFfi.lower(value)
+}
+
+
+/**
+ * The socket to open. The session goes in the `Authorization` header and never in the address.
+ */
+public struct LiveRequestFfi: Equatable, Hashable {
+    public var path: String
+    /**
+     * When nothing at all came for this long, pings included, the socket is dead: close it and tell
+     * [`LiveRules::silent`]. The time the device slept counts.
+     */
+    public var silenceMs: UInt64
+    public var longestFrameBytes: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(path: String, 
+        /**
+         * When nothing at all came for this long, pings included, the socket is dead: close it and tell
+         * [`LiveRules::silent`]. The time the device slept counts.
+         */silenceMs: UInt64, longestFrameBytes: UInt32) {
+        self.path = path
+        self.silenceMs = silenceMs
+        self.longestFrameBytes = longestFrameBytes
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension LiveRequestFfi: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLiveRequestFfi: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LiveRequestFfi {
+        return
+            try LiveRequestFfi(
+                path: FfiConverterString.read(from: &buf), 
+                silenceMs: FfiConverterUInt64.read(from: &buf), 
+                longestFrameBytes: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LiveRequestFfi, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.path, into: &buf)
+        FfiConverterUInt64.write(value.silenceMs, into: &buf)
+        FfiConverterUInt32.write(value.longestFrameBytes, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLiveRequestFfi_lift(_ buf: RustBuffer) throws -> LiveRequestFfi {
+    return try FfiConverterTypeLiveRequestFfi.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLiveRequestFfi_lower(_ value: LiveRequestFfi) -> RustBuffer {
+    return FfiConverterTypeLiveRequestFfi.lower(value)
+}
+
+
+/**
  * Decrypted name metadata (task 1908): `chunk_format` is what every content
  * reader of the file must be given (0 = unrecorded, 2 = v2).
  */
@@ -21182,6 +24270,318 @@ public func FfiConverterTypePendingDeviceLinkData_lower(_ value: PendingDeviceLi
 
 
 /**
+ * One record as the app stores it: a lower-case UUID (`records_new_id`), the product's bytes (nil: deleted here) and
+ * the bytes of this crate (empty for a new row). `sync` holds readable copies of the last body this device and the
+ * account agreed on and of what was sent since without an answer, also while `body` is nil: protect it exactly like
+ * `body` (same encryption, same file protection, never in a log).
+ */
+public struct RecordRow: Equatable, Hashable {
+    public var id: String
+    public var body: SecretBytes?
+    public var sync: SecretBytes
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, body: SecretBytes?, sync: SecretBytes) {
+        self.id = id
+        self.body = body
+        self.sync = sync
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension RecordRow: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRecordRow: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RecordRow {
+        return
+            try RecordRow(
+                id: FfiConverterString.read(from: &buf), 
+                body: FfiConverterOptionTypeSecretBytes.read(from: &buf), 
+                sync: FfiConverterTypeSecretBytes.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: RecordRow, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterOptionTypeSecretBytes.write(value.body, into: &buf)
+        FfiConverterTypeSecretBytes.write(value.sync, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRecordRow_lift(_ buf: RustBuffer) throws -> RecordRow {
+    return try FfiConverterTypeRecordRow.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRecordRow_lower(_ value: RecordRow) -> RustBuffer {
+    return FfiConverterTypeRecordRow.lower(value)
+}
+
+
+/**
+ * What the app stores in one transaction. `state` nil: remove the state.
+ */
+public struct RecordsCommit: Equatable, Hashable {
+    public var state: Data?
+    public var put: [RecordRow]
+    public var remove: [String]
+    /**
+     * Deleted on the account and not here, with the last body and an empty `sync`. Take them out of the rows; the
+     * product keeps them in the Trash of this device for a while.
+     */
+    public var gone: [RecordRow]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(state: Data?, put: [RecordRow], remove: [String], 
+        /**
+         * Deleted on the account and not here, with the last body and an empty `sync`. Take them out of the rows; the
+         * product keeps them in the Trash of this device for a while.
+         */gone: [RecordRow]) {
+        self.state = state
+        self.put = put
+        self.remove = remove
+        self.gone = gone
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension RecordsCommit: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRecordsCommit: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RecordsCommit {
+        return
+            try RecordsCommit(
+                state: FfiConverterOptionData.read(from: &buf), 
+                put: FfiConverterSequenceTypeRecordRow.read(from: &buf), 
+                remove: FfiConverterSequenceString.read(from: &buf), 
+                gone: FfiConverterSequenceTypeRecordRow.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: RecordsCommit, into buf: inout [UInt8]) {
+        FfiConverterOptionData.write(value.state, into: &buf)
+        FfiConverterSequenceTypeRecordRow.write(value.put, into: &buf)
+        FfiConverterSequenceString.write(value.remove, into: &buf)
+        FfiConverterSequenceTypeRecordRow.write(value.gone, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRecordsCommit_lift(_ buf: RustBuffer) throws -> RecordsCommit {
+    return try FfiConverterTypeRecordsCommit.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRecordsCommit_lower(_ value: RecordsCommit) -> RustBuffer {
+    return FfiConverterTypeRecordsCommit.lower(value)
+}
+
+
+public struct RecordsReport: Equatable, Hashable {
+    public var outcome: RecordsOutcome
+    /**
+     * On this device. `removed` counts what came in `RecordsCommit.gone`.
+     */
+    public var added: UInt32
+    public var changed: UInt32
+    public var removed: UInt32
+    /**
+     * Changed on both sides.
+     */
+    public var merged: UInt32
+    /**
+     * Changes and deletes the account took.
+     */
+    public var sent: UInt32
+    /**
+     * Changes of this device the account does not have yet.
+     */
+    public var waiting: UInt32
+    /**
+     * On the account, not opened with this key.
+     */
+    public var unreadable: UInt32
+    /**
+     * On the account, written by a newer app.
+     */
+    public var needsUpdate: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(outcome: RecordsOutcome, 
+        /**
+         * On this device. `removed` counts what came in `RecordsCommit.gone`.
+         */added: UInt32, changed: UInt32, removed: UInt32, 
+        /**
+         * Changed on both sides.
+         */merged: UInt32, 
+        /**
+         * Changes and deletes the account took.
+         */sent: UInt32, 
+        /**
+         * Changes of this device the account does not have yet.
+         */waiting: UInt32, 
+        /**
+         * On the account, not opened with this key.
+         */unreadable: UInt32, 
+        /**
+         * On the account, written by a newer app.
+         */needsUpdate: UInt32) {
+        self.outcome = outcome
+        self.added = added
+        self.changed = changed
+        self.removed = removed
+        self.merged = merged
+        self.sent = sent
+        self.waiting = waiting
+        self.unreadable = unreadable
+        self.needsUpdate = needsUpdate
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension RecordsReport: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRecordsReport: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RecordsReport {
+        return
+            try RecordsReport(
+                outcome: FfiConverterTypeRecordsOutcome.read(from: &buf), 
+                added: FfiConverterUInt32.read(from: &buf), 
+                changed: FfiConverterUInt32.read(from: &buf), 
+                removed: FfiConverterUInt32.read(from: &buf), 
+                merged: FfiConverterUInt32.read(from: &buf), 
+                sent: FfiConverterUInt32.read(from: &buf), 
+                waiting: FfiConverterUInt32.read(from: &buf), 
+                unreadable: FfiConverterUInt32.read(from: &buf), 
+                needsUpdate: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: RecordsReport, into buf: inout [UInt8]) {
+        FfiConverterTypeRecordsOutcome.write(value.outcome, into: &buf)
+        FfiConverterUInt32.write(value.added, into: &buf)
+        FfiConverterUInt32.write(value.changed, into: &buf)
+        FfiConverterUInt32.write(value.removed, into: &buf)
+        FfiConverterUInt32.write(value.merged, into: &buf)
+        FfiConverterUInt32.write(value.sent, into: &buf)
+        FfiConverterUInt32.write(value.waiting, into: &buf)
+        FfiConverterUInt32.write(value.unreadable, into: &buf)
+        FfiConverterUInt32.write(value.needsUpdate, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRecordsReport_lift(_ buf: RustBuffer) throws -> RecordsReport {
+    return try FfiConverterTypeRecordsReport.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRecordsReport_lower(_ value: RecordsReport) -> RustBuffer {
+    return FfiConverterTypeRecordsReport.lower(value)
+}
+
+
+/**
+ * Emptying the account: store `state` first, then send `request`, while the account of that state is the one signed in.
+ */
+public struct RecordsWipe: Equatable, Hashable {
+    public var request: AuthHttpRequest
+    public var state: Data
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(request: AuthHttpRequest, state: Data) {
+        self.request = request
+        self.state = state
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension RecordsWipe: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRecordsWipe: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RecordsWipe {
+        return
+            try RecordsWipe(
+                request: FfiConverterTypeAuthHttpRequest.read(from: &buf), 
+                state: FfiConverterData.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: RecordsWipe, into buf: inout [UInt8]) {
+        FfiConverterTypeAuthHttpRequest.write(value.request, into: &buf)
+        FfiConverterData.write(value.state, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRecordsWipe_lift(_ buf: RustBuffer) throws -> RecordsWipe {
+    return try FfiConverterTypeRecordsWipe.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRecordsWipe_lower(_ value: RecordsWipe) -> RustBuffer {
+    return FfiConverterTypeRecordsWipe.lower(value)
+}
+
+
+/**
  * The changes a recovery applies. The secret fields are [`SecretString`]s
  * (plain strings to Swift and Kotlin): wiped on drop, redacted in `Debug`.
  */
@@ -21463,10 +24863,31 @@ public struct RequesterFactsFfi: Equatable, Hashable {
     public var deviceName: String?
     public var client: String?
     public var os: String?
+    /**
+     * Reported by the device itself, as its name, app and system are.
+     */
+    public var clientVersion: String?
+    /**
+     * Measured by the server; none when it does not say.
+     */
+    public var unusualPlace: Bool?
+    /**
+     * Measured by the server; none when it does not say.
+     */
+    public var sameNetwork: Bool?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(requestedAt: String, expiresAt: String, ip: String, country: String?, deviceName: String?, client: String?, os: String?) {
+    public init(requestedAt: String, expiresAt: String, ip: String, country: String?, deviceName: String?, client: String?, os: String?, 
+        /**
+         * Reported by the device itself, as its name, app and system are.
+         */clientVersion: String? = nil, 
+        /**
+         * Measured by the server; none when it does not say.
+         */unusualPlace: Bool? = nil, 
+        /**
+         * Measured by the server; none when it does not say.
+         */sameNetwork: Bool? = nil) {
         self.requestedAt = requestedAt
         self.expiresAt = expiresAt
         self.ip = ip
@@ -21474,6 +24895,9 @@ public struct RequesterFactsFfi: Equatable, Hashable {
         self.deviceName = deviceName
         self.client = client
         self.os = os
+        self.clientVersion = clientVersion
+        self.unusualPlace = unusualPlace
+        self.sameNetwork = sameNetwork
     }
 
     
@@ -21498,7 +24922,10 @@ public struct FfiConverterTypeRequesterFactsFfi: FfiConverterRustBuffer {
                 country: FfiConverterOptionString.read(from: &buf), 
                 deviceName: FfiConverterOptionString.read(from: &buf), 
                 client: FfiConverterOptionString.read(from: &buf), 
-                os: FfiConverterOptionString.read(from: &buf)
+                os: FfiConverterOptionString.read(from: &buf), 
+                clientVersion: FfiConverterOptionString.read(from: &buf), 
+                unusualPlace: FfiConverterOptionBool.read(from: &buf), 
+                sameNetwork: FfiConverterOptionBool.read(from: &buf)
         )
     }
 
@@ -21510,6 +24937,9 @@ public struct FfiConverterTypeRequesterFactsFfi: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.deviceName, into: &buf)
         FfiConverterOptionString.write(value.client, into: &buf)
         FfiConverterOptionString.write(value.os, into: &buf)
+        FfiConverterOptionString.write(value.clientVersion, into: &buf)
+        FfiConverterOptionBool.write(value.unusualPlace, into: &buf)
+        FfiConverterOptionBool.write(value.sameNetwork, into: &buf)
     }
 }
 
@@ -22083,6 +25513,69 @@ public func FfiConverterTypeSearchResultData_lower(_ value: SearchResultData) ->
 
 
 /**
+ * One step that protects the account.
+ */
+public struct SecurityCheckFfi: Equatable, Hashable {
+    /**
+     * `email_verified`, `two_factor`, `passkey` or `master_key_saved`.
+     */
+    public var key: String
+    public var satisfied: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * `email_verified`, `two_factor`, `passkey` or `master_key_saved`.
+         */key: String, satisfied: Bool) {
+        self.key = key
+        self.satisfied = satisfied
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SecurityCheckFfi: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSecurityCheckFfi: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SecurityCheckFfi {
+        return
+            try SecurityCheckFfi(
+                key: FfiConverterString.read(from: &buf), 
+                satisfied: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SecurityCheckFfi, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.key, into: &buf)
+        FfiConverterBool.write(value.satisfied, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSecurityCheckFfi_lift(_ buf: RustBuffer) throws -> SecurityCheckFfi {
+    return try FfiConverterTypeSecurityCheckFfi.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSecurityCheckFfi_lower(_ value: SecurityCheckFfi) -> RustBuffer {
+    return FfiConverterTypeSecurityCheckFfi.lower(value)
+}
+
+
+/**
  * A shard coordinate — a target in a [`SyncPlanDto`].
  */
 public struct ShardCoordDto: Equatable, Hashable {
@@ -22388,6 +25881,83 @@ public func FfiConverterTypeSignupCreatedFfi_lift(_ buf: RustBuffer) throws -> S
 #endif
 public func FfiConverterTypeSignupCreatedFfi_lower(_ value: SignupCreatedFfi) -> RustBuffer {
     return FfiConverterTypeSignupCreatedFfi.lower(value)
+}
+
+
+/**
+ * The numbers and links of the sign-up screens. A link that is not Beebeeb's own is left out.
+ */
+public struct SignupPolicyFfi: Equatable, Hashable {
+    public var minLength: UInt32
+    public var codeLength: UInt32
+    public var codeTtlSecs: UInt32
+    public var resendAfterSecs: UInt32
+    public var termsVersion: String?
+    public var termsUrl: String?
+    public var privacyUrl: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(minLength: UInt32, codeLength: UInt32, codeTtlSecs: UInt32, resendAfterSecs: UInt32, termsVersion: String?, termsUrl: String?, privacyUrl: String?) {
+        self.minLength = minLength
+        self.codeLength = codeLength
+        self.codeTtlSecs = codeTtlSecs
+        self.resendAfterSecs = resendAfterSecs
+        self.termsVersion = termsVersion
+        self.termsUrl = termsUrl
+        self.privacyUrl = privacyUrl
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SignupPolicyFfi: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSignupPolicyFfi: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SignupPolicyFfi {
+        return
+            try SignupPolicyFfi(
+                minLength: FfiConverterUInt32.read(from: &buf), 
+                codeLength: FfiConverterUInt32.read(from: &buf), 
+                codeTtlSecs: FfiConverterUInt32.read(from: &buf), 
+                resendAfterSecs: FfiConverterUInt32.read(from: &buf), 
+                termsVersion: FfiConverterOptionString.read(from: &buf), 
+                termsUrl: FfiConverterOptionString.read(from: &buf), 
+                privacyUrl: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SignupPolicyFfi, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.minLength, into: &buf)
+        FfiConverterUInt32.write(value.codeLength, into: &buf)
+        FfiConverterUInt32.write(value.codeTtlSecs, into: &buf)
+        FfiConverterUInt32.write(value.resendAfterSecs, into: &buf)
+        FfiConverterOptionString.write(value.termsVersion, into: &buf)
+        FfiConverterOptionString.write(value.termsUrl, into: &buf)
+        FfiConverterOptionString.write(value.privacyUrl, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSignupPolicyFfi_lift(_ buf: RustBuffer) throws -> SignupPolicyFfi {
+    return try FfiConverterTypeSignupPolicyFfi.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSignupPolicyFfi_lower(_ value: SignupPolicyFfi) -> RustBuffer {
+    return FfiConverterTypeSignupPolicyFfi.lower(value)
 }
 
 
@@ -22880,6 +26450,189 @@ public func FfiConverterTypeWrappedRequestPrivate_lower(_ value: WrappedRequestP
     return FfiConverterTypeWrappedRequestPrivate.lower(value)
 }
 
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum AccountApprovalStepFfi: Equatable, Hashable {
+    
+    /**
+     * Send this request and pass its answer to `on_response`.
+     */
+    case send(request: AccountSigninRequest
+    )
+    /**
+     * After `secs`, send `poll()`.
+     */
+    case waitForDevice(secs: UInt64
+    )
+    case review(facts: AccountRequestFacts
+    )
+    /**
+     * Approved. With a redirect, send the browser to `redirect_to`.
+     */
+    case approved(redirectTo: String?
+    )
+    /**
+     * `reason`: `denied`, `wrong_code`, `product_off` (the account does not have the product of the
+     * app that asks), `expired` or `failed`. Then `denied_redirect_to()`.
+     */
+    case ended(reason: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension AccountApprovalStepFfi: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountApprovalStepFfi: FfiConverterRustBuffer {
+    typealias SwiftType = AccountApprovalStepFfi
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountApprovalStepFfi {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .send(request: try FfiConverterTypeAccountSigninRequest.read(from: &buf)
+        )
+        
+        case 2: return .waitForDevice(secs: try FfiConverterUInt64.read(from: &buf)
+        )
+        
+        case 3: return .review(facts: try FfiConverterTypeAccountRequestFacts.read(from: &buf)
+        )
+        
+        case 4: return .approved(redirectTo: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 5: return .ended(reason: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: AccountApprovalStepFfi, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .send(request):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypeAccountSigninRequest.write(request, into: &buf)
+            
+        
+        case let .waitForDevice(secs):
+            writeInt(&buf, Int32(2))
+            FfiConverterUInt64.write(secs, into: &buf)
+            
+        
+        case let .review(facts):
+            writeInt(&buf, Int32(3))
+            FfiConverterTypeAccountRequestFacts.write(facts, into: &buf)
+            
+        
+        case let .approved(redirectTo):
+            writeInt(&buf, Int32(4))
+            FfiConverterOptionString.write(redirectTo, into: &buf)
+            
+        
+        case let .ended(reason):
+            writeInt(&buf, Int32(5))
+            FfiConverterString.write(reason, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountApprovalStepFfi_lift(_ buf: RustBuffer) throws -> AccountApprovalStepFfi {
+    return try FfiConverterTypeAccountApprovalStepFfi.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountApprovalStepFfi_lower(_ value: AccountApprovalStepFfi) -> RustBuffer {
+    return FfiConverterTypeAccountApprovalStepFfi.lower(value)
+}
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum AccountDenyReason: Equatable, Hashable {
+    
+    case refused
+    case wrongCode
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension AccountDenyReason: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountDenyReason: FfiConverterRustBuffer {
+    typealias SwiftType = AccountDenyReason
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountDenyReason {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .refused
+        
+        case 2: return .wrongCode
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: AccountDenyReason, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .refused:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .wrongCode:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountDenyReason_lift(_ buf: RustBuffer) throws -> AccountDenyReason {
+    return try FfiConverterTypeAccountDenyReason.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountDenyReason_lower(_ value: AccountDenyReason) -> RustBuffer {
+    return FfiConverterTypeAccountDenyReason.lower(value)
+}
+
+
 
 public enum AccountFlowFfiError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
 
@@ -22888,7 +26641,14 @@ public enum AccountFlowFfiError: Swift.Error, Equatable, Hashable, Foundation.Lo
     /**
      * `code` is the stable error code (`wrong_password`, `invalid_code`, ...).
      */
-    case Failed(code: String
+    case Failed(code: String, 
+        /**
+         * How long to wait, with `rate_limited` and `password_locked`, when the server says so.
+         */retryAfterSecs: UInt64?, 
+        /**
+         * The store that bills the plan, `apple` or `google_play`, with `store_renewal_unconfirmed`,
+         * `managed_by_apple` and `managed_by_google`.
+         */store: String?
     )
 
     
@@ -22920,7 +26680,9 @@ public struct FfiConverterTypeAccountFlowFfiError: FfiConverterRustBuffer {
 
         
         case 1: return .Failed(
-            code: try FfiConverterString.read(from: &buf)
+            code: try FfiConverterString.read(from: &buf), 
+            retryAfterSecs: try FfiConverterOptionUInt64.read(from: &buf), 
+            store: try FfiConverterOptionString.read(from: &buf)
             )
 
          default: throw UniffiInternalError.unexpectedEnumCase
@@ -22934,9 +26696,11 @@ public struct FfiConverterTypeAccountFlowFfiError: FfiConverterRustBuffer {
 
         
         
-        case let .Failed(code):
+        case let .Failed(code,retryAfterSecs,store):
             writeInt(&buf, Int32(1))
             FfiConverterString.write(code, into: &buf)
+            FfiConverterOptionUInt64.write(retryAfterSecs, into: &buf)
+            FfiConverterOptionString.write(store, into: &buf)
             
         }
     }
@@ -22955,6 +26719,184 @@ public func FfiConverterTypeAccountFlowFfiError_lift(_ buf: RustBuffer) throws -
 #endif
 public func FfiConverterTypeAccountFlowFfiError_lower(_ value: AccountFlowFfiError) -> RustBuffer {
     return FfiConverterTypeAccountFlowFfiError.lower(value)
+}
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum AccountSignInStepFfi {
+    
+    /**
+     * Poll again after `secs`.
+     */
+    case waiting(secs: UInt64
+    )
+    case done(signedIn: AccountSignedIn
+    )
+    /**
+     * `reason`: `denied`, `wrong_code` (start a fresh code at once), `product_off` (the account
+     * does not have this app's product), `expired` or `failed`.
+     */
+    case ended(reason: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension AccountSignInStepFfi: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountSignInStepFfi: FfiConverterRustBuffer {
+    typealias SwiftType = AccountSignInStepFfi
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountSignInStepFfi {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .waiting(secs: try FfiConverterUInt64.read(from: &buf)
+        )
+        
+        case 2: return .done(signedIn: try FfiConverterTypeAccountSignedIn.read(from: &buf)
+        )
+        
+        case 3: return .ended(reason: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: AccountSignInStepFfi, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .waiting(secs):
+            writeInt(&buf, Int32(1))
+            FfiConverterUInt64.write(secs, into: &buf)
+            
+        
+        case let .done(signedIn):
+            writeInt(&buf, Int32(2))
+            FfiConverterTypeAccountSignedIn.write(signedIn, into: &buf)
+            
+        
+        case let .ended(reason):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(reason, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountSignInStepFfi_lift(_ buf: RustBuffer) throws -> AccountSignInStepFfi {
+    return try FfiConverterTypeAccountSignInStepFfi.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountSignInStepFfi_lower(_ value: AccountSignInStepFfi) -> RustBuffer {
+    return FfiConverterTypeAccountSignInStepFfi.lower(value)
+}
+
+
+
+public enum AccountSigninFfiError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    /**
+     * `code` is `AuthFlowError::code()` (`request_not_found`, `rate_limited`, `wrong_state`, …).
+     */
+    case Flow(code: String, retryAfterSecs: UInt64?
+    )
+    /**
+     * This device was removed from the account: remove the local account and keys.
+     */
+    case DeviceRevoked
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension AccountSigninFfiError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccountSigninFfiError: FfiConverterRustBuffer {
+    typealias SwiftType = AccountSigninFfiError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccountSigninFfiError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .Flow(
+            code: try FfiConverterString.read(from: &buf), 
+            retryAfterSecs: try FfiConverterOptionUInt64.read(from: &buf)
+            )
+        case 2: return .DeviceRevoked
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: AccountSigninFfiError, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case let .Flow(code,retryAfterSecs):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(code, into: &buf)
+            FfiConverterOptionUInt64.write(retryAfterSecs, into: &buf)
+            
+        
+        case .DeviceRevoked:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountSigninFfiError_lift(_ buf: RustBuffer) throws -> AccountSigninFfiError {
+    return try FfiConverterTypeAccountSigninFfiError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccountSigninFfiError_lower(_ value: AccountSigninFfiError) -> RustBuffer {
+    return FfiConverterTypeAccountSigninFfiError.lower(value)
 }
 
 // Note that we don't yet support `indirect` for enums.
@@ -25400,7 +29342,10 @@ public enum DeviceRequestEventFfi {
     /**
      * The keys arrived; the app stores both in its secure store at once.
      */
-    case approved(sessionToken: String, masterKey: MasterKeyHandle
+    case approved(sessionToken: String, masterKey: MasterKeyHandle, 
+        /**
+         * The name of the device that approved, ready to show, when the server says it. A hint, not proof.
+         */approvedBy: String?
     )
 
 
@@ -25426,7 +29371,7 @@ public struct FfiConverterTypeDeviceRequestEventFfi: FfiConverterRustBuffer {
         case 1: return .waiting(userCode: try FfiConverterString.read(from: &buf), verificationUri: try FfiConverterString.read(from: &buf), expiresIn: try FfiConverterUInt64.read(from: &buf)
         )
         
-        case 2: return .approved(sessionToken: try FfiConverterString.read(from: &buf), masterKey: try FfiConverterTypeMasterKeyHandle.read(from: &buf)
+        case 2: return .approved(sessionToken: try FfiConverterString.read(from: &buf), masterKey: try FfiConverterTypeMasterKeyHandle.read(from: &buf), approvedBy: try FfiConverterOptionString.read(from: &buf)
         )
         
         default: throw UniffiInternalError.unexpectedEnumCase
@@ -25444,10 +29389,11 @@ public struct FfiConverterTypeDeviceRequestEventFfi: FfiConverterRustBuffer {
             FfiConverterUInt64.write(expiresIn, into: &buf)
             
         
-        case let .approved(sessionToken,masterKey):
+        case let .approved(sessionToken,masterKey,approvedBy):
             writeInt(&buf, Int32(2))
             FfiConverterString.write(sessionToken, into: &buf)
             FfiConverterTypeMasterKeyHandle.write(masterKey, into: &buf)
+            FfiConverterOptionString.write(approvedBy, into: &buf)
             
         }
     }
@@ -27187,6 +31133,79 @@ public func FfiConverterTypeInviteStepFfi_lower(_ value: InviteStepFfi) -> RustB
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
+public enum KeyProofStepFfi: Equatable, Hashable {
+    
+    case send(request: AuthHttpRequest
+    )
+    /**
+     * The session is proven.
+     */
+    case proven
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension KeyProofStepFfi: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKeyProofStepFfi: FfiConverterRustBuffer {
+    typealias SwiftType = KeyProofStepFfi
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KeyProofStepFfi {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .send(request: try FfiConverterTypeAuthHttpRequest.read(from: &buf)
+        )
+        
+        case 2: return .proven
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: KeyProofStepFfi, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .send(request):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypeAuthHttpRequest.write(request, into: &buf)
+            
+        
+        case .proven:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKeyProofStepFfi_lift(_ buf: RustBuffer) throws -> KeyProofStepFfi {
+    return try FfiConverterTypeKeyProofStepFfi.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKeyProofStepFfi_lower(_ value: KeyProofStepFfi) -> RustBuffer {
+    return FfiConverterTypeKeyProofStepFfi.lower(value)
+}
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
 public enum LinkStepFfi: Equatable, Hashable {
     
     case send(request: AuthHttpRequest
@@ -27259,6 +31278,139 @@ public func FfiConverterTypeLinkStepFfi_lift(_ buf: RustBuffer) throws -> LinkSt
 #endif
 public func FfiConverterTypeLinkStepFfi_lower(_ value: LinkStepFfi) -> RustBuffer {
     return FfiConverterTypeLinkStepFfi.lower(value)
+}
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * What to do after the end of a socket. Another session always ends the waiting.
+ */
+
+public enum LiveNextFfi: Equatable, Hashable {
+    
+    /**
+     * Connect again after this wait, or sooner when the network changed or the app is used again.
+     */
+    case comeBack(afterMs: UInt64
+    )
+    /**
+     * Signals were missed: the same, and read everything again.
+     */
+    case readAgain(afterMs: UInt64
+    )
+    /**
+     * The server asked for this wait: nothing but another session makes it shorter.
+     */
+    case wait(afterMs: UInt64
+    )
+    /**
+     * Connect only when the app is used again.
+     */
+    case whenUsed
+    /**
+     * Ask `GET /api/v1/products` whether the session still stands; nothing connects before its answer. When it stands,
+     * connect after this wait. `install_refused`: then without the device id, until the install is registered again.
+     */
+    case askWho(afterMs: UInt64, installRefused: Bool
+    )
+    /**
+     * There is no live socket here for this account. Stop; look again after this wait at the soonest.
+     */
+    case notThere(afterMs: UInt64
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension LiveNextFfi: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLiveNextFfi: FfiConverterRustBuffer {
+    typealias SwiftType = LiveNextFfi
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LiveNextFfi {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .comeBack(afterMs: try FfiConverterUInt64.read(from: &buf)
+        )
+        
+        case 2: return .readAgain(afterMs: try FfiConverterUInt64.read(from: &buf)
+        )
+        
+        case 3: return .wait(afterMs: try FfiConverterUInt64.read(from: &buf)
+        )
+        
+        case 4: return .whenUsed
+        
+        case 5: return .askWho(afterMs: try FfiConverterUInt64.read(from: &buf), installRefused: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 6: return .notThere(afterMs: try FfiConverterUInt64.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: LiveNextFfi, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .comeBack(afterMs):
+            writeInt(&buf, Int32(1))
+            FfiConverterUInt64.write(afterMs, into: &buf)
+            
+        
+        case let .readAgain(afterMs):
+            writeInt(&buf, Int32(2))
+            FfiConverterUInt64.write(afterMs, into: &buf)
+            
+        
+        case let .wait(afterMs):
+            writeInt(&buf, Int32(3))
+            FfiConverterUInt64.write(afterMs, into: &buf)
+            
+        
+        case .whenUsed:
+            writeInt(&buf, Int32(4))
+        
+        
+        case let .askWho(afterMs,installRefused):
+            writeInt(&buf, Int32(5))
+            FfiConverterUInt64.write(afterMs, into: &buf)
+            FfiConverterBool.write(installRefused, into: &buf)
+            
+        
+        case let .notThere(afterMs):
+            writeInt(&buf, Int32(6))
+            FfiConverterUInt64.write(afterMs, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLiveNextFfi_lift(_ buf: RustBuffer) throws -> LiveNextFfi {
+    return try FfiConverterTypeLiveNextFfi.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLiveNextFfi_lower(_ value: LiveNextFfi) -> RustBuffer {
+    return FfiConverterTypeLiveNextFfi.lower(value)
 }
 
 
@@ -27342,7 +31494,7 @@ public enum OffersFfiError: Swift.Error, Equatable, Hashable, Foundation.Localiz
     
     
     /**
-     * `code` is `bad_source`, `bad_products`, `bad_catalog` or `http`.
+     * `code` is `bad_source`, `bad_provider`, `bad_products`, `bad_catalog` or `http`.
      */
     case Offers(code: String
     )
@@ -27928,6 +32080,410 @@ public func FfiConverterTypePeerKeyExpectationFfi_lower(_ value: PeerKeyExpectat
 }
 
 
+
+public enum RecordsFfiError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    /**
+     * `code` is `RecordsError::code()` (`superseded`, `bad_state`, …), never anything of a record or an account.
+     */
+    case Records(code: String
+    )
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension RecordsFfiError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRecordsFfiError: FfiConverterRustBuffer {
+    typealias SwiftType = RecordsFfiError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RecordsFfiError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .Records(
+            code: try FfiConverterString.read(from: &buf)
+            )
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: RecordsFfiError, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case let .Records(code):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(code, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRecordsFfiError_lift(_ buf: RustBuffer) throws -> RecordsFfiError {
+    return try FfiConverterTypeRecordsFfiError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRecordsFfiError_lower(_ value: RecordsFfiError) -> RustBuffer {
+    return FfiConverterTypeRecordsFfiError.lower(value)
+}
+
+
+/**
+ * What a [`RecordsMerger`] that fails gives: "cannot", the same as `nil`.
+ */
+public enum RecordsMergeError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+    
+    
+    case Cannot
+
+    
+
+    
+
+    
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+    
+}
+
+#if compiler(>=6)
+extension RecordsMergeError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRecordsMergeError: FfiConverterRustBuffer {
+    typealias SwiftType = RecordsMergeError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RecordsMergeError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        
+
+        
+        case 1: return .Cannot
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: RecordsMergeError, into buf: inout [UInt8]) {
+        switch value {
+
+        
+
+        
+        
+        case .Cannot:
+            writeInt(&buf, Int32(1))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRecordsMergeError_lift(_ buf: RustBuffer) throws -> RecordsMergeError {
+    return try FfiConverterTypeRecordsMergeError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRecordsMergeError_lower(_ value: RecordsMergeError) -> RustBuffer {
+    return FfiConverterTypeRecordsMergeError.lower(value)
+}
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum RecordsOutcome: Equatable, Hashable {
+    
+    case upToDate
+    /**
+     * Read, but may not write (`product_not_enabled`, `account_frozen`). What was not sent waits.
+     */
+    case readOnly(code: String
+    )
+    /**
+     * May not even read.
+     */
+    case refused(code: String
+    )
+    case signedOut
+    /**
+     * Another device emptied the account: ask the person, then `records_answer_emptied`. Nothing was sent.
+     */
+    case emptiedElsewhere(missing: UInt32
+    )
+    /**
+     * This device asked to empty the account to stop using it, no answer came, and it was emptied: `records_start_over`.
+     * Nothing was sent, also when another device filled it again.
+     */
+    case emptied
+    /**
+     * The account is full; what is waiting stays here.
+     */
+    case limitReached
+    /**
+     * Nothing on the account opens with this key. Nothing was sent.
+     */
+    case keyChanged
+    case offline
+    case trouble(code: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension RecordsOutcome: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRecordsOutcome: FfiConverterRustBuffer {
+    typealias SwiftType = RecordsOutcome
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RecordsOutcome {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .upToDate
+        
+        case 2: return .readOnly(code: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 3: return .refused(code: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 4: return .signedOut
+        
+        case 5: return .emptiedElsewhere(missing: try FfiConverterUInt32.read(from: &buf)
+        )
+        
+        case 6: return .emptied
+        
+        case 7: return .limitReached
+        
+        case 8: return .keyChanged
+        
+        case 9: return .offline
+        
+        case 10: return .trouble(code: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: RecordsOutcome, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .upToDate:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .readOnly(code):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(code, into: &buf)
+            
+        
+        case let .refused(code):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(code, into: &buf)
+            
+        
+        case .signedOut:
+            writeInt(&buf, Int32(4))
+        
+        
+        case let .emptiedElsewhere(missing):
+            writeInt(&buf, Int32(5))
+            FfiConverterUInt32.write(missing, into: &buf)
+            
+        
+        case .emptied:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .limitReached:
+            writeInt(&buf, Int32(7))
+        
+        
+        case .keyChanged:
+            writeInt(&buf, Int32(8))
+        
+        
+        case .offline:
+            writeInt(&buf, Int32(9))
+        
+        
+        case let .trouble(code):
+            writeInt(&buf, Int32(10))
+            FfiConverterString.write(code, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRecordsOutcome_lift(_ buf: RustBuffer) throws -> RecordsOutcome {
+    return try FfiConverterTypeRecordsOutcome.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRecordsOutcome_lower(_ value: RecordsOutcome) -> RustBuffer {
+    return FfiConverterTypeRecordsOutcome.lower(value)
+}
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum RecordsStep: Equatable, Hashable {
+    
+    /**
+     * Send it with the session of this run's account, then `answer`, or `failed` when no answer came. Another account is
+     * signed in by now, or nobody: do not send it, drop the run. Look every time, also after a `Wait`.
+     */
+    case send(request: AuthHttpRequest
+    )
+    /**
+     * Read the state and these rows (nil: all rows of this account and product), `commit`, write, then `stored`.
+     */
+    case store(ids: [String]?
+    )
+    case wait(seconds: UInt32
+    )
+    case done(report: RecordsReport
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension RecordsStep: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRecordsStep: FfiConverterRustBuffer {
+    typealias SwiftType = RecordsStep
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RecordsStep {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .send(request: try FfiConverterTypeAuthHttpRequest.read(from: &buf)
+        )
+        
+        case 2: return .store(ids: try FfiConverterOptionSequenceString.read(from: &buf)
+        )
+        
+        case 3: return .wait(seconds: try FfiConverterUInt32.read(from: &buf)
+        )
+        
+        case 4: return .done(report: try FfiConverterTypeRecordsReport.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: RecordsStep, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .send(request):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypeAuthHttpRequest.write(request, into: &buf)
+            
+        
+        case let .store(ids):
+            writeInt(&buf, Int32(2))
+            FfiConverterOptionSequenceString.write(ids, into: &buf)
+            
+        
+        case let .wait(seconds):
+            writeInt(&buf, Int32(3))
+            FfiConverterUInt32.write(seconds, into: &buf)
+            
+        
+        case let .done(report):
+            writeInt(&buf, Int32(4))
+            FfiConverterTypeRecordsReport.write(report, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRecordsStep_lift(_ buf: RustBuffer) throws -> RecordsStep {
+    return try FfiConverterTypeRecordsStep.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRecordsStep_lower(_ value: RecordsStep) -> RustBuffer {
+    return FfiConverterTypeRecordsStep.lower(value)
+}
+
+
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
@@ -27939,7 +32495,12 @@ public enum RecoveredFfi {
     case signedIn(sessionToken: String, masterKey: MasterKeyHandle
     )
     /**
-     * The password changed; a normal sign-in comes next (two-factor on, or an older server).
+     * The password changed and two-factor is on: call `verify_request(code)`.
+     */
+    case secondFactor
+    /**
+     * The password changed; a normal sign-in comes next (an older server, or a request that was sent
+     * without its `capabilities`).
      */
     case signInRequired
 
@@ -27966,7 +32527,9 @@ public struct FfiConverterTypeRecoveredFfi: FfiConverterRustBuffer {
         case 1: return .signedIn(sessionToken: try FfiConverterString.read(from: &buf), masterKey: try FfiConverterTypeMasterKeyHandle.read(from: &buf)
         )
         
-        case 2: return .signInRequired
+        case 2: return .secondFactor
+        
+        case 3: return .signInRequired
         
         default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -27982,8 +32545,12 @@ public struct FfiConverterTypeRecoveredFfi: FfiConverterRustBuffer {
             FfiConverterTypeMasterKeyHandle.write(masterKey, into: &buf)
             
         
-        case .signInRequired:
+        case .secondFactor:
             writeInt(&buf, Int32(2))
+        
+        
+        case .signInRequired:
+            writeInt(&buf, Int32(3))
         
         }
     }
@@ -28699,6 +33266,133 @@ public func FfiConverterTypeServiceErrorKind_lower(_ value: ServiceErrorKind) ->
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 /**
+ * What the app does with its session after an answer.
+ */
+
+public enum SessionAnswerFfi: Equatable, Hashable {
+    
+    /**
+     * Nothing about the session: it stays.
+     */
+    case fine
+    /**
+     * Somebody signed this device out: the app may clear what it keeps of the account.
+     */
+    case revoked
+    /**
+     * The session is over: keep the key and the data, and ask for a new sign-in. After a request that
+     * carried a password, a code or another proof it can also be that proof: ask who is signed in first.
+     */
+    case ended
+    /**
+     * A 401 that does not say what it is about: ask who is signed in.
+     */
+    case askWho
+    /**
+     * The account is frozen. The session stays.
+     */
+    case frozen
+    /**
+     * The account is suspended. Nothing is cleared.
+     */
+    case suspended
+    /**
+     * The account was deleted.
+     */
+    case deleted
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SessionAnswerFfi: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSessionAnswerFfi: FfiConverterRustBuffer {
+    typealias SwiftType = SessionAnswerFfi
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SessionAnswerFfi {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .fine
+        
+        case 2: return .revoked
+        
+        case 3: return .ended
+        
+        case 4: return .askWho
+        
+        case 5: return .frozen
+        
+        case 6: return .suspended
+        
+        case 7: return .deleted
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SessionAnswerFfi, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .fine:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .revoked:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .ended:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .askWho:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .frozen:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .suspended:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .deleted:
+            writeInt(&buf, Int32(7))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSessionAnswerFfi_lift(_ buf: RustBuffer) throws -> SessionAnswerFfi {
+    return try FfiConverterTypeSessionAnswerFfi.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSessionAnswerFfi_lower(_ value: SessionAnswerFfi) -> RustBuffer {
+    return FfiConverterTypeSessionAnswerFfi.lower(value)
+}
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
  * What to do with an interrupted upload session — see
  * [`ChunkEncryptorHandle::resume_policy`] (task 1908 round 3).
  */
@@ -28770,6 +33464,93 @@ public func FfiConverterTypeSessionResumeAction_lift(_ buf: RustBuffer) throws -
 #endif
 public func FfiConverterTypeSessionResumeAction_lower(_ value: SessionResumeAction) -> RustBuffer {
     return FfiConverterTypeSessionResumeAction.lower(value)
+}
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
+public enum SetPasswordDoneFfi: Equatable, Hashable {
+    
+    /**
+     * Signed in with the new password: store the session token, then drop it.
+     */
+    case signedIn(sessionToken: String
+    )
+    /**
+     * The password changed and two-factor is on: call `verify_request(code)`.
+     */
+    case secondFactor
+    /**
+     * The password changed; a normal sign-in comes next (an older server, or a request that was sent
+     * without its `capabilities`).
+     */
+    case signInRequired
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SetPasswordDoneFfi: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSetPasswordDoneFfi: FfiConverterRustBuffer {
+    typealias SwiftType = SetPasswordDoneFfi
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SetPasswordDoneFfi {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .signedIn(sessionToken: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 2: return .secondFactor
+        
+        case 3: return .signInRequired
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SetPasswordDoneFfi, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .signedIn(sessionToken):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(sessionToken, into: &buf)
+            
+        
+        case .secondFactor:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .signInRequired:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSetPasswordDoneFfi_lift(_ buf: RustBuffer) throws -> SetPasswordDoneFfi {
+    return try FfiConverterTypeSetPasswordDoneFfi.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSetPasswordDoneFfi_lower(_ value: SetPasswordDoneFfi) -> RustBuffer {
+    return FfiConverterTypeSetPasswordDoneFfi.lower(value)
 }
 
 
@@ -29123,7 +33904,8 @@ public enum StepUpStepFfi: Equatable, Hashable {
     case send(request: AuthHttpRequest
     )
     /**
-     * The token is held inside; `attach_confirm_token` puts it on the consuming request.
+     * The token is held inside, for one request: `attach_confirm_token`, `attach_confirm_token_to`
+     * or `take_confirm_token`.
      */
     case confirmed
 
@@ -30710,6 +35492,152 @@ public func FfiConverterCallbackInterfacePlatformTransferCancellerCallback_lower
 
 
 
+/**
+ * The app's own rule for a record that both sides changed. Called inside [`RecordsRun::commit`], so inside the app's
+ * transaction: do not start another one here, and do not call the run (it answers `wrong_order` meanwhile).
+ */
+public protocol RecordsMerger: AnyObject, Sendable {
+    
+    /**
+     * Bytes in which nothing of either side is lost. `base` is what both started from; nil when that is not known.
+     * Nil or an error as the answer: "cannot" (a newer app wrote it); both stay where they are and the row waits.
+     */
+    func merge(id: String, base: Data?, mine: Data, theirs: Data) throws  -> Data?
+    
+}
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceRecordsMerger {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfaceRecordsMerger = UniffiVTableCallbackInterfaceRecordsMerger(
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            do {
+                try FfiConverterCallbackInterfaceRecordsMerger.handleMap.remove(handle: uniffiHandle)
+            } catch {
+                print("Uniffi callback interface RecordsMerger: handle missing in uniffiFree")
+            }
+        },
+        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
+            do {
+                return try FfiConverterCallbackInterfaceRecordsMerger.handleMap.clone(handle: uniffiHandle)
+            } catch {
+                fatalError("Uniffi callback interface RecordsMerger: handle missing in uniffiClone")
+            }
+        },
+        merge: { (
+            uniffiHandle: UInt64,
+            id: RustBuffer,
+            base: RustBuffer,
+            mine: RustBuffer,
+            theirs: RustBuffer,
+            uniffiOutReturn: UnsafeMutablePointer<RustBuffer>,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> Data? in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceRecordsMerger.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return try uniffiObj.merge(
+                     id: try FfiConverterString.lift(id),
+                     base: try FfiConverterOptionData.lift(base),
+                     mine: try FfiConverterData.lift(mine),
+                     theirs: try FfiConverterData.lift(theirs)
+                )
+            }
+
+            
+            let writeReturn = { uniffiOutReturn.pointee = FfiConverterOptionData.lower($0) }
+            uniffiTraitInterfaceCallWithError(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn,
+                lowerError: FfiConverterTypeRecordsMergeError_lower
+            )
+        }
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceRecordsMerger> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceRecordsMerger>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
+}
+
+private func uniffiCallbackInitRecordsMerger() {
+    uniffi_beebeeb_uniffi_fn_init_callback_vtable_recordsmerger(UniffiCallbackInterfaceRecordsMerger.vtablePtr)
+}
+
+// FfiConverter protocol for callback interfaces
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterCallbackInterfaceRecordsMerger {
+    fileprivate static let handleMap = UniffiHandleMap<RecordsMerger>()
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+extension FfiConverterCallbackInterfaceRecordsMerger : FfiConverter {
+    typealias SwiftType = RecordsMerger
+    typealias FfiType = UInt64
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lift(_ handle: UInt64) throws -> SwiftType {
+        try handleMap.get(handle: handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lower(_ v: SwiftType) -> UInt64 {
+        return handleMap.insert(obj: v)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func write(_ v: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(v))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceRecordsMerger_lift(_ handle: UInt64) throws -> RecordsMerger {
+    return try FfiConverterCallbackInterfaceRecordsMerger.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterCallbackInterfaceRecordsMerger_lower(_ v: RecordsMerger) -> UInt64 {
+    return FfiConverterCallbackInterfaceRecordsMerger.lower(v)
+}
+
+
+
+
 public protocol SecretStoreCallback: AnyObject, Sendable {
     
     /**
@@ -31109,6 +36037,30 @@ fileprivate struct FfiConverterOptionTypeFileKeyHandle: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeMasterKeyHandle: FfiConverterRustBuffer {
+    typealias SwiftType = MasterKeyHandle?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeMasterKeyHandle.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeMasterKeyHandle.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeWriteTargetHandle: FfiConverterRustBuffer {
     typealias SwiftType = WriteTargetHandle?
 
@@ -31269,6 +36221,30 @@ fileprivate struct FfiConverterOptionTypeAuthHttpRequest: FfiConverterRustBuffer
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeAuthHttpRequest.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeAuthHttpResponse: FfiConverterRustBuffer {
+    typealias SwiftType = AuthHttpResponse?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeAuthHttpResponse.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeAuthHttpResponse.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -31565,6 +36541,54 @@ fileprivate struct FfiConverterOptionTypeFileProviderItemData: FfiConverterRustB
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeLiveFrameFfi: FfiConverterRustBuffer {
+    typealias SwiftType = LiveFrameFfi?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeLiveFrameFfi.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeLiveFrameFfi.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeLiveRequestFfi: FfiConverterRustBuffer {
+    typealias SwiftType = LiveRequestFfi?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeLiveRequestFfi.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeLiveRequestFfi.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypePasskeyPromptResult: FfiConverterRustBuffer {
     typealias SwiftType = PasskeyPromptResult?
 
@@ -31605,6 +36629,30 @@ fileprivate struct FfiConverterOptionTypeRequestRenameTarget: FfiConverterRustBu
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeRequestRenameTarget.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSignupCreatedFfi: FfiConverterRustBuffer {
+    typealias SwiftType = SignupCreatedFfi?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSignupCreatedFfi.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSignupCreatedFfi.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -31677,6 +36725,54 @@ fileprivate struct FfiConverterOptionTypeBreachVerdictDto: FfiConverterRustBuffe
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeBreachVerdictDto.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeRecoveredFfi: FfiConverterRustBuffer {
+    typealias SwiftType = RecoveredFfi?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeRecoveredFfi.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeRecoveredFfi.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSetPasswordDoneFfi: FfiConverterRustBuffer {
+    typealias SwiftType = SetPasswordDoneFfi?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSetPasswordDoneFfi.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSetPasswordDoneFfi.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -31773,6 +36869,30 @@ fileprivate struct FfiConverterOptionSequenceTypeBackupManifestRecordData: FfiCo
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterSequenceTypeBackupManifestRecordData.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSecretBytes: FfiConverterRustBuffer {
+    typealias SwiftType = SecretBytes?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSecretBytes.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSecretBytes.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -32905,6 +38025,31 @@ fileprivate struct FfiConverterSequenceTypePendingDeviceLinkData: FfiConverterRu
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeRecordRow: FfiConverterRustBuffer {
+    typealias SwiftType = [RecordRow]
+
+    public static func write(_ value: [RecordRow], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeRecordRow.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [RecordRow] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [RecordRow]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeRecordRow.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeSearchFileEntry: FfiConverterRustBuffer {
     typealias SwiftType = [SearchFileEntry]
 
@@ -32947,6 +38092,31 @@ fileprivate struct FfiConverterSequenceTypeSearchResultData: FfiConverterRustBuf
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeSearchResultData.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSecurityCheckFfi: FfiConverterRustBuffer {
+    typealias SwiftType = [SecurityCheckFfi]
+
+    public static func write(_ value: [SecurityCheckFfi], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSecurityCheckFfi.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SecurityCheckFfi] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SecurityCheckFfi]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSecurityCheckFfi.read(from: &buf))
         }
         return seq
     }
@@ -33764,6 +38934,85 @@ public func storageFormatSi(bytes: Int64) -> String  {
 })
 }
 /**
+ * The master key out of the password copy. None: the server has no copy, or does not release it
+ * now. `password_wrap_unreadable`: the copy does not open with this password. Slow (one Argon2id
+ * run) when there is a copy: call it off the main thread.
+ */
+public func passwordWrapOpen(response: AuthHttpResponse, password: String, accountId: String)throws  -> MasterKeyHandle?  {
+    return try  FfiConverterOptionTypeMasterKeyHandle.lift(try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_func_password_wrap_open(
+        FfiConverterTypeAuthHttpResponse_lower(response),
+        FfiConverterString.lower(password),
+        FfiConverterString.lower(accountId),$0
+    )
+})
+}
+/**
+ * Asks for the password copy, soon after a password sign-in. The answer goes to `password_wrap_open`.
+ */
+public func passwordWrapRequest() -> AuthHttpRequest  {
+    return try!  FfiConverterTypeAuthHttpRequest_lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_password_wrap_request($0
+    )
+})
+}
+/**
+ * The record of a new app PIN (4 to 12 digits), for the system's own key store. Slow on purpose:
+ * call it off the main thread.
+ */
+public func appPinHash(pin: String)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
+    uniffi_beebeeb_uniffi_fn_func_app_pin_hash(
+        FfiConverterString.lower(pin),$0
+    )
+})
+}
+/**
+ * Whether `pin` is the PIN of the record `hash`. An error is not a wrong PIN: `InvalidInput` is a
+ * record that cannot be read, `Kdf` a phone without enough free memory. Slow on purpose.
+ */
+public func appPinMatches(pin: String, hash: Data)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
+    uniffi_beebeeb_uniffi_fn_func_app_pin_matches(
+        FfiConverterString.lower(pin),
+        FfiConverterData.lower(hash),$0
+    )
+})
+}
+/**
+ * How long to wait after this many wrong PINs in a row, in milliseconds, counted from the last one.
+ */
+public func appPinWaitMs(failures: UInt32) -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_app_pin_wait_ms(
+        FfiConverterUInt32.lower(failures),$0
+    )
+})
+}
+/**
+ * Whether `word` is one of the words a master key is made of: spaces around it and capitals do
+ * not matter. The start of a word is not a word.
+ */
+public func isMasterKeyWord(word: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_is_master_key_word(
+        FfiConverterString.lower(word),$0
+    )
+})
+}
+/**
+ * Whether an answer is 401 `device_revoked`, for the app's transport to check on every signed-in
+ * call. Any other 401, a 5xx or no network keeps everything on the device.
+ */
+public func accountSigninIsDeviceRevoked(status: UInt16, bodyJson: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_account_signin_is_device_revoked(
+        FfiConverterUInt16.lower(status),
+        FfiConverterString.lower(bodyJson),$0
+    )
+})
+}
+/**
  * A count as the archive words show it (`1,234`).
  */
 public func archiveCountLabel(n: UInt64) -> String  {
@@ -33804,6 +39053,48 @@ public func archiveText(key: String, args: [ArchiveTextArg])throws  -> ArchiveTe
     uniffi_beebeeb_uniffi_fn_func_archive_text(
         FfiConverterString.lower(key),
         FfiConverterSequenceTypeArchiveTextArg.lower(args),$0
+    )
+})
+}
+/**
+ * Whether "Sign in" can be pressed: the email looks like an address and there is a password.
+ */
+public func authCanSubmit(email: String, passwordLen: UInt32) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_auth_can_submit(
+        FfiConverterString.lower(email),
+        FfiConverterUInt32.lower(passwordLen),$0
+    )
+})
+}
+/**
+ * Where a device that asks opens its socket, relative to the API base.
+ */
+public func deviceSocketPath() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_device_socket_path($0
+    )
+})
+}
+/**
+ * Whether a scanned text is the QR of a device that asks to be signed in, on one of the web app's own
+ * addresses (`https://<host>`, without a slash at the end). A yes opens the page where the code is typed.
+ */
+public func isDeviceRequestQr(text: String, appOrigins: [String]) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_is_device_request_qr(
+        FfiConverterString.lower(text),
+        FfiConverterSequenceString.lower(appOrigins),$0
+    )
+})
+}
+/**
+ * A network address in short (`203.0.113.x`), empty for a text that is no address.
+ */
+public func maskedAddress(address: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_masked_address(
+        FfiConverterString.lower(address),$0
     )
 })
 }
@@ -34187,15 +39478,18 @@ public func defaultCatalog() -> String  {
 }
 /**
  * Merge a catalog with the store's products. `source` is "default", "cache" or "server";
- * `app` is the app id (`pass-ios`, `mobile-ios`); `store_products_json` is a JSON array of
- * `{product_id, price, currency, display_price, trial_days}`. Returns the Offers JSON.
+ * `app` is the app id (`pass-ios`, `mobile-ios`); `provider` is the store, "apple" or
+ * "google_play"; `store_products_json` is a JSON array of
+ * `{product_id, price, currency, display_price, trial_days}`. Returns the Offers JSON. An app
+ * without products in that store gets every plan, with `periods` empty and `available` false.
  */
-public func offersMerge(catalogJson: String, source: String, app: String, storeProductsJson: String)throws  -> String  {
+public func offersMerge(catalogJson: String, source: String, app: String, provider: String, storeProductsJson: String)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeOffersFfiError_lift) {
     uniffi_beebeeb_uniffi_fn_func_offers_merge(
         FfiConverterString.lower(catalogJson),
         FfiConverterString.lower(source),
         FfiConverterString.lower(app),
+        FfiConverterString.lower(provider),
         FfiConverterString.lower(storeProductsJson),$0
     )
 })
@@ -34222,6 +39516,29 @@ public func passkeyAssertionFinishBody(startJson: String, assertionJson: String)
 })
 }
 /**
+ * `AssertionStart` JSON + the platform's response in the JSON of the web standard → `login-finish` body. The passkey's
+ * PRF output stays out of it.
+ */
+public func passkeyAssertionFinishFromJson(startJson: String, responseJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
+    uniffi_beebeeb_uniffi_fn_func_passkey_assertion_finish_from_json(
+        FfiConverterString.lower(startJson),
+        FfiConverterString.lower(responseJson),$0
+    )
+})
+}
+/**
+ * `AssertionStart` JSON (from [`passkey_parse_assertion_start`]) → the options in the JSON of the web standard, for a
+ * platform that takes that text. They ask for the PRF output that opens the escrow.
+ */
+public func passkeyAssertionOptionsJson(startJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
+    uniffi_beebeeb_uniffi_fn_func_passkey_assertion_options_json(
+        FfiConverterString.lower(startJson),$0
+    )
+})
+}
+/**
  * The `vault-key-escrow` body for a credential id and a blob from [`passkey_wrap_vault_key`].
  */
 public func passkeyEscrowBody(credentialId: Data, blob: Data) -> String  {
@@ -34238,6 +39555,18 @@ public func passkeyEscrowBody(credentialId: Data, blob: Data) -> String  {
 public func passkeyHmacSecretSalt() -> Data  {
     return try!  FfiConverterData.lift(try! rustCall() {
     uniffi_beebeeb_uniffi_fn_func_passkey_hmac_secret_salt($0
+    )
+})
+}
+/**
+ * The master key from the same response and the answer of `GET /api/v1/auth/vault-key-escrow/{id}`. None when the
+ * passkey gave no PRF output or the answer holds no escrow (a 404); `passkey_vault_unwrap_failed` when it does not open.
+ */
+public func passkeyOpenFromJson(responseJson: String, escrowAnswerJson: String)throws  -> MasterKeyHandle?  {
+    return try  FfiConverterOptionTypeMasterKeyHandle.lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
+    uniffi_beebeeb_uniffi_fn_func_passkey_open_from_json(
+        FfiConverterString.lower(responseJson),
+        FfiConverterString.lower(escrowAnswerJson),$0
     )
 })
 }
@@ -34321,12 +39650,129 @@ public func passkeyWrapVaultKey(prfOutput: Data, masterKey: MasterKeyHandle)thro
 })
 }
 /**
+ * After the answer to `records_wipe_request`, over all rows. `send_again`: everything of this device goes up again
+ * with the next run; otherwise as `records_start_over`. `resync_required`: another device was first and nothing was
+ * removed; start a run.
+ */
+public func recordsAfterWipe(accountId: String, product: String, masterKey: MasterKeyHandle, state: Data?, rows: [RecordRow], response: AuthHttpResponse, sendAgain: Bool)throws  -> RecordsCommit  {
+    return try  FfiConverterTypeRecordsCommit_lift(try rustCallWithError(FfiConverterTypeRecordsFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_func_records_after_wipe(
+        FfiConverterString.lower(accountId),
+        FfiConverterString.lower(product),
+        FfiConverterTypeMasterKeyHandle_lower(masterKey),
+        FfiConverterOptionData.lower(state),
+        FfiConverterSequenceTypeRecordRow.lower(rows),
+        FfiConverterTypeAuthHttpResponse_lower(response),
+        FfiConverterBool.lower(sendAgain),$0
+    )
+})
+}
+/**
+ * The person's answer to `EmptiedElsewhere`, over all rows. `send_again` false: remove here what was removed there
+ * (own unsent changes stay).
+ */
+public func recordsAnswerEmptied(state: Data?, rows: [RecordRow], sendAgain: Bool)throws  -> RecordsCommit  {
+    return try  FfiConverterTypeRecordsCommit_lift(try rustCallWithError(FfiConverterTypeRecordsFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_func_records_answer_emptied(
+        FfiConverterOptionData.lower(state),
+        FfiConverterSequenceTypeRecordRow.lower(rows),
+        FfiConverterBool.lower(sendAgain),$0
+    )
+})
+}
+/**
+ * Whether `records.changed` with this revision tells this device something new.
+ */
+public func recordsBehind(state: Data?, revision: Int64) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_records_behind(
+        FfiConverterOptionData.lower(state),
+        FfiConverterInt64.lower(revision),$0
+    )
+})
+}
+/**
+ * The longest body a record can have.
+ */
+public func recordsMaxBodyBytes() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_records_max_body_bytes($0
+    )
+})
+}
+/**
+ * The id of a new record. Never use the id of a deleted record again.
+ */
+public func recordsNewId() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_records_new_id($0
+    )
+})
+}
+/**
+ * The account does not have this row as it is now. True as well for an id that is not one: such a row is never sent.
+ */
+public func recordsRowWaiting(row: RecordRow) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_records_row_waiting(
+        FfiConverterTypeRecordRow_lower(row),$0
+    )
+})
+}
+/**
+ * Forget the account and keep every body. A row whose id is not one was never on an account and is left as it is.
+ */
+public func recordsStartOver(rows: [RecordRow]) -> RecordsCommit  {
+    return try!  FfiConverterTypeRecordsCommit_lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_records_start_over(
+        FfiConverterSequenceTypeRecordRow.lower(rows),$0
+    )
+})
+}
+/**
+ * Remove everything of this product from the account, as the last complete run saw it. The token comes from the
+ * step-up. Store the state first, then send the request. `bad_state`: no complete run yet. `send_again` is the same here
+ * and in `records_after_wipe`.
+ */
+public func recordsWipeRequest(product: String, state: Data?, sendAgain: Bool, confirmToken: String)throws  -> RecordsWipe  {
+    return try  FfiConverterTypeRecordsWipe_lift(try rustCallWithError(FfiConverterTypeRecordsFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_func_records_wipe_request(
+        FfiConverterString.lower(product),
+        FfiConverterOptionData.lower(state),
+        FfiConverterBool.lower(sendAgain),
+        FfiConverterString.lower(confirmToken),$0
+    )
+})
+}
+/**
  * Mint a guest (F) item id with NO master key (task 2275 §15). The anonymous
  * uploader path uses this; the id is a canonical RFC 9562 UUID v8.
  */
 public func mintGuestItemId()throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
     uniffi_beebeeb_uniffi_fn_func_mint_guest_item_id($0
+    )
+})
+}
+/**
+ * The checks in the answer to `GET /api/v1/account/security-score`. One the server does not know is
+ * not in the list, so an empty list is no score, not a score of nothing.
+ */
+public func securityChecks(response: AuthHttpResponse)throws  -> [SecurityCheckFfi]  {
+    return try  FfiConverterSequenceTypeSecurityCheckFfi.lift(try rustCallWithError(FfiConverterTypeAccountFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_func_security_checks(
+        FfiConverterTypeAuthHttpResponse_lower(response),$0
+    )
+})
+}
+/**
+ * What the answer to a request with the session says about that session. Asking who is signed in is
+ * `GET /api/v1/auth/me`: there `Ended` is certain, and a 200 says that the session stands.
+ */
+public func sessionAnswerMeaning(response: AuthHttpResponse) -> SessionAnswerFfi  {
+    return try!  FfiConverterTypeSessionAnswerFfi_lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_session_answer_meaning(
+        FfiConverterTypeAuthHttpResponse_lower(response),$0
     )
 })
 }
@@ -34474,6 +39920,16 @@ public func recoveryUnknownWordPositions(words: [String]) -> [UInt32]  {
     return try!  FfiConverterSequenceUInt32.lift(try! rustCall() {
     uniffi_beebeeb_uniffi_fn_func_recovery_unknown_word_positions(
         FfiConverterSequenceString.lower(words),$0
+    )
+})
+}
+/**
+ * Read the answer to [`signup_policy_request`] for the screens. The flows take the answer itself.
+ */
+public func signupPolicyParse(response: AuthHttpResponse)throws  -> SignupPolicyFfi  {
+    return try  FfiConverterTypeSignupPolicyFfi_lift(try rustCallWithError(FfiConverterTypeSignupFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_func_signup_policy_parse(
+        FfiConverterTypeAuthHttpResponse_lower(response),$0
     )
 })
 }
@@ -34640,6 +40096,27 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_func_storage_format_si() != 41780) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_func_password_wrap_open() != 2329) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_password_wrap_request() != 16047) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_app_pin_hash() != 63908) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_app_pin_matches() != 43790) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_app_pin_wait_ms() != 29317) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_is_master_key_word() != 10721) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_account_signin_is_device_revoked() != 59049) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_func_archive_count_label() != 23591) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -34650,6 +40127,18 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_func_archive_text() != 37560) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_auth_can_submit() != 156) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_device_socket_path() != 59133) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_is_device_request_qr() != 8241) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_masked_address() != 61486) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_func_backup_check_app_mutation() != 42972) {
@@ -34742,7 +40231,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_func_default_catalog() != 19236) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_func_offers_merge() != 57494) {
+    if (uniffi_beebeeb_uniffi_checksum_func_offers_merge() != 12653) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_func_parse_catalog() != 7620) {
@@ -34751,10 +40240,19 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_func_passkey_assertion_finish_body() != 150) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_func_passkey_assertion_finish_from_json() != 9282) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_passkey_assertion_options_json() != 44711) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_func_passkey_escrow_body() != 4647) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_func_passkey_hmac_secret_salt() != 13335) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_passkey_open_from_json() != 18802) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_func_passkey_parse_assertion_start() != 50363) {
@@ -34778,7 +40276,37 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_func_passkey_wrap_vault_key() != 37439) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_func_records_after_wipe() != 20309) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_records_answer_emptied() != 43255) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_records_behind() != 13813) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_records_max_body_bytes() != 24129) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_records_new_id() != 13830) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_records_row_waiting() != 33135) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_records_start_over() != 3678) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_records_wipe_request() != 36654) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_func_mint_guest_item_id() != 8655) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_security_checks() != 42121) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_session_answer_meaning() != 31935) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_func_share_approve_file_invite_request() != 50394) {
@@ -34812,6 +40340,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_func_recovery_unknown_word_positions() != 31478) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_func_signup_policy_parse() != 39081) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_func_signup_policy_request() != 60322) {
@@ -35150,6 +40681,15 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_wrap_owner_file_key() != 19400) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_is_same_key() != 10861) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_seal_for_device() != 37029) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_x25519_public_key() != 57550) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_resolve_request_row() != 27018) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -35279,16 +40819,22 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_abandon() != 37878) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_cancel_subscription() != 18189) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_change_email() != 34743) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_change_password() != 8344) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_change_password_wrapped() != 58264) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_account() != 7761) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_account_knowing_store_renewal() != 26801) {
+    if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_account_knowing_store_renewal() != 27630) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_cancel() != 12469) {
@@ -35297,10 +40843,34 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_confirm() != 27952) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_link_info() != 9540) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_delete_resend() != 61952) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_deletion_state() != 37756) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_erase_cancel() != 20654) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_erase_request() != 56989) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_erase_status() != 32981) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_regenerate_backup_codes() != 40702) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_resume() != 5423) {
+    if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_resend_email_code() != 17742) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_resume() != 5460) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_revoke_device() != 509) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_revoke_other_sessions() != 63505) {
@@ -35315,7 +40885,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_set_display_name() != 7902) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_totp_confirm() != 9458) {
+    if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_totp_confirm() != 60240) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_totp_disable() != 9305) {
@@ -35328,6 +40898,18 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_accountflowhandle_verify_password() != 25939) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_keyproofflow_on_response() != 16776) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_keyproofflow_start() != 38613) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_passwordwrapflow_on_response() != 17977) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_passwordwrapflow_start() != 27813) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_authenticatorenrollmenthandle_cancel() != 27288) {
@@ -35438,7 +41020,49 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_signupservicehandle_verify_email() != 62146) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_method_approvalflow_approve() != 1399) {
+    if (uniffi_beebeeb_uniffi_checksum_method_accountapprovalflow_approve() != 42244) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_accountapprovalflow_approve_without_key() != 8651) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_accountapprovalflow_cancel() != 55646) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_accountapprovalflow_denied_redirect_to() != 23081) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_accountapprovalflow_deny() != 13285) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_accountapprovalflow_on_response() != 9780) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_accountapprovalflow_poll() != 42337) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_accountapprovalflow_start() != 11269) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_accountsigninflow_finish_redirect() != 14334) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_accountsigninflow_on_started() != 39442) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_accountsigninflow_on_token() != 56837) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_accountsigninflow_poll() != 14298) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_accountsigninflow_start() != 33853) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_accountsigninflow_suspend() != 52609) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_approvalflow_approve() != 20678) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_approvalflow_code_matches() != 11962) {
@@ -35447,13 +41071,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_approvalflow_deny() != 3891) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_method_approvalflow_on_deny_response() != 28846) {
+    if (uniffi_beebeeb_uniffi_checksum_method_approvalflow_on_deny_response() != 8847) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_approvalflow_on_lookup_response() != 36879) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_approvalflow_on_response() != 23867) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_approvalflow_on_unanswered() != 1168) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_approvalflow_start() != 54742) {
@@ -35465,10 +41092,37 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_devicerequestflow_on_frame() != 57307) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_passkeystepupflow_attach_confirm_token() != 36008) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_passkeystepupflow_attach_confirm_token_to() != 62471) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_passkeystepupflow_finish() != 61067) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_passkeystepupflow_finish_native() != 3057) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_passkeystepupflow_native_options_json() != 48176) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_passkeystepupflow_on_finish_response() != 19064) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_passkeystepupflow_options_json() != 14489) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_passkeystepupflow_start() != 46596) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_passkeystepupflow_take_confirm_token() != 16674) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_signinflow_on_response() != 41259) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_method_signinflow_on_verify_response() != 61415) {
+    if (uniffi_beebeeb_uniffi_checksum_method_signinflow_on_verify_response() != 48185) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_signinflow_start() != 38423) {
@@ -35480,10 +41134,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_stepupflow_attach_confirm_token() != 31033) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_stepupflow_attach_confirm_token_to() != 46729) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_stepupflow_on_response() != 33225) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_stepupflow_start() != 26023) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_stepupflow_take_confirm_token() != 61206) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_chunkdecryptorhandle_chunk_format() != 28015) {
@@ -35499,6 +41159,24 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_chunkdecryptorhandle_version_id() != 33210) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_liverules_closed() != 577) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_liverules_read_frame() != 4705) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_liverules_refused() != 992) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_liverules_request() != 44478) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_liverules_reset() != 9109) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_liverules_silent() != 22652) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_backupeventstreamhandle_next() != 41001) {
@@ -35559,6 +41237,21 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_servicecoordinatorhandle_start() != 63986) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_recordsrun_answer() != 59745) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_recordsrun_commit() != 59299) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_recordsrun_failed() != 46628) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_recordsrun_next() != 48796) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_recordsrun_stored() != 62550) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_requestcontentreader_chunk_format() != 45751) {
@@ -35723,16 +41416,25 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_archives() != 21689) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_adopt_session() != 3836) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_auth() != 15199) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_contacts() != 19540) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_device_revoked() != 27907) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_devices() != 4554) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_downloads() != 60144) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_drop_adopted_session() != 11832) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_events() != 17410) {
@@ -35742,6 +41444,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_generation() != 31725) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_leave_revoked_device() != 58689) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_nativeclienthandle_load_session() != 17813) {
@@ -35972,19 +41677,55 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_on_breach_response() != 12324) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_on_finalize_response() != 35427) {
+    if (uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_on_finalize_response() != 46377) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_on_register_response() != 25235) {
+    if (uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_on_finalize_unanswered() != 5688) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_on_register_response() != 18603) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_on_start_response() != 52808) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_on_verify_response() != 12329) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_set_password() != 11686) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_start() != 52423) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_phraserecoveryhandle_verify_request() != 15641) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_setpasswordflowhandle_breach_request() != 39771) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_setpasswordflowhandle_evaluate() != 49755) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_setpasswordflowhandle_on_breach_response() != 40411) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_setpasswordflowhandle_on_finalize_response() != 56479) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_setpasswordflowhandle_on_finalize_unanswered() != 35664) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_setpasswordflowhandle_on_register_response() != 12355) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_setpasswordflowhandle_on_verify_response() != 37961) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_setpasswordflowhandle_set_password() != 56872) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_setpasswordflowhandle_verify_request() != 47907) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_acknowledge_phrase() != 5724) {
@@ -36000,6 +41741,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_challenge_positions() != 4651) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_check_password() != 22847) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_confirm_phrase() != 5277) {
@@ -36023,6 +41767,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_on_register_start() != 37641) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_on_register_unanswered() != 35530) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_phrase_words() != 24400) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -36030,6 +41777,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_send_code() != 27113) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_set_hardware_id() != 46379) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_signupflowhandle_set_password() != 29111) {
@@ -36095,7 +41845,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_constructor_fileprovidercachehandle_open() != 22658) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_constructor_masterkeyhandle_from_recovery_phrase() != 40547) {
+    if (uniffi_beebeeb_uniffi_checksum_constructor_masterkeyhandle_from_recovery_phrase() != 64392) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_constructor_masterkeyhandle_open_device_seal() != 50864) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_constructor_searchindexhandle_build() != 16971) {
@@ -36113,10 +41866,34 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_constructor_accountflowhandle_new() != 49098) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_constructor_keyproofflow_new() != 36551) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_constructor_passwordwrapflow_new() != 45816) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_constructor_accountapprovalflow_from_authorize_url() != 62717) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_constructor_accountapprovalflow_from_scan() != 57161) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_constructor_accountapprovalflow_from_typed() != 21249) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_constructor_accountsigninflow_new() != 13162) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_constructor_accountsigninflow_resume() != 11462) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_constructor_approvalflow_new() != 16991) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_constructor_devicerequestflow_new() != 14802) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_constructor_passkeystepupflow_new() != 65432) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_constructor_signinflow_new() != 31500) {
@@ -36138,6 +41915,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_constructor_chunkdecryptorhandle_from_file() != 593) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_constructor_liverules_new() != 34366) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_constructor_recordsrun_new() != 44284) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_constructor_nativeclienthandle_new() != 1687) {
@@ -36168,6 +41951,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_constructor_phraserecoveryhandle_new() != 22165) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_constructor_setpasswordflowhandle_new() != 26793) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_constructor_signupflowhandle_new() != 7014) {
@@ -36206,6 +41992,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_platformtransfercancellercallback_cancel() != 59187) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_recordsmerger_merge() != 65111) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_passkeyprompt_create() != 33222) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -36237,6 +42026,7 @@ private let initializationResult: InitializationResult = {
     uniffiCallbackInitImageCodecCallback()
     uniffiCallbackInitPasskeyPrompt()
     uniffiCallbackInitPlatformTransferCancellerCallback()
+    uniffiCallbackInitRecordsMerger()
     uniffiCallbackInitSecretStoreCallback()
     return InitializationResult.ok
 }()
