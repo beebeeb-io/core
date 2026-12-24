@@ -19,6 +19,7 @@ mod exports;
 mod passkey_exports;
 mod request_row_exports;
 mod version_seal_exports;
+mod web_keys;
 
 pub use chunk_decryptor::*;
 pub use device_security::*;
