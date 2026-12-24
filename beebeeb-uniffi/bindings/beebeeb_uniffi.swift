@@ -25824,7 +25824,7 @@ public struct SignupCreatedFfi {
     public var sessionToken: String
     public var userId: String
     /**
-     * The master key as a handle; `export_for_keychain` once, to persist it.
+     * The master key as a handle; `seal_for_device` once, to persist it.
      */
     public var masterKey: MasterKeyHandle
 
@@ -25832,7 +25832,7 @@ public struct SignupCreatedFfi {
     // declare one manually.
     public init(sessionToken: String, userId: String, 
         /**
-         * The master key as a handle; `export_for_keychain` once, to persist it.
+         * The master key as a handle; `seal_for_device` once, to persist it.
          */masterKey: MasterKeyHandle) {
         self.sessionToken = sessionToken
         self.userId = userId

@@ -41211,7 +41211,7 @@ data class SignupCreatedFfi (
     var `userId`: kotlin.String
     , 
     /**
-     * The master key as a handle; `export_for_keychain` once, to persist it.
+     * The master key as a handle; `seal_for_device` once, to persist it.
      */
     var `masterKey`: MasterKeyHandle
     
