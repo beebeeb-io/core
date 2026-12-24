@@ -234,7 +234,9 @@ impl Client {
             parent_id,
             folder_id: item.as_str().to_string(),
         };
-        let entry: FileEntry = self.execute(&api::create_folder(), &request).await?;
+        let entry: FileEntry = self
+            .execute_for_generation(&api::create_folder(), &request, self.generation_of(session)?)
+            .await?;
         if entry.id != item.as_str() {
             return Err(FileServiceError::ItemIdMismatch);
         }
@@ -263,12 +265,13 @@ impl Client {
         let current = entry.name_encrypted.as_deref().ok_or(FileServiceError::InvalidRecord)?;
         let name_encrypted = session.seal_rename(&entry.id, current, new_name)?;
         let updated = self
-            .execute(
+            .execute_for_generation(
                 &api::update(&entry.id),
                 &api::UpdateFile {
                     name_encrypted: Some(name_encrypted),
                     parent_id: None,
                 },
+                self.generation_of(session)?,
             )
             .await
             .map_err(map_client_error)?;

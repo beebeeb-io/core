@@ -71,7 +71,8 @@ true, the app deletes its own data and then calls `NativeClientHandle.leave_revo
 owner. After an error it is called again.
 
 An account package that keeps the session in a store of its own does not use `load_session`, the sign-in calls of
-`AuthServiceHandle` or `leave_revoked_device`: those read and write core's store. It has this pair, and neither call touches
+`AuthServiceHandle`, `change_password`, `change_email` or `leave_revoked_device`: those read and write core's store. The two
+changes are refused then, before anything is sent; the package makes them with its own `AccountFlow`. It has this pair, and neither call touches
 a store or sends anything:
 
 | `NativeClientHandle` | Swift | Kotlin | Meaning |

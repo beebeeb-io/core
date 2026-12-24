@@ -142,3 +142,38 @@ fn a_closed_vault_adopts_nothing() {
     ));
     assert!(client.held_key().is_err());
 }
+
+/// The caller took the session of one account, and another one came in before its request went out.
+#[tokio::test]
+async fn a_call_with_the_key_of_the_account_before_never_goes_out_on_the_next_one() {
+    let server = LockServer::new();
+    let client = app(&server);
+    let (before, _) = client
+        .adopt_session(
+            API,
+            OWNER,
+            Zeroizing::new(STORED_TOKEN.to_owned()),
+            MasterKey::from_bytes([1; 32]),
+        )
+        .unwrap();
+    adopt(&client, OTHER, "the-other-token", 2).unwrap();
+
+    let refused = client.create_folder(&before, "folder", None).await;
+    assert!(
+        matches!(
+            refused,
+            Err(crate::files::FileServiceError::Client(ClientError::StaleAccount))
+        ),
+        "{refused:?}"
+    );
+    let mut engine = beebeeb_core::sync::SyncEngine::new("device-1".into());
+    let refused = client.refresh_sync_snapshot(&before, &mut engine).await;
+    assert!(
+        matches!(
+            refused,
+            Err(crate::sync::SyncLoopError::Client(ClientError::StaleAccount))
+        ),
+        "{refused:?}"
+    );
+    assert!(server.requests().is_empty(), "nothing went out");
+}

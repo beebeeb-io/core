@@ -99,10 +99,13 @@ impl Client {
         if limit == 0 {
             return Err(SyncLoopError::InvalidAnswer);
         }
+        let generation = self.generation_of(session)?;
         let mut since = engine.position().seq_id;
         let mut writers = WriterNames::default();
         for _ in 0..MAX_CATCH_UP_PAGES {
-            let answer: api::Ops = self.execute(&api::ops(since, limit), &()).await?;
+            let answer: api::Ops = self
+                .execute_for_generation(&api::ops(since, limit), &(), generation)
+                .await?;
             let next_since = answer.next_since;
             let mut operations = answer
                 .ops
@@ -140,7 +143,13 @@ impl Client {
     /// explicitly marks it complete at known cursors.
     pub async fn refresh_sync_snapshot(&self, session: &Session, engine: &mut SyncEngine) -> Result<(), SyncLoopError> {
         self.work_call()?;
-        let answer = self.execute(&beebeeb_api::proposed::complete_snapshot(), &()).await?;
+        let answer = self
+            .execute_for_generation(
+                &beebeeb_api::proposed::complete_snapshot(),
+                &(),
+                self.generation_of(session)?,
+            )
+            .await?;
         let nodes = open_snapshot_nodes(session, engine, &answer)?;
         if answer.complete == Some(true) {
             engine.apply_complete_snapshot(CompleteSnapshot::new(

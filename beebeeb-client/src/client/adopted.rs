@@ -69,6 +69,20 @@ impl Client {
         Ok((session.at_generation(generation), generation))
     }
 
+    /// The account generation a call sends on when it works with the key of `session`. `StaleAccount` when another account
+    /// or another key came in since the caller took it: the token would be the new one's. Credentials without a key are a step
+    /// on the way to a session, and only their account is compared.
+    pub(crate) fn generation_of(&self, session: &Session) -> Result<u64, ClientError> {
+        let authentication = self.authentication.lock().map_err(|_| ClientError::State)?;
+        let held = authentication.as_ref().ok_or(ClientError::InvalidAuthentication)?;
+        let same =
+            held.master_key.is_none() && held.expected_user == session.owner() || held.is_same_account_and_key(session);
+        if held.generation != self.generation() || !same {
+            return Err(ClientError::StaleAccount);
+        }
+        Ok(held.generation)
+    }
+
     /// Takes the session out of this process: the part of a sign-out that happens here. The key is wiped, the account
     /// generation moves, `WorkStopped` goes out, and everything that ran on the session ends: every
     /// [`crate::work_files::WorkFiles`], the live socket, the transfers. No store is touched and nothing is sent: the

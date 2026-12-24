@@ -138,11 +138,12 @@ impl Client {
         })
         .map_err(|_| ContactServiceError::InvalidRecord)?;
         let envelope = session.seal_contact_key(&contact, &plaintext)?;
-        self.execute(
+        self.execute_for_generation(
             &beebeeb_api::routes::settings::set_preference(&format!("client_meta.contact.{contact_id}")),
             &beebeeb_api::routes::settings::SetPreference {
                 value: Value::String(envelope),
             },
+            self.generation_of(session)?,
         )
         .await?;
         Ok(trust)
