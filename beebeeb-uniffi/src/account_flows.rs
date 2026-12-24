@@ -231,6 +231,24 @@ impl AccountFlowHandle {
         ))
     }
 
+    /// `delete_account` for a person who was told that their plan renews through a store and goes
+    /// on, after the error code `store_renewal_unconfirmed`.
+    /// This gets past that refusal; others can follow. When the code is asked for after it, call
+    /// this again with the code: it does a new step-up.
+    pub fn delete_account_knowing_store_renewal(
+        &self,
+        password: String,
+        code: Option<String>,
+    ) -> Result<AccountFlowStep, AccountFlowFfiError> {
+        let password = Zeroizing::new(password);
+        let code = code.map(Zeroizing::new);
+        self.begin(AccountFlow::delete_account_with(
+            &password,
+            code.as_deref().map(String::as_str),
+            true,
+        ))
+    }
+
     /// Delete step 3: the mailed link's token (or the whole link).
     pub fn delete_confirm(&self, link_token: String) -> Result<AccountFlowStep, AccountFlowFfiError> {
         let link_token = Zeroizing::new(link_token);

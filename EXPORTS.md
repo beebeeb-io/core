@@ -871,3 +871,20 @@ Additive: removed 0, changed 0 signatures. `retryDecide` keeps its signature; it
 | WASM | Rust | Meaning |
 |---|---|---|
 | `rateLimitWaitMs(streak, retryAfterSeconds \| null, jitterPermille)` | `beebeeb_core::retry::rate_limit_wait_ms` | The client pause after a 429 in ms: a 2 s floor doubling per 429 in a row (cap 60 s), a longer `Retry-After` winning (cap 300 s), plus 0-25 % jitter from the permille sample. |
+
+## Deleting an account whose plan renews through a store
+
+Additive in the bindings: removed 0, changed 0 calls. One new error case and code, sent only when the server answers
+`can_continue: true` with `managed_by_apple` in `error` or `code`: UniFFI `ServiceError.StoreRenewalUnconfirmed`, and the flow code
+`store_renewal_unconfirmed` (UniFFI `AccountFlowFfiError.Failed`, WASM thrown string). It means: tell the person, and
+when they go on send the request again with the store renewal known. That gets past this refusal; others can follow
+(a missing second factor, a deletion already scheduled), so keep the store renewal known on the tries after it.
+
+| Surface | Call |
+|---|---|
+| WASM | `AccountFlow.deleteAccount(password, code?, storeRenewalKnown?)` |
+| UniFFI | `AccountFlowHandle.delete_account_knowing_store_renewal(password, code)`, `AuthServiceHandle.request_account_deletion_knowing_store_renewal(password, authenticator_code)` |
+| Rust | `AccountFlow::delete_account_with`, `Client::request_account_deletion_with`, `beebeeb_account::delete::{request_delete, delete_account_with}` with `DeleteOptions` |
+
+Changed in Rust: `beebeeb_account::delete::request_delete` takes `DeleteOptions` and fails with `DeleteRefused`;
+`beebeeb_api::routes::account::DeletionRequest` has a new field `store_renewal_known`.
