@@ -211,6 +211,7 @@ fn request_out(request: Request) -> AuthHttpRequest {
         body_json: request.body_json,
         needs_session: true,
         confirm_token: request.confirm_token,
+        capabilities: None,
     }
 }
 

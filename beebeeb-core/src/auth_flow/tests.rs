@@ -5,11 +5,17 @@ use std::sync::OnceLock;
 use base64::Engine;
 use serde_json::{Value, json};
 
-use super::device::{Approval, ApproveStep, DENY_PATH, DeviceFacts, DeviceRequest, DeviceRequestEvent};
+use super::device::{
+    Approval, ApproveStep, Approver, DENY_PATH, DeviceFacts, DeviceRequest, DeviceRequestEvent, is_device_request_qr,
+    masked_address,
+};
 use super::sign_in::{SignIn, SignInStep, can_submit};
 use super::step_up::{StepUp, StepUpPurpose, StepUpStep};
 use super::*;
 use crate::opaque_protocol as op;
+
+#[path = "key_copy_tests.rs"]
+mod key_copy_tests;
 
 const EMAIL: &str = "anna@northwind.studio";
 const PASSWORD: &[u8] = b"correct horse battery staple";
@@ -132,6 +138,55 @@ fn two_factor_holds_the_partial_token_and_verifies_six_or_eight_digits() {
         .on_verify_response(HttpResponse::new(200, json!({ "session_token": "sess-2" })))
         .unwrap();
     assert_eq!(token.as_str(), "sess-2");
+}
+
+#[test]
+fn too_many_tries_and_an_expired_second_step_are_told_only_by_their_code() {
+    let locked = |code: &str| HttpResponse::new(401, json!({ "error": code, "retry_after_secs": 45 }));
+    let want = AuthFlowError::PasswordLocked {
+        retry_after_secs: Some(45),
+    };
+    let (mut f, _) = SignIn::start(EMAIL, PASSWORD).unwrap();
+    assert_eq!(f.on_response(locked("account_locked")).err(), Some(want.clone()));
+    let (mut f, _) = StepUp::start(PASSWORD, StepUpPurpose::Generic).unwrap();
+    assert_eq!(f.on_response(locked("password_locked")).err(), Some(want.clone()));
+    let (mut f, _) = StepUp::start(PASSWORD, StepUpPurpose::Generic).unwrap();
+    assert_eq!(
+        f.on_response(locked("unauthorized")).err(),
+        Some(AuthFlowError::InvalidCredentials)
+    );
+
+    let step = drive_sign_in(PASSWORD, |_| {
+        HttpResponse::new(200, json!({ "requires_2fa": true, "partial_token": "partial-1" }))
+    })
+    .unwrap();
+    let SignInStep::SecondFactor(pending) = step else {
+        panic!("expected the second factor")
+    };
+    for (code, want) in [
+        ("partial_token_expired", AuthFlowError::PartialTokenExpired),
+        ("account_locked", want),
+        ("unauthorized", AuthFlowError::WrongCode),
+    ] {
+        assert_eq!(pending.on_verify_response(locked(code)).err(), Some(want));
+    }
+}
+
+#[test]
+fn a_confirmed_request_is_any_method_of_the_api_and_nothing_else() {
+    for method in ["GET", "POST", "PUT", "PATCH", "DELETE"] {
+        let req = step_up::session_request(method, "/api/v1/x".into(), None).unwrap();
+        assert_eq!((req.method.as_str(), req.auth), (method, RequestAuth::Session));
+    }
+    for (method, path) in [
+        ("HEAD", "/api/v1/x"),
+        ("post", "/api/v1/x"),
+        ("POST", "https://other.example/api/v1/x"),
+        ("POST", "/api/v2/x"),
+    ] {
+        let refused = step_up::session_request(method, path.into(), None).err();
+        assert_eq!(refused.map(|e| e.code()), Some("invalid_input"));
+    }
 }
 
 #[test]
@@ -272,11 +327,14 @@ fn device_request_and_approval_hand_over_the_keys_end_to_end() {
     let frame = json!({
         "nonce_b64": rb["nonce_b64"], "encrypted_payload_b64": rb["encrypted_payload_b64"],
         "browser_ecdh_public_b64": rb["browser_ecdh_public_b64"],
+        "approved_by": format!(" Anna's\u{202E}\n phone{}", "e".repeat(80)),
     });
     match request.on_frame(&frame.to_string()).unwrap() {
         DeviceRequestEvent::Approved(creds) => {
             assert_eq!(creds.session_token, "new-device-session");
             assert_eq!(creds.master_key, master);
+            let name = creds.approved_by.as_deref().unwrap();
+            assert!(name.starts_with("Anna's phone") && name.chars().count() == 64, "{name}");
         }
         _ => panic!("approved"),
     }
@@ -425,4 +483,126 @@ fn a_cli_code_never_silently_replaces_another_purpose() {
         P::from_parts(s("cli_device_approval"), None).unwrap_err().code(),
         "invalid_input"
     );
+}
+
+/// A request under review, looked up on the approving device.
+fn under_review() -> Approver {
+    let key = crate::cli_auth::CliEphemeralKey::generate();
+    let (mut approver, _) = Approver::lookup("K7QM-4WTD").unwrap();
+    let request = json!({ "requested_at": "2026-11-08T10:00:00Z", "expires_at": "2026-11-08T10:05:00Z",
+        "client_version": "2.0.0", "unusual_place": true });
+    let facts = approver
+        .on_lookup_response(HttpResponse::new(
+            200,
+            json!({ "ecdh_public_key_b64": enc(key.public_key_bytes()), "request": request }),
+        ))
+        .unwrap();
+    assert_eq!(facts.client_version.as_deref(), Some("2.0.0"));
+    assert_eq!((facts.unusual_place, facts.same_network), (Some(true), None));
+    approver
+}
+
+/// Approves up to the claim.
+fn claimed(approver: &mut Approver) {
+    let req = approver.approve("K7QM-4WTD", PASSWORD, &[7u8; 32]).unwrap();
+    assert!(matches!(
+        approver.on_response(opaque_start(&req)),
+        Ok(ApproveStep::Send(_))
+    ));
+    let confirmed = HttpResponse::new(200, json!({ "confirmation_token": "ct" }));
+    let Ok(ApproveStep::Send(claim)) = approver.on_response(confirmed) else {
+        panic!("claim")
+    };
+    assert_eq!(claim.path, device::CLAIM_PATH);
+}
+
+#[test]
+fn an_approval_that_fails_before_the_claim_can_be_tried_again() {
+    let mut approver = under_review();
+    let other_code = approver.approve("K7QM-4WTE", PASSWORD, &[7u8; 32]).err();
+    assert_eq!(other_code.map(|e| e.code()), Some("invalid_input"));
+
+    let req = approver.approve("K7QM-4WTD", b"not the password", &[7u8; 32]).unwrap();
+    assert_eq!(
+        approver.on_response(opaque_start(&req)).err(),
+        Some(AuthFlowError::InvalidCredentials)
+    );
+    assert!(approver.code_matches("K7QM-4WTD"), "under review again");
+
+    approver.approve("K7QM-4WTD", PASSWORD, &[7u8; 32]).unwrap();
+    assert_eq!(approver.on_unanswered(), Ok(()));
+
+    // A denial without an answer, or refused for now, can be sent again.
+    approver.deny().unwrap();
+    assert_eq!(approver.on_unanswered(), Ok(()));
+    approver.deny().unwrap();
+    assert!(approver.on_deny_response(HttpResponse::new(429, Value::Null)).is_err());
+    claimed(&mut approver);
+}
+
+#[test]
+fn an_approval_is_over_once_the_claim_was_sent() {
+    let mut approver = under_review();
+    claimed(&mut approver);
+    assert_eq!(approver.on_unanswered(), Err(AuthFlowError::ResultUnknown));
+    assert_eq!(approver.on_unanswered(), Err(AuthFlowError::WrongState));
+    assert_eq!(approver.deny().err(), Some(AuthFlowError::WrongState));
+
+    let mut approver = under_review();
+    claimed(&mut approver);
+    assert_eq!(
+        approver.on_response(HttpResponse::new(500, Value::Null)).err(),
+        Some(AuthFlowError::Server { status: 500 })
+    );
+    let again = approver.approve("K7QM-4WTD", PASSWORD, &[7u8; 32]).err();
+    assert_eq!(again, Some(AuthFlowError::WrongState));
+}
+
+#[test]
+fn only_the_page_of_a_listed_origin_is_a_device_request_qr() {
+    let origins = [
+        "https://app.beebeeb.test".to_owned(),
+        "http://localhost:5173".to_owned(),
+    ];
+    for text in [
+        "https://app.beebeeb.test/cli-auth",
+        " https://app.beebeeb.test/cli-auth\n",
+        "http://localhost:5173/cli-auth",
+    ] {
+        assert!(is_device_request_qr(text, &origins), "{text}");
+    }
+    for text in [
+        "",
+        "http://app.beebeeb.test/cli-auth",
+        "https://app.beebeeb.test/cli-auth?code=K7QM-4WTD",
+        "https://app.beebeeb.test/cli-authorize",
+        "https://app.beebeeb.test.evil.test/cli-auth",
+        "https://app.beebeeb.test@evil.test/cli-auth",
+        "http://localhost/cli-auth",
+        "beebeeb-link:v3:AAAA",
+    ] {
+        assert!(!is_device_request_qr(text, &origins), "{text}");
+    }
+    let unsafe_origin = ["http://app.beebeeb.test".to_owned(), String::new()];
+    assert!(!is_device_request_qr(
+        "http://app.beebeeb.test/cli-auth",
+        &unsafe_origin
+    ));
+    assert!(!is_device_request_qr("/cli-auth", &unsafe_origin));
+}
+
+#[test]
+fn an_address_is_masked_to_its_network() {
+    for (address, shown) in [
+        ("203.0.113.7", "203.0.113.x"),
+        ("2001:db8:85a3::8a2e:370:7334", "2001:db8:85a3:…"),
+        ("2001:db8::1", "2001:db8::…"),
+        ("::1", "::1"),
+        ("", ""),
+        ("unknown", ""),
+        ("203.0.113", ""),
+        ("203.0.113.7.8", ""),
+    ] {
+        assert_eq!(masked_address(address), shown);
+    }
 }

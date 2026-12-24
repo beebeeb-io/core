@@ -421,6 +421,16 @@ pub fn login_start_body(email: &str) -> Value {
 
 /// Read `POST /api/v1/auth/passkey/login-start`'s answer. The server's `rpId` must be `expected`'s.
 pub fn parse_assertion_start(answer: &Value, expected: &ExpectedRp) -> Result<AssertionStart, PasskeyError> {
+    let mut start = parse_confirm_start(answer, expected)?;
+    start.user_id = str_field(answer, "user_id")
+        .ok_or(PasskeyError::Malformed("user_id"))?
+        .to_string();
+    Ok(start)
+}
+
+/// Read `POST /api/v1/auth/confirm-passkey-start`'s answer: a sign-in's, without `user_id` (the session says whose
+/// passkeys count), so that is empty here. The server's `rpId` must be `expected`'s.
+pub fn parse_confirm_start(answer: &Value, expected: &ExpectedRp) -> Result<AssertionStart, PasskeyError> {
     let pk = public_key(answer).ok_or(PasskeyError::Malformed("publicKey"))?;
     let rp_id = str_field(pk, "rpId")
         .ok_or(PasskeyError::Malformed("rpId"))?
@@ -430,9 +440,7 @@ pub fn parse_assertion_start(answer: &Value, expected: &ExpectedRp) -> Result<As
         auth_state: str_field(answer, "auth_state")
             .ok_or(PasskeyError::Malformed("auth_state"))?
             .to_string(),
-        user_id: str_field(answer, "user_id")
-            .ok_or(PasskeyError::Malformed("user_id"))?
-            .to_string(),
+        user_id: String::new(),
         options: RequestOptions {
             origin,
             rp_id,
@@ -458,6 +466,13 @@ pub struct NativeAssertion {
 
 /// The body of `POST /api/v1/auth/passkey/login-finish` (web: `finishPasskeyLogin`).
 pub fn assertion_finish_body(start: &AssertionStart, assertion: &NativeAssertion) -> Value {
+    let mut body = confirm_finish_body(start, assertion);
+    body["user_id"] = json!(start.user_id);
+    body
+}
+
+/// The body of `POST /api/v1/auth/confirm-passkey-finish`.
+pub fn confirm_finish_body(start: &AssertionStart, assertion: &NativeAssertion) -> Value {
     let id = b64url(&assertion.credential_id);
     json!({
         "credential": {
@@ -473,7 +488,6 @@ pub fn assertion_finish_body(start: &AssertionStart, assertion: &NativeAssertion
             "extensions": {},
         },
         "auth_state": start.auth_state,
-        "user_id": start.user_id,
     })
 }
 

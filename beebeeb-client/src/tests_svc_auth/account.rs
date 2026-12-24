@@ -536,3 +536,35 @@ async fn a_401_on_the_delete_request_still_reports_the_session_expired() {
     assert_eq!(server.paths(), [STEP_UP_START, STEP_UP_FINISH, DELETE_REQUEST]);
     assert_eq!(session_expiries(&drained(&mut events)), 1);
 }
+
+#[tokio::test]
+async fn a_store_plan_refusal_is_told_and_going_on_says_so() {
+    let refusal = serde_json::json!({
+        "error": "managed_by_apple",
+        "message": "m",
+        "code": "delete_subscription_active",
+        "store_subscription_active": true,
+        "can_continue": true,
+    });
+    let server = Arc::new(
+        StepUpServer::with_account_password(PASSWORD).refusing_the_delete_request(Answer::new(
+            409,
+            vec![],
+            serde_json::to_vec(&refusal).unwrap(),
+        )),
+    );
+    let client = signed_in_client(&server);
+    let refused = client
+        .request_account_deletion(Zeroizing::new(PASSWORD.to_owned()), None)
+        .await;
+    assert!(server_refusal(refused).is_store_renewal_unconfirmed());
+    assert!(body_keys(&server.requests()[2]).is_empty());
+
+    let server = Arc::new(StepUpServer::with_account_password(PASSWORD));
+    let client = signed_in_client(&server);
+    client
+        .request_account_deletion_with(Zeroizing::new(PASSWORD.to_owned()), None, true)
+        .await
+        .unwrap();
+    assert_eq!(body_keys(&server.requests()[2]), ["store_renewal_known"]);
+}

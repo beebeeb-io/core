@@ -16,6 +16,8 @@ pub struct FlowRequest {
     endpoint: Endpoint<Value, ()>,
     body: Value,
     confirm_token: Option<Zeroizing<String>>,
+    /// What the flow declares it can handle in the answer (`X-Beebeeb-Capabilities`), on this request only.
+    capabilities: Option<&'static str>,
     /// Set for the `/oauth/...` requests of the account sign-in: their body goes out as a form,
     /// not JSON.
     form: Option<Zeroizing<String>>,
@@ -37,12 +39,17 @@ impl FlowRequest {
         if request.auth == RequestAuth::None {
             endpoint = endpoint.public();
         }
+        let capabilities = request.capabilities_header();
+        if capabilities.is_some() {
+            endpoint = endpoint.capabilities();
+        }
         Self {
             endpoint,
             body: body.unwrap_or(Value::Null),
             confirm_token: request
                 .confirm_token_header()
                 .map(|token| Zeroizing::new(token.to_owned())),
+            capabilities,
             form,
         }
     }
@@ -52,6 +59,10 @@ impl FlowRequest {
     pub fn build(&self, builder: RequestBuilder) -> Result<Request, ApiError> {
         let builder = match &self.confirm_token {
             Some(token) => builder.with_confirmation(token.as_str()),
+            None => builder,
+        };
+        let builder = match self.capabilities {
+            Some(capability) => builder.with_capabilities([capability]),
             None => builder,
         };
         match &self.form {

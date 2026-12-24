@@ -15,7 +15,9 @@ fn assert_no_raw_secret_getters(source: &str, function_marker: &str, raw_return_
         let returns_raw_bytes = raw_return_markers.iter().any(|marker| compact.contains(marker));
         // The passkey PRF input and its `hmac-secret` salt are a fixed public label
         // and a hash of it, not secrets: "passkey" and "secret" only name them.
+        // `x25519PublicKey` is the account's public key: the server and other people have it.
         let safe_identifier = compact.contains("keyid()")
+            || compact.contains("x25519publickey()")
             || compact.contains("passkeyprfevalinput()")
             || compact.contains("passkeyhmacsecretsalt()");
         assert!(

@@ -150,6 +150,7 @@ async fn a_locked_screen_refuses_every_call_a_person_drives_and_sends_nothing() 
         "enable_authenticator" => client.enable_authenticator("123456".into()).await,
         "remove_authenticator" => client.remove_authenticator("123456".into()).await,
         "request_account_deletion" => client.request_account_deletion(password(PASSWORD), None).await,
+        "request_account_deletion_with" => client.request_account_deletion_with(password(PASSWORD), None, true).await,
         "change_password" => client.change_password(password(PASSWORD), password("another password 2026"), &store).await,
         "change_email" => client.change_email("new@example.test", password(PASSWORD), &store).await,
         "set_version_history" => client.set_version_history(true, 30).await,
@@ -163,7 +164,7 @@ async fn a_locked_screen_refuses_every_call_a_person_drives_and_sends_nothing() 
         "list_account_sessions" => client.list_account_sessions().await,
         "revoke_account_session" => client.revoke_account_session("session-1").await,
     );
-    assert_eq!(count, 55, "every call above was refused");
+    assert_eq!(count, 56, "every call above was refused");
     assert_eq!(server.requests().len(), 0, "a refused call sends nothing");
     assert_eq!(
         client.lock_state(),
@@ -546,7 +547,7 @@ fn every_public_call_asks_the_lock_or_is_listed_as_ungated() {
             "{file}: the public functions that do not ask the lock"
         );
     }
-    assert_eq!(gated, 114, "the public functions that ask the lock");
+    assert_eq!(gated, 115, "the public functions that ask the lock");
 }
 
 /// Every `pub fn` and `pub async fn` of one source file, free or in an `impl`, with its body.

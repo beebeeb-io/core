@@ -13,6 +13,8 @@ use beebeeb_types::{CipherSuite, EncryptedBlob};
 
 uniffi::setup_scaffolding!();
 mod account_flows;
+mod account_key_flows;
+mod account_keys;
 mod account_services;
 mod account_signin;
 mod archives;
@@ -20,6 +22,7 @@ mod auth_flow;
 mod backup;
 mod chunk_decryptor;
 mod contacts;
+mod live_rules;
 mod offers;
 mod passkey;
 mod platform_services;
@@ -28,6 +31,7 @@ mod records;
 mod request_seal;
 mod secret_types;
 mod services;
+mod session_rules;
 mod share_flow;
 mod share_folder;
 mod share_safety;
@@ -1192,10 +1196,12 @@ impl MasterKeyHandle {
 
 #[uniffi::export]
 impl MasterKeyHandle {
-    /// Reconstruct a MasterKeyHandle from the 12 words of a master key.
+    /// Reconstruct a MasterKeyHandle from the 12 words of a master key. Capitals and extra
+    /// spaces do not matter.
     #[uniffi::constructor]
     pub fn from_recovery_phrase(phrase: String) -> Result<Arc<Self>, CryptoError> {
-        let mk = recovery::recover_from_phrase(&phrase)?;
+        let phrase = Zeroizing::new(phrase);
+        let mk = recovery::recover_from_phrase(&recovery::normalize_phrase(&phrase))?;
         Ok(Self::new(mk))
     }
 

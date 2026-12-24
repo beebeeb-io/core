@@ -120,6 +120,7 @@ fn signed_in_account_changes_map_their_errors_by_the_session_rules() {
         "change_password",
         "change_email",
         "request_account_deletion",
+        "request_account_deletion_knowing_store_renewal",
     ] {
         let body = method_source(account, method);
         assert!(

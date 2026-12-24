@@ -30,6 +30,12 @@ impl MasterKey {
         Zeroizing::new(self.bytes)
     }
 
+    /// Whether these are the bytes of this key, compared in constant time.
+    pub fn is_same_key(&self, bytes: &Zeroizing<[u8; 32]>) -> bool {
+        use subtle::ConstantTimeEq;
+        bool::from(self.bytes.as_slice().ct_eq(bytes.as_slice()))
+    }
+
     /// Reconstruct a `MasterKey` from raw bytes that previously crossed
     /// the WASM boundary. The source array is zeroized after construction.
     pub fn from_bytes(mut bytes: [u8; 32]) -> Self {

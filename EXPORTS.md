@@ -1030,3 +1030,32 @@ are JSON with it. Never log a code, a QR text, a token, a key or a callback addr
   `WasmTypedApproval.sealWithAccountKey(key)`, `WasmAccountKeyMaterial.answerApprovalKeyProof(...)`.
 - **WASM, `WasmAccountKey`:** the master key as an object without a way to read its bytes: `fromPasswordCopy`, `fromPhrase`,
   `fromPasskey`, `toPasswordCopy`, `answerApprovalKeyProof`, `answerSessionKeyProof`, `msLeft`, `free`. It works for ten minutes.
+
+## Deleting an account whose plan renews through a store
+
+Additive in the bindings: removed 0, changed 0 calls. One new error case and code, sent only when the server answers
+`can_continue: true` with `managed_by_apple`, `managed_by_google` or `managed_by_store` in `error` or `code`: UniFFI `ServiceError.StoreRenewalUnconfirmed`, and the flow code
+`store_renewal_unconfirmed` (UniFFI `AccountFlowFfiError.Failed`, WASM thrown string). It means: tell the person, and
+when they go on send the request again with the store renewal known. That gets past this refusal; others can follow
+(a missing second factor, a deletion already scheduled), so keep the store renewal known on the tries after it.
+
+| Surface | Call |
+|---|---|
+| WASM | `AccountFlow.deleteAccount(password, code?, storeRenewalKnown?)` |
+| UniFFI | `AccountFlowHandle.delete_account_knowing_store_renewal(password, code)`, `AuthServiceHandle.request_account_deletion_knowing_store_renewal(password, authenticator_code)` |
+| Rust | `AccountFlow::delete_account_with`, `Client::request_account_deletion_with`, `beebeeb_account::delete::{request_delete, delete_account_with}` with `DeleteOptions` |
+
+Changed in Rust: `beebeeb_account::delete::request_delete` takes `DeleteOptions` and fails with `DeleteRefused`;
+`beebeeb_api::routes::account::DeletionRequest` has a new field `store_renewal_known`.
+
+## The live socket's rules
+
+Additive: removed 0, changed 0 signatures. For an app that has its own socket for `GET /api/v1/live`; no network, clock or timer inside. An app
+on `beebeeb-client` has `Client::product_live`. How to drive it is in the comments of `beebeeb-uniffi/src/live_rules.rs`.
+
+| UniFFI | Meaning |
+|---|---|
+| `LiveRules::new`, `reset` | One connection that is kept open; what failed before says nothing any more. |
+| `LiveRules::request(products, device_id, idle)` | The address to open, how long silence may last and the longest frame. |
+| `LiveRules::read_frame(text)` | The kind and data of a signal, and the text that acknowledges a `wake`. |
+| `LiveRules::closed`, `silent`, `refused` | What follows from the end of a socket: `LiveNextFfi`. |

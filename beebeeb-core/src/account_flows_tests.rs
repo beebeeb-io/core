@@ -233,10 +233,15 @@ fn change_password_two_step_ups_then_new_password_logs_in() {
     let mut server = MockServer::new(OLD.as_bytes());
     let flow = AccountFlow::change_password(OLD, NEW, binding(), &pw_policy(false), None).unwrap();
     let outcome = run(flow, &mut server).unwrap();
-    let AccountOutcome::PasswordChanged { session_token } = outcome else {
+    let AccountOutcome::PasswordChanged {
+        session_token,
+        others_ended,
+    } = outcome
+    else {
         panic!("{outcome:?}")
     };
     assert_eq!(session_token.as_str(), "new-session");
+    assert_eq!(others_ended, None, "a server that does not say is no error");
     assert_eq!(
         server.log,
         [
@@ -454,6 +459,7 @@ fn debug_output_never_prints_secrets() {
     assert!(!s.contains("SECRETMSG") && !s.contains("TOKEN123"), "{s}");
     let out = AccountOutcome::PasswordChanged {
         session_token: Zeroizing::new("SESSIONTOK".into()),
+        others_ended: None,
     };
     assert!(!format!("{out:?}").contains("SESSIONTOK"));
 }
@@ -543,6 +549,43 @@ fn delete_request_on_a_2fa_account_needs_the_code() {
     );
 }
 
+/// Drives a delete flow by hand to its delete request, and answers that with `refusal`.
+fn refused_delete(mut flow: AccountFlow, refusal: Value) -> (Value, AccountFlowError) {
+    let mut server = MockServer::new(OLD.as_bytes());
+    let mut step = flow.start().unwrap();
+    loop {
+        let Step::Send(request) = step else { panic!("{step:?}") };
+        if request.path == PATH_DELETE_REQUEST {
+            let error = flow.resume(ApiResponse::new(409, refusal)).unwrap_err();
+            return (request.body.clone().unwrap(), error);
+        }
+        let reply = server.send(&request).unwrap();
+        step = flow.resume(reply).unwrap();
+    }
+}
+
+#[test]
+fn a_store_plan_is_told_once_and_then_known() {
+    let asks = json!({ "error": "managed_by_apple", "code": "delete_subscription_active", "store_subscription_active": true, "can_continue": true });
+    let (body, error) = refused_delete(AccountFlow::delete_account(OLD, None).unwrap(), asks);
+    assert_eq!(body, json!({}));
+    assert_eq!(error, AccountFlowError::StoreRenewalUnconfirmed);
+    assert_eq!(error.code(), "store_renewal_unconfirmed");
+
+    // Without `can_continue` the plan has to be cancelled first, in the store or on the web.
+    let (body, error) = refused_delete(
+        AccountFlow::delete_account_with(OLD, Some("123456"), true).unwrap(),
+        json!({ "error": "managed_by_apple", "store_subscription_active": true }),
+    );
+    assert_eq!(body, json!({ "code": "123456", "store_renewal_known": true }));
+    assert_eq!(error, AccountFlowError::ManagedByApple);
+    let (_, error) = refused_delete(
+        AccountFlow::delete_account(OLD, None).unwrap(),
+        json!({ "error": "text", "code": "delete_subscription_active" }),
+    );
+    assert_eq!(error, AccountFlowError::DeleteSubscriptionActive);
+}
+
 #[test]
 fn delete_confirm_and_cancel_take_the_link_token() {
     let mut server = MockServer::new(OLD.as_bytes());
@@ -550,6 +593,7 @@ fn delete_confirm_and_cancel_take_the_link_token() {
     let AccountOutcome::DeletionScheduled {
         shred_after,
         cancel_until,
+        ..
     } = out
     else {
         panic!("{out:?}")

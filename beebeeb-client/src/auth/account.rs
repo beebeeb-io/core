@@ -47,6 +47,21 @@ impl Client {
         authenticator_code: Option<String>,
     ) -> Result<(), AuthError> {
         self.person_call(crate::LockedAction::DeleteAccount)?;
+        self.request_account_deletion_with(password, authenticator_code, false)
+            .await
+    }
+
+    /// [`Self::request_account_deletion`]; `store_renewal_known` says the person was told that
+    /// their plan renews through a store and goes on. The refusal that asks for it is a
+    /// `ServerError` with `is_store_renewal_unconfirmed`. Other refusals can follow, such as a
+    /// missing second factor: call this again with the code and `store_renewal_known` still true.
+    pub async fn request_account_deletion_with(
+        &self,
+        password: Zeroizing<String>,
+        authenticator_code: Option<String>,
+        store_renewal_known: bool,
+    ) -> Result<(), AuthError> {
+        self.person_call(crate::LockedAction::DeleteAccount)?;
         let confirmation = self.confirm_action(&password).await?;
         // The step-up is the password's only use: wipe it before the next request.
         drop(password);
@@ -54,6 +69,7 @@ impl Client {
             &beebeeb_api::routes::account::request_deletion(),
             &beebeeb_api::routes::account::DeletionRequest {
                 code: authenticator_code.map(Zeroizing::new),
+                store_renewal_known,
             },
             &confirmation.token,
         )

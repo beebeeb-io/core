@@ -21,20 +21,61 @@
 //! payload) is `Zeroizing`. A native user-verification prompt before [`PendingApproval::approve`]
 //! is the platform's job (desktop: Windows Hello); this module requires the password step-up
 //! regardless, because the server's claim refuses anything but a `cli_device_approval` token.
+//!
+//! [`Approver`] holds one request from the look-up to its end and decides after a failed try
+//! whether it can be approved again: only while the claim was not sent.
+use std::net::IpAddr;
+
 use base64::Engine;
 use serde::Deserialize;
 use serde_json::json;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
+use super::account_signin::is_origin;
 use super::step_up::{StepUp, StepUpPurpose, StepUpStep};
 use super::{AuthFlowError, HttpRequest, HttpResponse, RequestAuth, b64, b64_decode, normalize_device_code};
 use crate::cli_auth::{CliEphemeralKey, encrypt_for_requester};
+use crate::device_link::canonical_device_name;
+use crate::invisible::is_invisible_filler;
 
 pub const DEVICE_SOCKET_PATH: &str = "/api/v1/auth/cli";
 pub const PUBKEY_PATH: &str = "/api/v1/auth/cli-pubkey";
 pub const CLAIM_PATH: &str = "/api/v1/auth/cli-session";
 pub const RELAY_PATH: &str = "/api/v1/auth/cli-authorize";
 pub const DENY_PATH: &str = "/api/v1/auth/cli-deny";
+/// The page of the web app that the QR of a waiting device points to (`verification_uri`).
+const APPROVE_PAGE_PATH: &str = "/cli-auth";
+
+/// Whether scanned `text` is the QR of a device that asks to be signed in: exactly that page on one of
+/// `app_origins` (the app's own setting: `https://<host>` or `https://<host>:<port>`, and `http` only for this
+/// device itself). A yes opens the page where the code is typed and nothing more: the QR carries no code.
+pub fn is_device_request_qr(text: &str, app_origins: &[String]) -> bool {
+    let text = text.trim();
+    app_origins
+        .iter()
+        .any(|origin| is_origin(origin) && text.strip_prefix(origin.as_str()) == Some(APPROVE_PAGE_PATH))
+}
+
+/// A network address in short, enough to recognise a network: `203.0.113.x`, `2001:db8:85a3:…`. An IPv6
+/// address with fewer than three colons stays as it is (`::1`). Empty for a text that is no address.
+pub fn masked_address(address: &str) -> String {
+    let address = address.trim();
+    match address.parse::<IpAddr>() {
+        Ok(IpAddr::V4(v4)) => {
+            let [a, b, c, _] = v4.octets();
+            format!("{a}.{b}.{c}.x")
+        }
+        Ok(IpAddr::V6(_)) => {
+            let parts: Vec<&str> = address.split(':').collect();
+            if parts.len() > 3 {
+                format!("{}:…", parts[..3].join(":"))
+            } else {
+                address.to_owned()
+            }
+        }
+        Err(_) => String::new(),
+    }
+}
 
 /// The approval payload `{session_token, master_key_b64}`, borrowed fields only.
 #[derive(serde::Serialize)]
@@ -79,6 +120,9 @@ pub struct DeviceFacts {
 pub struct DeviceCredentials {
     pub session_token: String,
     pub master_key: [u8; 32],
+    /// The name of the device that approved, cleaned for display. It comes from the server beside the
+    /// sealed payload: a hint, never proof.
+    pub approved_by: Option<String>,
 }
 
 /// What a socket frame meant.
@@ -179,11 +223,21 @@ impl DeviceRequest {
                 .decrypt_browser_payload(&approver, &nonce, &ct)
                 .map_err(|_| AuthFlowError::KeysDidNotArrive)?,
         );
-        parse_credentials(&plain)
+        let approved_by = v.get("approved_by").and_then(|n| n.as_str()).and_then(shown_name);
+        parse_credentials(&plain, approved_by)
     }
 }
 
-fn parse_credentials(plain: &[u8]) -> Result<DeviceRequestEvent, AuthFlowError> {
+/// A device name as it may be shown: no control or invisible characters, at most 64 characters. `None` when
+/// nothing visible is left.
+fn shown_name(raw: &str) -> Option<String> {
+    let name = canonical_device_name(raw).ok()?;
+    name.chars()
+        .any(|c| !c.is_whitespace() && !is_invisible_filler(c))
+        .then_some(name)
+}
+
+fn parse_credentials(plain: &[u8], approved_by: Option<String>) -> Result<DeviceRequestEvent, AuthFlowError> {
     #[derive(Deserialize, Zeroize, ZeroizeOnDrop)]
     struct Wire {
         session_token: String,
@@ -197,6 +251,7 @@ fn parse_credentials(plain: &[u8]) -> Result<DeviceRequestEvent, AuthFlowError> 
     let mut creds = DeviceCredentials {
         session_token: wire.session_token.clone(),
         master_key: [0u8; 32],
+        approved_by,
     };
     creds.master_key.copy_from_slice(&key);
     Ok(DeviceRequestEvent::Approved(creds))
@@ -204,8 +259,9 @@ fn parse_credentials(plain: &[u8]) -> Result<DeviceRequestEvent, AuthFlowError> 
 
 // ── The approving side ───────────────────────────────────────────────────────
 
-/// What the server knows about the request. `requested_at`, `expires_at`, `ip` and `country`
-/// are measured by the server; the rest is reported by the requesting device (unverified).
+/// What the server knows about the request. `requested_at`, `expires_at`, `ip`, `country`,
+/// `unusual_place` and `same_network` are measured by the server; the rest is reported by the
+/// requesting device (unverified).
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 pub struct RequesterFacts {
     pub requested_at: String,
@@ -224,6 +280,12 @@ pub struct RequesterFacts {
     pub device_name: Option<String>,
     #[serde(default)]
     pub os: Option<String>,
+    /// The place is not one this account signs in from. `None`: the server does not say.
+    #[serde(default)]
+    pub unusual_place: Option<bool>,
+    /// The request came from the network of the device that looks it up. `None`: the server does not say.
+    #[serde(default)]
+    pub same_network: Option<bool>,
 }
 
 impl RequesterFacts {
@@ -305,7 +367,8 @@ impl ApprovalLookup {
     }
 }
 
-/// A request found and shown for review.
+/// A request found and shown for review. Holds no secret.
+#[derive(Clone)]
 pub struct PendingApproval {
     code: String,
     requester_public: Vec<u8>,
@@ -327,7 +390,7 @@ impl PendingApproval {
     }
 
     /// Deny the request shown for review.
-    pub fn deny(self) -> (Denial, HttpRequest) {
+    pub fn deny(&self) -> (Denial, HttpRequest) {
         let req = HttpRequest::post(DENY_PATH, json!({ "user_code": self.code }), RequestAuth::Session);
         (Denial, req)
     }
@@ -335,7 +398,7 @@ impl PendingApproval {
     /// Approve: step up with the password (purpose `cli_device_approval`, bound to the code),
     /// then claim and relay. The caller has already raised its native user-verification prompt.
     pub fn approve(
-        self,
+        &self,
         typed_code: &str,
         password: &[u8],
         master_key: &[u8; 32],
@@ -351,10 +414,11 @@ impl PendingApproval {
         )?;
         Ok((
             ApproveRun {
-                code: self.code,
-                requester_public: self.requester_public,
+                code: self.code.clone(),
+                requester_public: self.requester_public.clone(),
                 master_key: Zeroizing::new(*master_key),
                 stage: ApproveStage::StepUp(Box::new(step_up)),
+                claim_sent: false,
             },
             req,
         ))
@@ -374,6 +438,8 @@ pub struct ApproveRun {
     requester_public: Vec<u8>,
     master_key: Zeroizing<[u8; 32]>,
     stage: ApproveStage,
+    /// From here on the server can have given the code to this approval.
+    claim_sent: bool,
 }
 
 pub enum ApproveStep {
@@ -392,6 +458,7 @@ impl ApproveRun {
                 }
                 StepUpStep::Confirmed(token) => {
                     self.stage = ApproveStage::Claim;
+                    self.claim_sent = true;
                     let claim = HttpRequest::post(CLAIM_PATH, json!({ "user_code": self.code }), RequestAuth::Session);
                     Ok(ApproveStep::Send(token.attach(claim)))
                 }
@@ -433,6 +500,127 @@ impl ApproveRun {
                 Ok(ApproveStep::Approved)
             }
             ApproveStage::Done => Err(AuthFlowError::WrongState),
+        }
+    }
+}
+
+enum ApproverState {
+    Lookup(ApprovalLookup),
+    Pending(PendingApproval),
+    Running { pending: PendingApproval, run: ApproveRun },
+    Denying { pending: PendingApproval, denial: Denial },
+    Done,
+}
+
+/// One request on the approving device, from the look-up to its end. An approval that fails before the
+/// claim was sent goes back to the review: it can be approved again or denied, and nothing of the master key
+/// or the password is kept meanwhile. Once the claim was sent the request is over, whatever comes back.
+pub struct Approver {
+    state: ApproverState,
+}
+
+impl Approver {
+    /// Look up a waiting request by the code typed on this device.
+    pub fn lookup(code: &str) -> Result<(Self, HttpRequest), AuthFlowError> {
+        let (lookup, req) = Approval::lookup(code)?;
+        let state = ApproverState::Lookup(lookup);
+        Ok((Self { state }, req))
+    }
+
+    pub fn on_lookup_response(&mut self, resp: HttpResponse) -> Result<RequesterFacts, AuthFlowError> {
+        match std::mem::replace(&mut self.state, ApproverState::Done) {
+            ApproverState::Lookup(lookup) => {
+                let pending = lookup.on_response(resp)?;
+                let facts = pending.facts().clone();
+                self.state = ApproverState::Pending(pending);
+                Ok(facts)
+            }
+            other => {
+                self.state = other;
+                Err(AuthFlowError::WrongState)
+            }
+        }
+    }
+
+    /// Whether `typed` is the code of the request under review.
+    pub fn code_matches(&self, typed: &str) -> bool {
+        matches!(&self.state, ApproverState::Pending(p) if p.code_matches(typed))
+    }
+
+    /// Approve the request under review ([`PendingApproval::approve`]). A refusal here changes nothing.
+    pub fn approve(
+        &mut self,
+        typed_code: &str,
+        password: &[u8],
+        master_key: &[u8; 32],
+    ) -> Result<HttpRequest, AuthFlowError> {
+        let ApproverState::Pending(pending) = &self.state else {
+            return Err(AuthFlowError::WrongState);
+        };
+        let (run, req) = pending.approve(typed_code, password, master_key)?;
+        let pending = pending.clone();
+        self.state = ApproverState::Running { pending, run };
+        Ok(req)
+    }
+
+    pub fn on_response(&mut self, resp: HttpResponse) -> Result<ApproveStep, AuthFlowError> {
+        let ApproverState::Running { pending, run } = &mut self.state else {
+            return Err(AuthFlowError::WrongState);
+        };
+        let step = run.on_response(resp);
+        match &step {
+            Ok(ApproveStep::Send(_)) => {}
+            Err(_) if !run.claim_sent => {
+                let pending = pending.clone();
+                self.state = ApproverState::Pending(pending);
+            }
+            _ => self.state = ApproverState::Done,
+        }
+        step
+    }
+
+    /// Deny the request under review.
+    pub fn deny(&mut self) -> Result<HttpRequest, AuthFlowError> {
+        let ApproverState::Pending(pending) = &self.state else {
+            return Err(AuthFlowError::WrongState);
+        };
+        let (denial, req) = pending.deny();
+        let pending = pending.clone();
+        self.state = ApproverState::Denying { pending, denial };
+        Ok(req)
+    }
+
+    /// A denial that was refused goes back to the review, unless the request is gone.
+    pub fn on_deny_response(&mut self, resp: HttpResponse) -> Result<(), AuthFlowError> {
+        match std::mem::replace(&mut self.state, ApproverState::Done) {
+            ApproverState::Denying { pending, denial } => {
+                let answer = denial.on_response(resp);
+                if !matches!(answer, Ok(()) | Err(AuthFlowError::RequestNotFound)) {
+                    self.state = ApproverState::Pending(pending);
+                }
+                answer
+            }
+            other => {
+                self.state = other;
+                Err(AuthFlowError::WrongState)
+            }
+        }
+    }
+
+    /// No answer came to the last request of an approval or a denial. Before the claim, and after a denial,
+    /// the request is under review again. Once the claim was sent it is over ([`AuthFlowError::ResultUnknown`]):
+    /// the other device can have the keys.
+    pub fn on_unanswered(&mut self) -> Result<(), AuthFlowError> {
+        match std::mem::replace(&mut self.state, ApproverState::Done) {
+            ApproverState::Running { run, .. } if run.claim_sent => Err(AuthFlowError::ResultUnknown),
+            ApproverState::Running { pending, .. } | ApproverState::Denying { pending, .. } => {
+                self.state = ApproverState::Pending(pending);
+                Ok(())
+            }
+            other => {
+                self.state = other;
+                Err(AuthFlowError::WrongState)
+            }
         }
     }
 }
