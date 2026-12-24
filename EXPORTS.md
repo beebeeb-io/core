@@ -951,7 +951,7 @@ own keys, and the records key (`beebeeb/records/v1/<slug>`), which seals its rec
 ## The files of a product's work, and sending an upload
 
 Rust only: no symbol in Swift, Kotlin or WASM, and it stays that way, because `WorkFiles` works while the screen is locked.
-Additive, but for one new error (`UploadServiceError::OutsideFolder`).
+Additive, but for one new error (`UploadServiceError::OutsideFolder`) and a new public field (`UploadRequest::in_process`).
 
 | `beebeeb-client` | Meaning |
 |---|---|
@@ -965,11 +965,26 @@ Additive, but for one new error (`UploadServiceError::OutsideFolder`).
 | `WorkFiles::read(&self, &DownloadService, &mut WorkReader, Range<u64>) -> Result<Vec<u8>, WorkFilesError>` | Bytes of it. |
 | `WorkFiles::put(&self, &UploadService, name: &str, mime_type: Option<String>, WorkSource, now_ms: i64) -> Result<WorkUpload, WorkFilesError>` | Queues a new file. `WorkUpload` has the `upload_id` and the `file_id`. |
 | `WorkFiles::replace(&self, &UploadService, file_id: &str, WorkSource, now_ms: i64) -> Result<WorkUpload, WorkFilesError>` | Queues a new version; the file keeps its name and type. |
+| `UploadRequest::in_process: bool` | This process sends the pieces itself. `WorkFiles::put` and `replace` set it, and `send_transfer` marks the upload of every piece it sends. A crate that queues with `enqueue_work` and sends itself sets it too: then it holds from the first piece that is handed out. |
+| `UploadService::abandon(&self, file_id: &str) -> Result<(), UploadServiceError>` (async) | Ends the unfinished upload of a file here and at the server, also one that no queue on this device knows any more. A complete file stays as it is, a replaced one keeps its version. After an error: call it again. |
+| `Store::claim_transfer_kind_after(&mut self, kind: &str, after_id: i64, now: i64, lease_until: i64) -> Result<Option<Transfer>>` (`beebeeb-store`) | The oldest one that was queued after `after_id`. |
+| `BackgroundUploadPlanner::{has_ready_transfers, awaits, sender_gone}` (`beebeeb-transfer`) | What the queue asks of its planner for the rules below. |
 | `WorkFiles::trash(&self, file_id: &str) -> Result<(), WorkFilesError>` | To the Trash. |
 
 - **Outside the folder** is `WorkFilesError::OutsideFolder`, before a name or a byte is opened. A file that was moved away while
   its new version waited or went up ends that upload with `UploadServiceError::OutsideFolder` (from `next_transfers` or
   `transfer_finished`) and keeps the version it had.
+- **A sender that breaks off.** Pieces that this process sends are handed out again when nobody can answer for them any more:
+  at the first `next_transfers` of a new `UploadService`, or ten minutes after the last sign of life of that upload, but never
+  one that `send_transfer` is still busy with. It is no failed attempt. Pieces that the queue of a phone's system sends keep
+  their ticket over a restart. An answer to an old ticket is `TransferFinished::Ignored`, also when the upload began again or
+  is over. One `UploadService` at a time for one store.
+- **A session the server no longer has** (404 on the token or on a piece) is no failure: the upload begins again with the same
+  `file_id`, and `next_transfers` or `transfer_finished` answers `UploadServiceError::SourceChangedRestarted`: drop what is left
+  of that batch and call `next_transfers` again. After five times the next 404 fails the upload.
+- **An upload that waits** for an answer or for its next try no longer holds up those behind it. `next_transfers` gives an
+  empty list only when every upload waits.
+- **The saved state** of an upload is core's own. Nobody else reads or writes it.
 - **One run.** After a sign-out or another sign-in every call answers `StaleAccount`: make a new `WorkFiles`.
 - **The files on the disk.** The pieces and the file that goes up are read while the device is locked too, so an iOS app keeps
   them under a protection class that allows it.

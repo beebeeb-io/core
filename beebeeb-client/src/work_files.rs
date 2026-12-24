@@ -105,6 +105,7 @@ impl WorkSource {
         let mut request = replacing(self.path);
         request.wifi_only = self.wifi_only;
         request.disk_limit = self.disk_limit;
+        request.in_process = true;
         request
     }
 }
@@ -258,7 +259,8 @@ impl WorkFiles {
     }
 
     /// Queues a new file in the folder. `uploads` is a service of the same client: its `next_transfers`,
-    /// [`Client::send_transfer_for`] and its `transfer_finished` do the rest, on a locked screen too.
+    /// [`Client::send_transfer_for`] and its `transfer_finished` do the rest, on a locked screen too. A night that is cut
+    /// off goes on where it was, and [`UploadService::abandon`] ends an upload that is no longer wanted.
     pub fn put(
         &self,
         uploads: &UploadService,
