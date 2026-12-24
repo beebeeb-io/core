@@ -120,6 +120,31 @@ fn expired_transfer_lease_is_resumed_after_process_loss() {
 }
 
 #[test]
+fn a_claim_can_pass_a_transfer_that_only_waits() {
+    let mut store = Store::open_in_memory().unwrap();
+    let waits = store.enqueue_transfer("upload", b"first", 3, 1).unwrap();
+    store.enqueue_transfer("download", b"other", 3, 1).unwrap();
+    let next = store.enqueue_transfer("upload", b"second", 3, 1).unwrap();
+
+    let claimed = store
+        .claim_transfer_kind_after("upload", waits, 2, 20)
+        .unwrap()
+        .unwrap();
+    assert_eq!(claimed.id, next);
+    assert!(
+        store
+            .claim_transfer_kind_after("upload", next, 2, 20)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        store.claim_transfer_kind("upload", 2, 20).unwrap().unwrap().id,
+        waits,
+        "the one that was passed is still there"
+    );
+}
+
+#[test]
 fn bounded_indexes_evict_oldest_or_stop_at_first_sync_limit() {
     let mut store = Store::open_in_memory().unwrap();
     store.set_asset_limit(AssetClass::Thumbnail, 10).unwrap();
