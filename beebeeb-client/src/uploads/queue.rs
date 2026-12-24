@@ -487,10 +487,28 @@ impl UploadService {
                     self.record_attempt_failure(transfer.id, "upload token did not match its session", now_ms)?;
                     return Err(UploadServiceError::HostileChunkPlan);
                 }
-                // No upload tokens on this server, or no such session: the chunks go with the
-                // session token, and the answer to the first one tells which of the two it was.
-                Err(ClientError::Api(beebeeb_api::ApiError::Server(error))) if error.status == 404 => {
-                    record.session_token = true;
+                // A server that gives out no upload tokens: the chunks go with the session
+                // token, and the answer to the first one tells whether that was it. Where the
+                // queue itself sends (not a run) and the upload is one of this process, a 404
+                // means the session is gone: it begins again, a counted few times.
+                Err(error)
+                    if matches!(
+                        &error,
+                        ClientError::Api(beebeeb_api::ApiError::Server(server)) if server.status == 404
+                    ) =>
+                {
+                    if self.in_run() || !record.in_process {
+                        record.session_token = true;
+                    } else {
+                        if self
+                            .session_lost(transfer.id, &mut record, &planner.restart_plan(), now_ms)
+                            .await?
+                        {
+                            return Err(UploadServiceError::SourceChangedRestarted);
+                        }
+                        self.fail(transfer.id, "the server lost the upload too often", now_ms)?;
+                        return Err(error.into());
+                    }
                 }
                 Err(error) => {
                     self.attempt_failed(transfer.id, "upload token mint failed", &error, now_ms)?;
@@ -567,6 +585,7 @@ impl UploadService {
         };
         // The server no longer knows the session.
         if status == 404
+            && self.in_run()
             && let Some(index) = planner.take_back(ticket)
         {
             return Ok(if self.session_gone(id, &mut record, now_ms)? {
@@ -577,6 +596,17 @@ impl UploadService {
                     reason: BackgroundFailure::SessionExpired,
                 }
             });
+        }
+        // Outside a run, before the planner hears it: for the planner this is the end, and it
+        // would delete the pieces. The upload begins again, a counted few times.
+        if status == 404
+            && !self.in_run()
+            && planner.awaits(ticket)
+            && self
+                .session_lost(id, &mut record, &planner.restart_plan(), now_ms)
+                .await?
+        {
+            return Err(UploadServiceError::SourceChangedRestarted);
         }
         // A run knows no more of a refusal than its status. When the account may no longer upload,
         // the server says why at the next start.

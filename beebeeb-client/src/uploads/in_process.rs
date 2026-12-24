@@ -177,4 +177,28 @@ impl UploadService {
         }
         let _ = std::fs::remove_dir(directory);
     }
+
+    /// The server no longer has the session: it ran out, or was too old. The upload begins again under the same file id.
+    /// `false` when that happened too often; then nothing changed.
+    pub(super) async fn session_lost(
+        &self,
+        id: i64,
+        record: &mut UploadRecord,
+        plan: &BackgroundRestartPlan,
+        now_ms: i64,
+    ) -> Result<bool, UploadServiceError> {
+        if record.lost_sessions >= MAX_LOST_SESSIONS {
+            return Ok(false);
+        }
+        record.lost_sessions += 1;
+        // A source that is away now is looked for again when the new session begins.
+        let source = source_identity(&record.source_path).unwrap_or_else(|_| record.source_identity.clone());
+        self.begin_restart(id, record, plan, source, now_ms).await?;
+        self.release(id, now_ms)?;
+        self.emit(UploadEvent::Changed {
+            id,
+            state: TransferState::Queued,
+        });
+        Ok(true)
+    }
 }

@@ -128,7 +128,7 @@ the coordinator-issued replacement handle; the ordinary install methods return
 
 ### Native Drive for iPhone (0.3.0)
 
-`NativeClientHandle.adopt_session(token, user_id, key)` takes over a session the host already holds,
+`NativeClientHandle.adopt_session(account_id, token, master_key)` takes over a session the host already holds,
 and `send` is the request door for the step flows. Before there is a session, `send_with_token(request,
 token)` reads `GET /api/v1/auth/me` (the user id) or logs that token out. When the session ended (the event
 `session_expired`, `ServiceError.SessionExpired`) `session_revoked()` says whether its owner ended it from another

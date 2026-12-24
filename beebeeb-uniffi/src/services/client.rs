@@ -4,7 +4,6 @@ use beebeeb_core::auth_flow::{HttpRequest, HttpResponse, Method, RequestAuth};
 use beebeeb_core::kdf::MasterKey;
 
 use super::*;
-use crate::SecretBytes;
 use crate::auth_flow::{AuthHttpRequest, AuthHttpResponse};
 
 #[derive(Debug, Clone, uniffi::Record)]
