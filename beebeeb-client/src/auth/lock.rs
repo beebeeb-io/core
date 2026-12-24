@@ -152,9 +152,17 @@ impl Client {
     /// Opens the screen lock on the host's statement that the operating system verified the
     /// current user. Call it only after the OS prompt returned success: a cancelled or
     /// unavailable prompt calls nothing. It never opens a closed vault.
-    pub fn unlock_screen_platform_verified(&self, store: &dyn SecretStore) -> Result<(), AuthError> {
+    ///
+    /// For an app that keeps its session itself: no [`SecretStore`] is asked, not even for
+    /// the wrong-try count, which [`Self::unlock_screen_platform_verified`] clears.
+    pub fn unlock_screen_platform_verified_without_store(&self) -> Result<(), AuthError> {
         self.with_lock_flow(LockFlow::platform_verified)?
-            .map_err(|error| refused("platform unlock", error))?;
+            .map_err(|error| refused("platform unlock", error))
+    }
+
+    /// [`Self::unlock_screen_platform_verified_without_store`] and the wrong-try count cleared.
+    pub fn unlock_screen_platform_verified(&self, store: &dyn SecretStore) -> Result<(), AuthError> {
+        self.unlock_screen_platform_verified_without_store()?;
         // Any successful unlock resets the wrong-try count. A count that cannot be removed
         // stays, which only makes the next wait longer.
         let _ = store.delete(LOCK_ATTEMPTS);

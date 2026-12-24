@@ -254,6 +254,49 @@ mod tests {
     }
 
     #[test]
+    fn a_locked_screen_of_an_adopted_session_gives_no_key_to_a_person_and_lets_the_work_go_on() {
+        // The store of this handle fails off Apple, and nothing asks for it.
+        let native = native();
+        native.adopt_session("one".into(), "token".into(), handle(7)).unwrap();
+        assert!(native.product_key("twofa").is_ok());
+        assert!(native.records_key(&Product::new("twofa").unwrap()).is_ok());
+        assert_eq!(native.person_session().unwrap().owner(), "one");
+
+        native.lock_screen().unwrap();
+        assert_eq!(native.client().lock_state(), beebeeb_api::flows::LockState::ScreenLocked);
+        assert!(matches!(native.product_key("twofa"), Err(ServiceError::ScreenLocked)));
+        assert!(matches!(
+            native.records_key(&Product::new("twofa").unwrap()),
+            Err(ServiceError::ScreenLocked)
+        ));
+        assert!(matches!(native.person_session(), Err(ServiceError::ScreenLocked)));
+        assert_eq!(native.work_files("folder").unwrap().account_id(), "one");
+
+        // A new token of the same session leaves the lock as it is.
+        native.adopt_session("one".into(), "renewed".into(), handle(7)).unwrap();
+        assert_eq!(native.client().lock_state(), beebeeb_api::flows::LockState::ScreenLocked);
+        assert!(matches!(native.product_key("twofa"), Err(ServiceError::ScreenLocked)));
+
+        native.unlock_screen_platform_verified().unwrap();
+        assert_eq!(native.client().lock_state(), beebeeb_api::flows::LockState::Open);
+        assert!(native.product_key("twofa").is_ok());
+        assert_eq!(native.person_session().unwrap().owner(), "one");
+
+        // Again from Open is refused and changes nothing; a dropped session locks nothing.
+        assert!(matches!(
+            native.unlock_screen_platform_verified(),
+            Err(ServiceError::Unavailable)
+        ));
+        native.drop_adopted_session().unwrap();
+        assert_eq!(native.client().lock_state(), beebeeb_api::flows::LockState::SignedOut);
+        assert!(matches!(native.lock_screen(), Err(ServiceError::Unavailable)));
+        assert!(matches!(
+            native.unlock_screen_platform_verified(),
+            Err(ServiceError::Unavailable)
+        ));
+    }
+
+    #[test]
     fn a_session_the_app_keeps_itself_signs_in_and_a_new_token_of_it_ends_nothing() {
         // The store of this handle fails off Apple, and nothing asks for it.
         let native = native();

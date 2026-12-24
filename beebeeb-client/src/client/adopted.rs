@@ -34,6 +34,8 @@ impl Client {
     ///   the old one may still be refused; that refusal ends nothing and raises no event. A live socket keeps the
     ///   session it was opened on until the server closes it.
     /// - **Another account, or another key** is a new session with a new generation: work of the one before it ends.
+    /// - **The lock** stays as it is, whatever happened elsewhere: a screen that was locked stays locked, and a fresh
+    ///   adopt with nobody signed in opens it (`SignedOut` to `Open`).
     ///
     /// Refused on a closed vault (`VaultClosed`), as [`Client::set_session`] is, and for an empty account or token and an
     /// `api_url` that is none (`InvalidAuthentication`).
@@ -63,7 +65,12 @@ impl Client {
                     }
                     Ok(current)
                 }
-                None => Ok(self.put_session(authentication, &session)),
+                None => {
+                    if flow.state() == LockState::SignedOut {
+                        let _ = flow.known_device_unlocked();
+                    }
+                    Ok(self.put_session(authentication, &session))
+                }
             }
         })??;
         Ok((session.at_generation(generation), generation))
