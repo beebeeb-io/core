@@ -901,6 +901,11 @@ impl SignupFlow {
         Ok(self.ceremony.key_entry_draft(&account)?)
     }
 
+    /// For a client that makes no key entry: wipes what is kept for [`Self::key_entry_draft`].
+    pub fn skip_key_entry(&mut self) {
+        self.ceremony.skip_key_entry();
+    }
+
     /// Forget everything (the person left the flow).
     pub fn wipe(&mut self) {
         self.ceremony.wipe();
