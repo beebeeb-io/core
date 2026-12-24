@@ -976,7 +976,9 @@ impl AccountFlow {
                 }
                 Ok(AccountOutcome::PasswordChanged {
                     session_token: Zeroizing::new(resp.str_field("session_token")?.to_string()),
-                    others_ended: resp.bool_field("others_ended"),
+                    others_ended: resp
+                        .bool_field("other_sessions_ended")
+                        .or_else(|| resp.bool_field("others_ended")),
                 })
             }
             Kind::ChangeEmail { .. } => {

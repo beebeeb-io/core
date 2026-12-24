@@ -164,6 +164,7 @@ fn too_many_tries_and_an_expired_second_step_are_told_only_by_their_code() {
         panic!("expected the second factor")
     };
     for (code, want) in [
+        ("second_factor_expired", AuthFlowError::PartialTokenExpired),
         ("partial_token_expired", AuthFlowError::PartialTokenExpired),
         ("account_locked", want),
         ("unauthorized", AuthFlowError::WrongCode),

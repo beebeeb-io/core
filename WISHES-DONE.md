@@ -414,7 +414,7 @@ Other devices:
 
 Account settings and deleting, all at the top of the body unless it says otherwise:
 
-- `POST /api/v1/auth/change-password-finish`: `others_ended` (true or false).
+- `POST /api/v1/auth/change-password-finish`: `other_sessions_ended` (true or false); the app gets it as `others_ended`.
 - `POST /api/v1/auth/account/delete-check`: `email_masked` (a text), and `state` (`requested` or `scheduled`; without it core takes it from `scheduled`).
 - `POST /api/v1/auth/account/delete-request`: 409 with `managed_by_google` in `error` or `code`, and `can_continue: true` when the person may go on.
 - `POST /api/v1/billing/cancel`: 409 with `managed_by_google` in `error` or `code`. The `managed_by_store` of today is read as Google Play too.
@@ -430,9 +430,9 @@ Signing in and confirming, all of them the code of a refusal, in `error` or `cod
 - `POST /api/v1/opaque/login-start` and `login-finish`, `POST /api/v1/auth/2fa/verify`, `POST /api/v1/auth/confirm-opaque-start` and
   `-finish`, `POST /api/v1/auth/confirm-passkey-start` and `-finish`: `password_locked` or `account_locked`, with the header `Retry-After` or
   `retry_after_secs` (whole seconds) beside the code.
-- `POST /api/v1/auth/2fa/verify`: `partial_token_expired`.
+- `POST /api/v1/auth/2fa/verify`: `second_factor_expired`; the app gets it as `partial_token_expired`.
 
 Creating and recovering an account:
 
-- `POST /api/v1/auth/2fa/verify` during a recovery: `partial_token_expired`, as in signing in. Until it is sent an expired step is `wrong_code`, also for a
+- `POST /api/v1/auth/2fa/verify` during a recovery: `second_factor_expired`; the app gets it as `partial_token_expired`, as in signing in. Until it is sent an expired step is `wrong_code`, also for a
   right code.

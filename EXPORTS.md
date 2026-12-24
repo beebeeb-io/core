@@ -1059,3 +1059,33 @@ on `beebeeb-client` has `Client::product_live`. How to drive it is in the commen
 | `LiveRules::request(products, device_id, idle)` | The address to open, how long silence may last and the longest frame. |
 | `LiveRules::read_frame(text)` | The kind and data of a signal, and the text that acknowledges a `wake`. |
 | `LiveRules::closed`, `silent`, `refused` | What follows from the end of a socket: `LiveNextFfi`. |
+
+## The account wishes: keys, sign-in, recovery and account settings
+
+Changed:
+- `offers_merge` (new argument `provider`, also in wasm)
+- `AccountFlowFfiError.Failed { code, retry_after_secs, store }`
+- `AccountFlowHandle.resume(status, body_text, retry_after_secs = none)`
+- `AuthHttpRequest.capabilities`
+- `RecoveredFfi.SecondFactor`
+- `DeviceRequestEventFfi.Approved.approved_by` (a Swift pattern on this case needs a third value)
+- `RequesterFactsFfi.{client_version, unusual_place, same_network}`
+- the new fields of `AccountFlowOutcome`: others_ended, link_valid, link_state, scheduled, email_masked, store_subscription_active, live_items, verified, due_at, cancellable, cancel_at
+
+New, keys:
+- `MasterKeyHandle.{seal_for_device, open_device_seal, x25519_public_key, is_same_key}`
+- `is_master_key_word`, `app_pin_hash`, `app_pin_matches`, `app_pin_wait_ms`
+- `password_wrap_request`, `password_wrap_open`, `PasswordWrapFlow`, `KeyProofFlow`
+
+New, signing in and approving:
+- `PasskeyStepUpFlow`, `take_confirm_token`, `attach_confirm_token_to`, `auth_can_submit`
+- `device_socket_path`, `is_device_request_qr`, `masked_address`, `ApprovalFlow.on_unanswered`
+- `passkey_assertion_options_json`, `passkey_assertion_finish_from_json`, `passkey_open_from_json`, `session_answer_meaning`
+
+New, sign-up and recovery:
+- `signup_policy_parse`, `SignupFlowHandle.{check_password, set_hardware_id, on_register_unanswered}`
+- `PhraseRecoveryHandle.{on_finalize_unanswered, verify_request, on_verify_response}`
+- `SetPasswordFlowHandle`, `SetPasswordDoneFfi`
+
+New, account:
+- `AccountFlowHandle.{change_password_wrapped, resend_email_code, revoke_device, delete_resend, deletion_state, delete_link_info, erase_request, erase_status, erase_cancel, cancel_subscription}`, `security_checks`

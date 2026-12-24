@@ -90,7 +90,7 @@ pub fn signup_policy_parse(response: AuthHttpResponse) -> Result<SignupPolicyFfi
 pub struct SignupCreatedFfi {
     pub session_token: String,
     pub user_id: String,
-    /// The master key as a handle; `export_for_keychain` once, to persist it.
+    /// The master key as a handle; `seal_for_device` once, to persist it.
     pub master_key: Arc<MasterKeyHandle>,
 }
 

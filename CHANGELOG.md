@@ -76,6 +76,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Breaking for code that builds `StartFacts` by hand: it has a fourth field.
 
 - `beebeeb_core::retry::rate_limit_wait_ms` (wasm `rateLimitWaitMs`) with `RATE_LIMIT_WAIT_FLOOR_MS` and `RATE_LIMIT_WAIT_CAP_MS`: the one client wait after a 429 (a 2 s floor doubling per 429 in a row up to 60 s, a longer `Retry-After` winning, plus 0-25 % jitter). `RetryPolicy::decide` now uses it un-jittered on a 429, so a 429 without a hint waits 2 s instead of 500 ms; vectors are the `rate_limit_wait` cases in `test-vectors/consolidation/retry.json`.
+- A new password from an emailed link: `beebeeb_core::set_password_flow`, uniffi `SetPasswordFlowHandle` and `SetPasswordDoneFfi`, and `beebeeb_account::set_password`; it declares `reset-2fa` and goes on to the second factor.
 
 ### Changed
 
