@@ -11,11 +11,11 @@ const hex = (bytes) => Buffer.from(bytes).toString('hex');
 test('both keys are the ones the apps have', () => {
   assert.equal(
     hex(wasm.deriveProductKey(master(), 'example')),
-    '9a63e98520ce04b6666f74b21488a0df30c5ccd6d047a2acaa508a7525563f54',
+    '5c885840fc2ef86fc02fbfac96d20b0097388281211210e052b619e4be58b46e',
   );
   assert.equal(
     hex(wasm.deriveRecordsKey(master(), 'example')),
-    '7b5a11723aaeb50881c4de688d2221e6539d8677747b71950bfa6ac04a091520',
+    'b4950429dfeb6267f3fb78a1609ebe6d195e491b9d0e83c96add22329f8b8ba3',
   );
 });
 

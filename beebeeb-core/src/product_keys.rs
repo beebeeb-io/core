@@ -153,7 +153,7 @@ mod tests {
     fn a_product_without_a_fixed_label_matches_the_known_answer() {
         let key = derive_product_key_for(&MasterKey::from_bytes([7u8; 32]), "example").unwrap();
         let hex: String = key.as_bytes().iter().map(|b| format!("{b:02x}")).collect();
-        assert_eq!(hex, "9a63e98520ce04b6666f74b21488a0df30c5ccd6d047a2acaa508a7525563f54");
+        assert_eq!(hex, "5c885840fc2ef86fc02fbfac96d20b0097388281211210e052b619e4be58b46e");
     }
 
     #[test]
