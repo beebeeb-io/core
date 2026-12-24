@@ -104,6 +104,17 @@ impl NativeClientHandle {
             .ok_or_else(|| ServiceError::new(ServiceErrorKind::SessionRequired))
     }
 
+    /// Refuses a session that core's store does not hold (`adopt_session`), before a call that ends with a new session in
+    /// that store: the server would have changed the account, and the only copy of the new session would be lost.
+    pub(crate) fn require_stored_session(&self) -> Result<(), ServiceError> {
+        let storage = || ServiceError::new(ServiceErrorKind::Storage);
+        let owner = self.client.account_id().map_err(map_client_error)?;
+        Session::load_for_user(self.secret_store.as_ref(), &owner, &self.app_id)
+            .map_err(|_| storage())?
+            .map(|_| ())
+            .ok_or_else(storage)
+    }
+
     pub(crate) fn load_installed_session(&self, owner: &str) -> Result<(), ServiceError> {
         let session = Session::load_for_user(self.secret_store.as_ref(), owner, &self.app_id)
             .map_err(|_| ServiceError::new(ServiceErrorKind::Storage))?

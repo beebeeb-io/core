@@ -577,6 +577,7 @@ impl AuthServiceHandle {
     }
 
     pub fn change_password(&self, current_password: String, new_password: String) -> Result<u64, ServiceError> {
+        self.root.require_stored_session()?;
         let installed = self
             .root
             .runtime
