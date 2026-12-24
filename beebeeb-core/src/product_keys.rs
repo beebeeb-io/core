@@ -148,10 +148,10 @@ mod tests {
         }
     }
 
-    /// Computed outside Rust, as the known answers above, with the label `beebeeb/product/twofa/v1`.
+    /// Computed outside Rust, as the known answers above, with the label `beebeeb/product/example/v1`.
     #[test]
     fn a_product_without_a_fixed_label_matches_the_known_answer() {
-        let key = derive_product_key_for(&MasterKey::from_bytes([7u8; 32]), "twofa").unwrap();
+        let key = derive_product_key_for(&MasterKey::from_bytes([7u8; 32]), "example").unwrap();
         let hex: String = key.as_bytes().iter().map(|b| format!("{b:02x}")).collect();
         assert_eq!(hex, "9a63e98520ce04b6666f74b21488a0df30c5ccd6d047a2acaa508a7525563f54");
     }
@@ -159,27 +159,27 @@ mod tests {
     #[test]
     fn records_keys_are_separated_per_product_and_from_the_product_keys() {
         let master = MasterKey::from_bytes([7u8; 32]);
-        let one = derive_records_key(&master, "twofa").unwrap();
+        let one = derive_records_key(&master, "example").unwrap();
         let two = derive_records_key(&master, "chat").unwrap();
         assert_ne!(one.as_bytes(), two.as_bytes());
         assert_ne!(
             two.as_bytes(),
             derive_product_key(&master, Product::Chat).unwrap().as_bytes()
         );
-        assert_eq!(one.as_bytes(), derive_records_key(&master, "twofa").unwrap().as_bytes());
+        assert_eq!(one.as_bytes(), derive_records_key(&master, "example").unwrap().as_bytes());
         assert_ne!(
             one.as_bytes(),
-            derive_product_key_for(&master, "twofa").unwrap().as_bytes()
+            derive_product_key_for(&master, "example").unwrap().as_bytes()
         );
     }
 
     #[test]
     fn only_a_plain_slug_names_a_product() {
         let master = MasterKey::from_bytes([7u8; 32]);
-        for good in ["a", "twofa", "two-fa2", &"a".repeat(32)] {
+        for good in ["a", "example", "two-fa2", &"a".repeat(32)] {
             assert!(is_product_slug(good), "{good}");
         }
-        for bad in ["", "Twofa", "2fa", "-a", "a/b", "a b", "a\0", "é", &"a".repeat(33)] {
+        for bad in ["", "Example", "2fa", "-a", "a/b", "a b", "a\0", "é", &"a".repeat(33)] {
             assert!(!is_product_slug(bad), "{bad:?}");
             assert!(derive_records_key(&master, bad).is_err(), "{bad:?}");
             assert!(derive_product_key_for(&master, bad).is_err(), "{bad:?}");

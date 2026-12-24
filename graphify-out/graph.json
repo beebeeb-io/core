@@ -7483,13 +7483,13 @@
       "norm_label": "hiemailverify()"
     },
     {
-      "label": "HiTwoFactor()",
+      "label": "HiExamplector()",
       "file_type": "code",
       "source_file": "design/hifi/hifi-auth.jsx",
       "source_location": "L145",
-      "id": "hifi_hifi_auth_hitwofactor",
+      "id": "hifi_hifi_auth_hiexamplector",
       "community": 28,
-      "norm_label": "hitwofactor()"
+      "norm_label": "hiexamplector()"
     },
     {
       "label": "HiPasskey()",
@@ -49239,9 +49239,9 @@
       "source_location": "L145",
       "weight": 1.0,
       "_src": "design_hifi_hifi_auth_jsx",
-      "_tgt": "hifi_hifi_auth_hitwofactor",
+      "_tgt": "hifi_hifi_auth_hiexamplector",
       "source": "design_hifi_hifi_auth_jsx",
-      "target": "hifi_hifi_auth_hitwofactor",
+      "target": "hifi_hifi_auth_hiexamplector",
       "confidence_score": 1.0
     },
     {

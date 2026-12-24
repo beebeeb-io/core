@@ -226,14 +226,14 @@ mod tests {
 
     #[test]
     fn the_address_holds_slugs_an_id_and_a_digit() {
-        let products = ["twofa".to_owned(), "chat".to_owned()];
+        let products = ["example".to_owned(), "chat".to_owned()];
         assert_eq!(
             live_path(&products, None, false).as_deref(),
-            Some("/api/v1/live?products=twofa,chat")
+            Some("/api/v1/live?products=example,chat")
         );
         assert_eq!(
             live_path(&products[..1], Some("0B5C1A52-8F2E-4B55-9A3C-2D7E6F8A9B01"), true).as_deref(),
-            Some("/api/v1/live?products=twofa&device=0b5c1a52-8f2e-4b55-9a3c-2d7e6f8a9b01&idle=1")
+            Some("/api/v1/live?products=example&device=0b5c1a52-8f2e-4b55-9a3c-2d7e6f8a9b01&idle=1")
         );
         assert_eq!(live_path(&[], None, false), None);
         assert_eq!(live_path(&vec!["chat".to_owned(); 7], None, false), None);

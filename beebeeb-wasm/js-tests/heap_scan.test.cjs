@@ -695,11 +695,11 @@ const CALLS = {
   },
   deriveProductKey: (s) => {
     s.secret('master key (in)', mk);
-    s.secret('product key (out)', wasm.deriveProductKey(mk, 'twofa'));
+    s.secret('product key (out)', wasm.deriveProductKey(mk, 'example'));
   },
   deriveRecordsKey: (s) => {
     s.secret('master key (in)', mk);
-    s.secret('records key (out)', wasm.deriveRecordsKey(mk, 'twofa'));
+    s.secret('records key (out)', wasm.deriveRecordsKey(mk, 'example'));
   },
   transfer_generate_keypair: (s) => {
     const kp = wasm.transfer_generate_keypair();

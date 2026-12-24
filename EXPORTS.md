@@ -929,7 +929,7 @@ hyphenated UUID and any other spelling is `bad_input`: an app looks its row up b
 ## Product keys
 
 Additive: removed 0, changed 0 signatures. The code of a product lives in its own crate and never gets the account master key: it
-gets a key of its own, by its slug (`twofa` in the examples; `beebeeb_core::product_keys::is_product_slug`). There are two, and
+gets a key of its own, by its slug (`example` in the examples; `beebeeb_core::product_keys::is_product_slug`). There are two, and
 neither opens anything of the other: the product key (HKDF `info` `beebeeb/product/<slug>/v1`), from which the product derives its
 own keys, and the records key (`beebeeb/records/v1/<slug>`), which seals its records.
 

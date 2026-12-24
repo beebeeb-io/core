@@ -7,7 +7,7 @@ time, never the kind or the content.
 It has no network, no storage and no clock of its own. The app sends the requests it is given, and stores what it is given in one local
 transaction. The rules are here, once, for iPhone, Mac, Android and web.
 
-`product` is a slug (`twofa` in the examples): a lower-case letter, then lower-case letters, digits and dashes, 32 at most. Every call blocks for a
+`product` is a slug (`example` in the examples): a lower-case letter, then lower-case letters, digits and dashes, 32 at most. Every call blocks for a
 short time; call from a background thread.
 
 What a product writes itself: the format of `body`, the merge of two bodies, the storage, and sending. An app calls `RecordsRun` of the bindings and a
@@ -228,7 +228,7 @@ A product with its own wasm module drives the run there. The page gives that mod
 ```ts
 function deriveRecordsKey(masterKey: Uint8Array, slug: string): Uint8Array;   // 32 bytes, for this product only
 
-const key = deriveRecordsKey(masterKey, 'twofa');
+const key = deriveRecordsKey(masterKey, 'example');
 try { engine.open(key); } finally { key.fill(0); }                            // `engine`: the product's own module
 ```
 
@@ -255,7 +255,7 @@ On the web the crate that is built for `wasm32-unknown-unknown` turns on the ran
 use std::sync::Arc;
 use beebeeb_records::{Run, RunConfig, Step, Row, Commit, Merge, Request, Answer, Report, Outcome, Wipe, RecordsError, Product, RecordsKey};
 
-let product = Product::new("twofa")?;
+let product = Product::new("example")?;
 let key: Arc<RecordsKey> = account.records_key(&product)?.into();                  // see "The key in a product crate"; wiped with the last Arc
 let mut run = Run::new(RunConfig { account_id: String, product, device_id: uuid::Uuid, key: key.clone() }, state /* Option<&[u8]> */)?;
 

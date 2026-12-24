@@ -82,11 +82,11 @@ impl Server {
         let query: BTreeMap<&str, &str> = query.split('&').filter_map(|pair| pair.split_once('=')).collect();
         let store = query.get("store").map(|store| Uuid::parse_str(store).unwrap());
         match (request.method, path) {
-            ("GET", "/api/v1/records/twofa") => self.list(query["since"].parse().unwrap(), store),
-            ("POST", "/api/v1/records/twofa/batch") => {
+            ("GET", "/api/v1/records/example") => self.list(query["since"].parse().unwrap(), store),
+            ("POST", "/api/v1/records/example/batch") => {
                 self.batch(&serde_json::from_str(request.body_json.as_deref().unwrap()).unwrap())
             }
-            ("DELETE", "/api/v1/records/twofa") => {
+            ("DELETE", "/api/v1/records/example") => {
                 assert!(request.confirm_token.is_some());
                 self.wipe(store.unwrap())
             }
@@ -343,7 +343,7 @@ struct Device {
 }
 
 fn product() -> Product {
-    Product::new("twofa").unwrap()
+    Product::new("example").unwrap()
 }
 
 fn key(master: u8) -> RecordsKey {

@@ -126,7 +126,7 @@ void [may, mayFile, lastGaveUp, lastIsANumber, action, putMs, getMs, gaveUpStora
 
 // Records: the steps narrow by kind, and a merge function that gives something else than bytes does not type-check.
 declare const newer: RecordsMerge
-const records = new RecordsRun("account", "twofa", "device", new Uint8Array(32), newer, null)
+const records = new RecordsRun("account", "example", "device", new Uint8Array(32), newer, null)
 const recordsStep = records.next()
 if (recordsStep.kind === "send") {
   const recordsBody: string | undefined = recordsStep.request.body
@@ -141,11 +141,11 @@ const recordsCommit: RecordsCommit = records.commit(null, [{ id: "id", body: nul
 // @ts-expect-error a row always says whether it has a body
 recordsStartOver([{ id: "id", sync: new Uint8Array(0) }])
 // @ts-expect-error a merge gives bytes or null
-new RecordsRun("account", "twofa", "device", new Uint8Array(32), () => "text")
+new RecordsRun("account", "example", "device", new Uint8Array(32), () => "text")
 void recordsCommit
 
 // The keys of a product are bytes, and only the slug says of which product.
-const productKeys: Uint8Array[] = [deriveProductKey(new Uint8Array(32), "twofa"), deriveRecordsKey(new Uint8Array(32), "twofa")]
+const productKeys: Uint8Array[] = [deriveProductKey(new Uint8Array(32), "example"), deriveRecordsKey(new Uint8Array(32), "example")]
 // @ts-expect-error the slug is not optional
 deriveProductKey(new Uint8Array(32))
 void productKeys
