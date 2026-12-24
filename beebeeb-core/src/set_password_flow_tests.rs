@@ -141,7 +141,7 @@ fn the_second_factor_ends_with_the_session() {
     assert_eq!(req.body.unwrap(), json!({ "partial_token": "pt", "code": "123456" }));
     assert_eq!(
         f.verify_request("12345").unwrap_err(),
-        SignupError::InvalidInput("code")
+        SignupError::SecondFactor(AuthFlowError::InvalidInput("code must be 6 or 8 digits"))
     );
     // A wrong code and too many tries keep the step.
     assert_eq!(
