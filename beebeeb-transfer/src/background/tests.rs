@@ -481,3 +481,97 @@ fn a_frame_reaches_the_os_only_after_its_state_was_persisted() {
     assert!(!third.exists(), "restore deletes the frame it never recorded");
     assert_eq!(restored.next_transfers(4, "scoped", 0).len(), 2);
 }
+
+/// A planner with every piece staged and persisted.
+fn staged(scratch: &Scratch, plain: &[u8]) -> BackgroundUploadPlanner {
+    const ID: &str = "66666666-6666-4666-8666-666666666666";
+    let mut encryptor = ChunkEncryptor::from_reader_with_file_key(
+        FileKey::from_bytes([6; 32]),
+        ID,
+        plain.len() as u64,
+        8,
+        std::io::Cursor::new(plain.to_vec()),
+    )
+    .unwrap();
+    let count = encryptor.chunk_plan().chunk_count as u32;
+    let mut planner =
+        BackgroundUploadPlanner::new("u", "s", ID, &scratch.0, 4096, 8, count, source(plain.len() as u64)).unwrap();
+    let grants: Vec<_> = (0..count).map(grant).collect();
+    planner.stage_available(&mut encryptor, &grants, None).unwrap();
+    planner
+        .record_staged_plaintext_hash(std::io::Cursor::new(plain.to_vec()))
+        .unwrap();
+    planner.finish_encryption(encryptor).unwrap();
+    planner.to_bytes().unwrap();
+    planner
+}
+
+#[test]
+fn pieces_of_a_sender_that_is_gone_go_again_under_a_new_ticket() {
+    let scratch = Scratch::new();
+    let mut planner = staged(&scratch, b"sixteen bytes ok");
+    let first = planner.next_transfers(2, "scoped", 0);
+    assert_eq!(first.len(), 2);
+    assert!(!planner.has_ready_transfers(0));
+
+    // A restore alone changes nothing: the queue of a system still has its tickets.
+    let bytes = planner.to_bytes().unwrap();
+    let BackgroundRestore::Resumed(mut planner) =
+        BackgroundUploadPlanner::from_bytes(&bytes, &scratch.0, &source(16)).unwrap()
+    else {
+        panic!("unchanged source must resume");
+    };
+    assert!(!planner.has_ready_transfers(0));
+    assert!(planner.awaits(&first[0].ticket));
+
+    let still_out = first[1].clone();
+    let back = planner.sender_gone(|path, ticket| path == still_out.body_path && ticket == still_out.ticket);
+    assert_eq!(back, 1);
+    let again = planner.next_transfers(2, "scoped", 0);
+    assert_eq!(again.len(), 1, "the piece that is on its way stays there");
+    assert_eq!(again[0].body_path, first[0].body_path, "the same sealed frame");
+    assert_ne!(again[0].ticket, first[0].ticket);
+
+    assert_eq!(
+        planner.transfer_finished(&first[0].ticket, 200, None, None, b"", 0),
+        TransferFinished::Ignored
+    );
+    assert_eq!(
+        planner.transfer_finished(&again[0].ticket, 200, None, None, b"", 0),
+        TransferFinished::Committed { index: 0 }
+    );
+    assert_eq!(
+        planner.transfer_finished(&still_out.ticket, 200, None, None, b"", 0),
+        TransferFinished::Committed { index: 1 }
+    );
+}
+
+#[test]
+fn a_sender_that_breaks_off_is_no_failed_attempt() {
+    let scratch = Scratch::new();
+    let mut planner = staged(&scratch, b"8 bytes.");
+    let mut tickets = BTreeSet::new();
+    for _ in 0..20 {
+        tickets.insert(planner.next_transfers(1, "scoped", 0).remove(0).ticket);
+        planner.sender_gone(|_, _| false);
+    }
+    assert_eq!(tickets.len(), 20, "no ticket comes back");
+    let request = planner.next_transfers(1, "scoped", 0).remove(0);
+    assert!(matches!(
+        planner.transfer_finished(&request.ticket, 0, None, None, b"", 0),
+        TransferFinished::RetryScheduled { index: 0, .. }
+    ));
+}
+
+#[test]
+fn a_state_that_was_never_sent_again_is_written_as_before() {
+    let scratch = Scratch::new();
+    let mut planner = staged(&scratch, b"8 bytes.");
+    planner.next_transfers(1, "scoped", 0);
+    let bytes = planner.to_bytes().unwrap();
+    assert!(!String::from_utf8(bytes.clone()).unwrap().contains("resent"));
+    assert!(matches!(
+        BackgroundUploadPlanner::from_bytes(&bytes, &scratch.0, &source(8)).unwrap(),
+        BackgroundRestore::Resumed(_)
+    ));
+}
