@@ -607,6 +607,7 @@ impl FileServiceHandle {
             mime_type: file.mime_type,
             parent_id: file.parent_id,
             shared_folder_id,
+            taken_ms: file.taken_ms,
         })?;
         let file_id = uploads
             .list()?

@@ -9,10 +9,10 @@ use std::{
 
 use beebeeb_api::{Answer, Header};
 use beebeeb_core::{
-    chunk_stream::ExpectedChunkFormat,
-    encrypt::encrypt_name_for_new_item,
+    chunk_stream::{ExpectedChunkFormat, VersionCommitment},
+    encrypt::{add_name_day, decrypt_file_metadata, encrypt_name_for_new_item, encrypt_name_with_version},
     item_id::NewItemId,
-    kdf::MasterKey,
+    kdf::{MasterKey, derive_file_key},
     sync::{StoredSyncMetadata, StoredSyncState, SyncOp, SyncStore, SyncStoreChanges, SyncStoreError, TreeNode},
 };
 use chrono::Utc;
@@ -36,7 +36,7 @@ use crate::{
     test_support::ScriptedTransport,
     tests_svc_backup_gate::{BackupServer, CATEGORY},
     thumbnails::{ImageCodec, ImageCodecError, ThumbnailService},
-    uploads::{NetworkKind, UploadService},
+    uploads::{NetworkKind, UploadRequest, UploadService},
 };
 
 mod coordinator;
@@ -71,6 +71,7 @@ fn asset(id: &str, path: PathBuf) -> Asset {
         mime_type: Some("image/jpeg".into()),
         modified_ms: None,
         size_bytes: None,
+        taken_ms: None,
     }
 }
 
@@ -1027,4 +1028,171 @@ async fn duplicate_downloads_plaintext_then_queues_a_new_core_minted_id() {
 
     assert_ne!(duplicated.new_file_id, "source-file-id");
     assert_eq!(uploads.list().unwrap()[0].name, "copy.txt");
+}
+
+/// When a photo was taken, in milliseconds.
+const DAY: i64 = 1_750_000_000_000;
+
+fn session_answer(file_id: &str) -> Vec<u8> {
+    serde_json::to_vec(&serde_json::json!({
+        "upload_session_id": "session", "file_id": file_id,
+        "chunk_size_bytes": 32, "chunk_count": 1
+    }))
+    .unwrap()
+}
+
+fn token_answer() -> Vec<u8> {
+    br#"{"token":"scoped","upload_session_id":"session","expires_at":"2099-01-01T00:00:00Z"}"#.to_vec()
+}
+
+/// The body of the one request sent to the path that ends in `end`.
+fn sent_to(transport: &ScriptedTransport, end: &str) -> serde_json::Value {
+    let requests = transport.requests();
+    let request = requests.iter().find(|request| request.path().ends_with(end)).unwrap();
+    serde_json::from_slice(request.body()).unwrap()
+}
+
+/// The day in the sealed name that stands in `field`.
+fn sealed_day(master_key: &MasterKey, file_id: &str, body: &serde_json::Value, field: &str) -> Option<i64> {
+    decrypt_file_metadata(master_key, file_id, body[field].as_str().unwrap())
+        .unwrap()
+        .taken_ms
+}
+
+/// Sends the one piece of the upload that waits, and completes it.
+async fn send_whole(uploads: &UploadService) {
+    let (id, requests) = uploads.next_transfers(1, NetworkKind::WiFi, 2).await.unwrap().unwrap();
+    uploads
+        .transfer_finished(id, &requests[0].ticket, 200, None, None, &[], 3)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_backup_seals_the_day_of_a_photo_and_sends_no_date() {
+    let root = tempdir().unwrap();
+    let path = root.path().join("photo.jpg");
+    std::fs::write(&path, b"photo").unwrap();
+    let transport = ScriptedTransport::json(200, br#"{"needs_backup":["photo-1"]}"#.to_vec());
+    let source = Arc::new(Source::default());
+    source.snapshots.lock().unwrap().push_back(Ok(AssetSnapshot {
+        complete: true,
+        assets: vec![Asset {
+            taken_ms: Some(DAY),
+            ..asset("photo-1", path)
+        }],
+        next_cursor: None,
+    }));
+    let (backup, uploads) = backup_service(transport.clone(), source, root.path());
+    backup.next_batch(AssetKind::Photo, NetworkKind::WiFi, 1).await.unwrap();
+    let file_id = uploads.list().unwrap().pop().unwrap().file_id;
+    transport.push_json(200, session_answer(&file_id));
+    transport.push_json(200, token_answer());
+    transport.push_json(200, b"{}".to_vec());
+    transport.push_json(
+        200,
+        serde_json::to_vec(&serde_json::json!({
+            "local_identifier": "photo-1", "file_id": file_id, "device_id": "device", "status": "active"
+        }))
+        .unwrap(),
+    );
+
+    send_whole(&uploads).await;
+
+    let master_key = MasterKey::from_bytes([7; 32]);
+    let init = sent_to(&transport, "/uploads/init");
+    assert_eq!(sealed_day(&master_key, &file_id, &init, "file_name"), Some(DAY));
+    assert!(init.get("created_at").is_none_or(serde_json::Value::is_null), "{init}");
+    let complete = sent_to(&transport, "/complete");
+    assert_eq!(
+        sealed_day(&master_key, &file_id, &complete, "name_encrypted"),
+        Some(DAY)
+    );
+}
+
+/// The day in the record of a file after a new version whose content was taken a day after [`DAY`].
+async fn day_after_a_new_version(day_of_the_file: Option<i64>) -> Option<i64> {
+    let root = tempdir().unwrap();
+    let path = root.path().join("edited.jpg");
+    std::fs::write(&path, b"edited").unwrap();
+    let file_id = "8426867a-a17a-4a56-a05d-ddff0afa15f7";
+    let master_key = MasterKey::from_bytes([7; 32]);
+    let current = encrypt_name_with_version(
+        &master_key,
+        file_id,
+        "photo.jpg",
+        Some("image/jpeg"),
+        ExpectedChunkFormat::V2,
+        VersionCommitment::new([9; 12], 4).unwrap(),
+    )
+    .unwrap();
+    let current = match day_of_the_file {
+        Some(day) => add_name_day(&derive_file_key(&master_key, file_id.as_bytes()), &current, day).unwrap(),
+        None => current,
+    };
+    let transport = ScriptedTransport::json(200, format!(r#"{{"id":"{file_id}","parent_id":null}}"#).into_bytes());
+    transport.push_json(200, session_answer(file_id));
+    transport.push_json(200, token_answer());
+    transport.push_json(200, b"{}".to_vec());
+    let uploads = UploadService::new_for_test(
+        authenticated_client(transport.clone()),
+        Arc::new(Mutex::new(beebeeb_store::Store::open_in_memory().unwrap())),
+        Arc::new(MasterKey::from_bytes([7; 32])),
+        root.path().join("staging"),
+    )
+    .unwrap();
+    let mut request = UploadRequest::replacement(&path, "photo.jpg", Some("image/jpeg".into()), file_id, 4, current);
+    request.taken_ms = Some(DAY + 86_400_000);
+    uploads.enqueue(request, 1).unwrap();
+
+    send_whole(&uploads).await;
+
+    let complete = sent_to(&transport, "/complete");
+    sealed_day(&master_key, file_id, &complete, "name_encrypted")
+}
+
+#[tokio::test]
+async fn a_new_version_keeps_the_day_of_the_file() {
+    assert_eq!(day_after_a_new_version(Some(DAY)).await, Some(DAY));
+    assert_eq!(
+        day_after_a_new_version(None).await,
+        Some(DAY + 86_400_000),
+        "a file without a day gets that of the new content"
+    );
+}
+
+#[tokio::test]
+async fn an_upload_queued_without_a_day_still_opens() {
+    let root = tempdir().unwrap();
+    let path = root.path().join("photo.jpg");
+    std::fs::write(&path, b"photo").unwrap();
+    let store = Arc::new(Mutex::new(beebeeb_store::Store::open_in_memory().unwrap()));
+    let transport = ScriptedTransport::json(200, token_answer());
+    let uploads = UploadService::new_for_test(
+        authenticated_client(transport.clone()),
+        Arc::clone(&store),
+        Arc::new(MasterKey::from_bytes([7; 32])),
+        root.path().join("staging"),
+    )
+    .unwrap();
+    let id = uploads
+        .enqueue(
+            UploadRequest::new(&path, "photo.jpg", Some("image/jpeg".into()), None),
+            1,
+        )
+        .unwrap();
+    let queued = store.lock().unwrap().transfer(id).unwrap().unwrap();
+    let record: serde_json::Value = serde_json::from_slice(&queued.payload).unwrap();
+    assert!(record.get("taken_ms").is_none(), "as an older version queued it");
+    let file_id = uploads.list().unwrap()[0].file_id.clone();
+    transport.respond_next_json(200, session_answer(&file_id));
+
+    let (started, requests) = uploads.next_transfers(1, NetworkKind::WiFi, 2).await.unwrap().unwrap();
+
+    assert_eq!((started, requests.len()), (id, 1));
+    let init = sent_to(&transport, "/uploads/init");
+    assert_eq!(
+        sealed_day(&MasterKey::from_bytes([7; 32]), &file_id, &init, "file_name"),
+        None
+    );
 }

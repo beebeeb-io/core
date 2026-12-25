@@ -11,8 +11,10 @@ use std::{
 use beebeeb_api::routes::uploads::{CompleteRequest, InitRequest};
 use beebeeb_core::{
     chunk_stream::{CHUNK_OVERHEAD, ChunkEncryptor, ExpectedChunkFormat, MAX_CHUNK_SIZE},
-    encrypt::{decrypt_file_metadata, encrypt_name_for_new_item, encrypt_name_for_new_item_version},
+    encrypt::{add_name_day, decrypt_file_metadata, encrypt_name_for_new_item, encrypt_name_for_new_item_version},
     item_id::NewItemId,
+    kdf::{MasterKey, derive_file_key},
+    media::{StorageKind, storage_kind},
 };
 use beebeeb_store::{Store, TransferState};
 use beebeeb_transfer::background::BackgroundError;
@@ -105,6 +107,9 @@ pub struct UploadRequest {
     pub name: String,
     pub mime_type: Option<String>,
     pub parent_id: Option<String>,
+    /// When the photo or video was taken, in milliseconds since 1970 (UTC). It goes into the encrypted record of the
+    /// file. `None`: the file itself is asked when the upload begins.
+    pub taken_ms: Option<i64>,
     /// The shared folder the person was shown when they added the file: that folder itself or one
     /// above `parent_id`. The file's key goes to its members only when this says so.
     pub shared_folder_id: Option<String>,
@@ -146,6 +151,7 @@ impl UploadRequest {
             name: name.into(),
             mime_type,
             parent_id,
+            taken_ms: None,
             shared_folder_id: None,
             shared_way: None,
             wifi_only: true,
@@ -170,6 +176,7 @@ impl UploadRequest {
             name: name.into(),
             mime_type,
             parent_id: None,
+            taken_ms: None,
             shared_folder_id: None,
             shared_way: None,
             wifi_only: true,
@@ -323,6 +330,9 @@ struct UploadRecord {
     name: String,
     mime_type: Option<String>,
     parent_id: Option<String>,
+    /// [`UploadRequest::taken_ms`], or what the file itself says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    taken_ms: Option<i64>,
     /// [`UploadRequest::shared_folder_id`], or the one its folder moved to since.
     #[serde(default)]
     shared_folder_id: Option<String>,
