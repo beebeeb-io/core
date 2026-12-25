@@ -28,6 +28,17 @@ fn refuses_to_finish(error: &beebeeb_api::ApiError) -> bool {
     )
 }
 
+/// The date a new file gets on the server, as RFC 3339 in UTC. `None` for a new version, without a
+/// date, and for a date the server does not take: before 1970 or in the future.
+fn created_at_text(record: &UploadRecord, now_ms: i64) -> Option<String> {
+    if record.replacement.is_some() {
+        return None;
+    }
+    let created_ms = record.created_ms.filter(|ms| (0..=now_ms).contains(ms))?;
+    chrono::DateTime::from_timestamp_millis(created_ms)
+        .map(|date| date.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+}
+
 impl UploadService {
     pub(super) async fn initialize(
         &self,
@@ -107,7 +118,7 @@ impl UploadService {
         };
         // Any plan allows the smallest chunk.
         let small_chunk = record.small_chunks.then_some(SMALL_CHUNK_BYTES);
-        let request = InitRequest {
+        let mut request = InitRequest {
             file_id: Some(record.file_id.clone()),
             file_name: preliminary_name,
             file_size_bytes: record.source_identity.size_bytes,
@@ -124,22 +135,41 @@ impl UploadService {
                 .replacement
                 .as_ref()
                 .map(|replacement| replacement.base_version_number),
-            created_at: None,
+            created_at: created_at_text(record, now_ms),
             conflict_created: false,
             version_metadata_encrypted: record
                 .replacement
                 .as_ref()
                 .map(|replacement| replacement.current_version_metadata_encrypted.clone()),
         };
-        let response = match self
+        let mut answer = self
             .client
             .execute_for_generation(
                 &beebeeb_api::routes::uploads::init(),
                 &request,
                 session_key.generation(),
             )
-            .await
+            .await;
+        // The clock of the device can run ahead of the server's, which then refuses the date: the
+        // upload goes on without it.
+        if request.created_at.is_some()
+            && matches!(
+                &answer,
+                Err(ClientError::Api(beebeeb_api::ApiError::Server(error))) if error.status == 400
+            )
         {
+            record.created_ms = None;
+            request.created_at = None;
+            answer = self
+                .client
+                .execute_for_generation(
+                    &beebeeb_api::routes::uploads::init(),
+                    &request,
+                    session_key.generation(),
+                )
+                .await;
+        }
+        let response = match answer {
             Ok(response) => response,
             Err(ClientError::Api(error)) if out_of_space(&error) => {
                 self.emit(UploadEvent::QuotaFull { id });

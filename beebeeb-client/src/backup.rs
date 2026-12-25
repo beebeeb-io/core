@@ -74,6 +74,8 @@ pub struct Asset {
     /// spec §4.2 rule 11).
     pub modified_ms: Option<i64>,
     pub size_bytes: Option<u64>,
+    /// When the picture was taken, in milliseconds; the server gets it as the date of the file.
+    pub taken_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -790,13 +792,15 @@ impl BackupService {
                 )
                 .for_backup(&asset.local_identifier)
             } else {
-                UploadRequest::new(
+                let mut request = UploadRequest::new(
                     export_path,
                     &asset.name,
                     asset.mime_type.clone(),
                     Some(configuration.folder.id.clone()),
                 )
-                .for_backup(&asset.local_identifier)
+                .for_backup(&asset.local_identifier);
+                request.created_ms = asset.taken_ms;
+                request
             };
             request.wifi_only = configuration.wifi_only;
             let upload_id = self.uploads.enqueue_inner(request, now_ms)?;

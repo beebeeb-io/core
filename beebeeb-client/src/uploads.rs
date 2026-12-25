@@ -111,6 +111,9 @@ pub struct UploadRequest {
     /// The app's own contacts or calendar backup: the upload is of Backups itself, so the guard
     /// for folders inside Backups is not asked. Only the app's `CategoryBackup` sets this.
     pub own_backup: bool,
+    /// When the content was made, in milliseconds: a new file gets it as its date on the server, a new version
+    /// leaves the date as it is.
+    pub created_ms: Option<i64>,
     /// The folders between the two as the person was shown them; `None` reads them when the file is
     /// queued.
     pub(crate) shared_way: Option<Vec<String>>,
@@ -151,6 +154,7 @@ impl UploadRequest {
             parent_id,
             shared_folder_id: None,
             own_backup: false,
+            created_ms: None,
             shared_way: None,
             wifi_only: true,
             disk_limit: DEFAULT_DISK_LIMIT,
@@ -176,6 +180,7 @@ impl UploadRequest {
             parent_id: None,
             shared_folder_id: None,
             own_backup: false,
+            created_ms: None,
             shared_way: None,
             wifi_only: true,
             disk_limit: DEFAULT_DISK_LIMIT,
@@ -334,6 +339,9 @@ struct UploadRecord {
     /// [`UploadRequest::own_backup`]: an upload queued before this flag existed still opens.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     own_backup: bool,
+    /// [`UploadRequest::created_ms`]: an upload queued before this field existed still opens.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    created_ms: Option<i64>,
     /// The folders from `parent_id` up to that one, as the person was shown them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     shared_way: Vec<String>,

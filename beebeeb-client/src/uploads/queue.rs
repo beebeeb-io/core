@@ -172,6 +172,7 @@ impl UploadService {
             parent_id: request.parent_id,
             shared_folder_id: request.shared_folder_id,
             own_backup: request.own_backup,
+            created_ms: request.created_ms,
             shared_way,
             wifi_only: request.wifi_only,
             disk_limit: request.disk_limit,

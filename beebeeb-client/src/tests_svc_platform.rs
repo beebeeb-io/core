@@ -71,6 +71,7 @@ fn asset(id: &str, path: PathBuf) -> Asset {
         mime_type: Some("image/jpeg".into()),
         modified_ms: None,
         size_bytes: None,
+        taken_ms: None,
     }
 }
 
@@ -316,6 +317,168 @@ async fn successful_backup_transfer_marks_manifest_without_platform_callback() {
         uploads.list().unwrap()[0].state,
         beebeeb_store::TransferState::Succeeded
     );
+}
+
+/// 15 June 2025, 15:06:40 UTC, and a moment a day later at which the upload begins.
+const TAKEN_MS: i64 = 1_750_000_000_000;
+const UPLOAD_MS: i64 = TAKEN_MS + 86_400_000;
+
+fn dated_asset(path: PathBuf, taken_ms: i64) -> Asset {
+    Asset {
+        taken_ms: Some(taken_ms),
+        ..asset("photo-1", path)
+    }
+}
+
+fn one_asset(asset: Asset) -> Arc<Source> {
+    let source = Arc::new(Source::default());
+    source.snapshots.lock().unwrap().push_back(Ok(AssetSnapshot {
+        complete: true,
+        assets: vec![asset],
+        next_cursor: None,
+    }));
+    source
+}
+
+fn push_session(transport: &ScriptedTransport, file_id: &str) {
+    transport.push_json(
+        200,
+        serde_json::to_vec(&serde_json::json!({
+            "upload_session_id": "session", "file_id": file_id,
+            "chunk_size_bytes": 32, "chunk_count": 1
+        }))
+        .unwrap(),
+    );
+    transport.push_json(
+        200,
+        serde_json::to_vec(&serde_json::json!({
+            "token": "scoped", "upload_session_id": "session",
+            "expires_at": "2099-01-01T00:00:00Z"
+        }))
+        .unwrap(),
+    );
+}
+
+/// The bodies of the requests that began an upload, in order.
+fn init_bodies(transport: &ScriptedTransport) -> Vec<serde_json::Value> {
+    transport
+        .requests()
+        .iter()
+        .filter(|request| request.path() == "/api/v1/uploads/init")
+        .map(|request| serde_json::from_slice(request.body()).unwrap())
+        .collect()
+}
+
+/// Backs up one new photo taken at `taken_ms`; with `refuse_first` the server answers 400 to the first
+/// `/uploads/init`. Returns the bodies sent there.
+async fn back_up_photo_taken_at(taken_ms: i64, refuse_first: bool) -> Vec<serde_json::Value> {
+    let root = tempdir().unwrap();
+    let path = root.path().join("photo.jpg");
+    std::fs::write(&path, b"photo").unwrap();
+    let transport = ScriptedTransport::json(200, br#"{"needs_backup":["photo-1"]}"#.to_vec());
+    let source = one_asset(dated_asset(path, taken_ms));
+    let (backup, uploads) = backup_service(transport.clone(), source, root.path());
+    backup.next_batch(AssetKind::Photo, NetworkKind::WiFi, 1).await.unwrap();
+    let queued = uploads.list().unwrap().pop().unwrap();
+    if refuse_first {
+        transport.push_json(400, br#"{"error":"created_at must not be in the future"}"#.to_vec());
+    }
+    push_session(&transport, &queued.file_id);
+
+    let (_, requests) = uploads
+        .next_transfers(1, NetworkKind::WiFi, UPLOAD_MS)
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(requests.len(), 1);
+    init_bodies(&transport)
+}
+
+#[tokio::test]
+async fn a_new_photo_is_sent_with_the_day_it_was_taken() {
+    let bodies = back_up_photo_taken_at(TAKEN_MS, false).await;
+
+    assert_eq!(bodies.len(), 1);
+    assert_eq!(bodies[0]["created_at"], "2025-06-15T15:06:40.000Z");
+}
+
+#[tokio::test]
+async fn a_photo_dated_in_the_future_is_sent_without_a_date() {
+    let bodies = back_up_photo_taken_at(UPLOAD_MS + 1, false).await;
+
+    assert_eq!(bodies.len(), 1);
+    assert!(bodies[0]["created_at"].is_null());
+}
+
+#[tokio::test]
+async fn a_photo_whose_date_is_refused_goes_again_without_it() {
+    let bodies = back_up_photo_taken_at(TAKEN_MS, true).await;
+
+    assert_eq!(bodies.len(), 2);
+    assert_eq!(bodies[0]["created_at"], "2025-06-15T15:06:40.000Z");
+    assert!(bodies[1]["created_at"].is_null());
+    assert_eq!(bodies[0]["file_id"], bodies[1]["file_id"]);
+}
+
+#[tokio::test]
+#[allow(deprecated)]
+async fn a_new_version_of_a_photo_is_sent_without_a_date() {
+    let root = tempdir().unwrap();
+    let path = root.path().join("photo.jpg");
+    std::fs::write(&path, b"photo").unwrap();
+    let file_id = "8426867a-a17a-4a56-a05d-ddff0afa15f7";
+    let sealed = beebeeb_core::encrypt::encrypt_name_with_version(
+        &MasterKey::from_bytes([7; 32]),
+        file_id,
+        "photo-1.jpg",
+        Some("image/jpeg"),
+        ExpectedChunkFormat::V2,
+        beebeeb_core::chunk_stream::VersionCommitment::new([9; 12], 1).unwrap(),
+    )
+    .unwrap();
+    let transport = ScriptedTransport::json(
+        200,
+        serde_json::to_vec(&serde_json::json!({
+            "backed_up": [{"local_identifier": "photo-1", "file_id": file_id}]
+        }))
+        .unwrap(),
+    );
+    transport.push_json(
+        200,
+        serde_json::to_vec(&serde_json::json!({
+            "id": file_id, "parent_id": CATEGORY, "name_encrypted": sealed,
+            "download_version": {"version_number": 4}
+        }))
+        .unwrap(),
+    );
+    let before = Asset {
+        modified_ms: Some(1),
+        ..dated_asset(path, TAKEN_MS)
+    };
+    let edited = Asset {
+        modified_ms: Some(2),
+        ..before.clone()
+    };
+    let (backup, uploads) = backup_service(transport.clone(), one_asset(edited), root.path());
+    backup
+        .manifest()
+        .remember_asset(&before, file_id, BackupCopyState::Active)
+        .unwrap();
+    let batch = backup.next_batch(AssetKind::Photo, NetworkKind::WiFi, 1).await.unwrap();
+    assert_eq!(batch.queued, 1);
+    push_session(&transport, file_id);
+
+    uploads
+        .next_transfers(1, NetworkKind::WiFi, UPLOAD_MS)
+        .await
+        .unwrap()
+        .unwrap();
+
+    let bodies = init_bodies(&transport);
+    assert_eq!(bodies.len(), 1);
+    assert_eq!(bodies[0]["base_version_number"], 4);
+    assert!(bodies[0]["created_at"].is_null());
 }
 
 #[tokio::test]
