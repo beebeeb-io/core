@@ -344,6 +344,11 @@ impl FileProviderService {
             // The Files app is a drive surface: core's drive rule, under which
             // nothing at or under the Backups root changes.
             if let Some(name) = new_name {
+                // The new name is sealed for the version the file has now: the row of this device can be of an older one.
+                let row = client.get_file_inner(&entry.id).await?;
+                if row.name_encrypted.is_some() {
+                    entry.name_encrypted = row.name_encrypted;
+                }
                 let record = client.rename_entry_under(Rule::Drive, session, &entry, name).await?;
                 entry = record.wire().clone();
                 result = Some(record);
