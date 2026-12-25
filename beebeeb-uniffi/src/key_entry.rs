@@ -346,7 +346,7 @@ mod tests {
                 master.clone(),
                 words.to_string(),
                 "anna@example.eu".into(),
-                "https://api.example.eu".into(),
+                "https://api.test".into(),
                 "user".into(),
                 1,
             )
