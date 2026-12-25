@@ -7,7 +7,7 @@ use beebeeb_core::{
         HttpResponse,
         step_up::{ConfirmToken, StepUp, StepUpPurpose, StepUpStep},
     },
-    kdf::{MasterKey, derive_file_key},
+    kdf::{FileKey, MasterKey, derive_file_key},
     opaque::{derive_x25519_private, derive_x25519_public},
     opaque_protocol::{
         client_registration_finish, client_registration_start, create_server_setup, server_login_start,
@@ -16,19 +16,21 @@ use beebeeb_core::{
     share_flow::{
         ShareFlowError,
         folder::{FolderLinkInput, rebuild_folder_link},
-        folder_keys::CustodyMemory,
+        folder_keys::{CustodyMemory, FolderWrapFormat, seal_folder_child},
         link::{LinkOptions, open_link_file_key, rebuild_link},
         member::{InviteOutcome, PeerKeyExpectation},
         open_member_file_key, revoke_link_request,
         safety::key_fingerprint,
+        wrap_key_for_share,
     },
+    sync::{StoredSyncMetadata, SyncPosition, SyncStore, TreeNode},
 };
 use serde_json::{Value, json};
 
 use crate::{
     Client, ClientConfig, ClientError, EngineEvent, Session,
     contacts::observe_contact_key,
-    shares::ShareServiceError,
+    shares::{InviteAnswer, LinkState, ShareServiceError},
     test_support::{RouteAnswer, RoutedTransport, ScriptedTransport, json_answer},
 };
 
@@ -639,4 +641,202 @@ async fn a_folder_link_stops_unsent_when_its_custody_cannot_be_recorded() {
         Some(format!("Put /api/v1/shared-folders/{FOLDER}/key").as_str()),
         "no request uses the folder's key"
     );
+}
+
+/// The key of the folder an earlier invite shared. Its first byte is never text, as the proof asks.
+fn earlier_folder_key() -> FileKey {
+    let mut key = [0x33; 32];
+    key[0] = 0x80;
+    FileKey::from_bytes(key)
+}
+
+/// A server with [`FOLDER`] shared by an earlier invite: an owner copy, the key of one child, and
+/// no custody record until the folder is converted. Every request goes in `log`.
+fn shared_earlier_server(log: Arc<Mutex<Vec<String>>>) -> RoutedTransport {
+    let folder_key = earlier_folder_key();
+    let copy = STANDARD.encode(
+        wrap_key_for_share(
+            derive_file_key(&owner(), FOLDER.as_bytes()).as_bytes(),
+            folder_key.as_bytes(),
+        )
+        .unwrap(),
+    );
+    let child_key = derive_file_key(&owner(), CHILD.as_bytes());
+    let child = seal_folder_child(
+        FolderWrapFormat::LegacyInvite,
+        &folder_key,
+        FOLDER,
+        CHILD,
+        false,
+        &child_key,
+    )
+    .unwrap();
+    let record = Mutex::new(None::<Value>);
+    let route = Arc::new(move |request: &Request| -> Option<RouteAnswer> {
+        let folder_path = format!("/api/v1/shared-folders/{FOLDER}");
+        log.lock()
+            .unwrap()
+            .push(format!("{:?} {}", request.method(), request.path()));
+        let mut record = record.lock().unwrap();
+        let (status, body) = match (request.method(), request.path()) {
+            (Method::Get, path) if path == folder_path => match &*record {
+                Some(key) => (200, json!({"owner_wrapped_folder_key": key, "key_version": 1})),
+                None => (404, json!({"error": "not_found"})),
+            },
+            (Method::Get, path) if path == format!("{folder_path}/legacy-keys") => match &*record {
+                Some(_) => (409, json!({"code": "custody_exists"})),
+                None => (
+                    200,
+                    json!({"keys": [{"file_id": CHILD, "encrypted_file_key": child, "is_folder": false}]}),
+                ),
+            },
+            (Method::Get, "/api/v1/shares/invites/sent") => (
+                200,
+                json!({"invites": [{
+                    "id": INVITE, "file_id": FOLDER, "is_folder_share": true, "status": "approved",
+                    "created_at": "2026-11-01T00:00:00Z", "encrypted_owner_folder_key": copy,
+                }]}),
+            ),
+            (Method::Put, path) if path == format!("{folder_path}/key") => {
+                let sent: Value = serde_json::from_slice(request.body()).unwrap();
+                assert_eq!(sent["rewrap"]["keys"][0]["file_id"], CHILD, "{sent}");
+                *record = Some(sent["owner_wrapped_folder_key"].clone());
+                (200, json!({"key_version": 1}))
+            }
+            (Method::Get, path) if path.starts_with("/api/v1/files?parent_id=") => {
+                (200, json!({"files": [{"id": CHILD, "is_folder": false}]}))
+            }
+            (Method::Get, path) if path.starts_with("/api/v1/contacts/resolve") => (200, json!({"contact": null})),
+            (Method::Post, "/api/v1/shares/invites") => (201, json!({"invite_id": INVITE, "status": "pending"})),
+            (Method::Post, "/api/v1/shares/folder-links") => {
+                let sent: Value = serde_json::from_slice(request.body()).unwrap();
+                (
+                    201,
+                    json!({"id": sent["id"], "folder_id": FOLDER, "access_level": "view", "key_version": 1}),
+                )
+            }
+            _ => return None,
+        };
+        Some(Ok(json_answer(status, &[], body.to_string().into_bytes())))
+    });
+    RoutedTransport::new(route, ScriptedTransport::json(500, Vec::new()))
+}
+
+/// The requests of a conversion, and the note this device makes at its end.
+fn conversion() -> [String; 4] {
+    [
+        format!("Get /api/v1/shared-folders/{FOLDER}/legacy-keys"),
+        "Get /api/v1/shares/invites/sent".to_owned(),
+        format!("Put /api/v1/shared-folders/{FOLDER}/key"),
+        format!("custody seen {FOLDER}"),
+    ]
+}
+
+/// The store of a device that has read the account's tree and shows [`CHILD`] in [`FOLDER`].
+fn store_with_child() -> Mutex<beebeeb_store::Store> {
+    let node = |id: &str, parent_id: Option<&str>, is_folder: bool| -> TreeNode {
+        serde_json::from_value(json!({
+            "id": id, "name": "Item", "name_encrypted": "sealed", "parent_id": parent_id, "is_folder": is_folder,
+            "size_bytes": 0, "mime_type": null, "content_hash": null, "version_number": 1, "has_thumbnail": false,
+            "storage_pool_id": null, "is_trashed": false, "is_starred": false, "updated_at": "2026-01-01T00:00:00Z",
+        }))
+        .unwrap()
+    };
+    let metadata = StoredSyncMetadata {
+        position: SyncPosition::new(1, 1),
+        ..StoredSyncMetadata::default()
+    };
+    let mut store = beebeeb_store::Store::open_in_memory().unwrap();
+    store
+        .replace_snapshot(&[node(FOLDER, None, true), node(CHILD, Some(FOLDER), false)], &metadata)
+        .unwrap();
+    Mutex::new(store)
+}
+
+#[tokio::test]
+async fn a_folder_shared_by_an_earlier_invite_is_converted_and_noted() {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let client = signed_in_with(Arc::new(shared_earlier_server(log.clone())));
+    let note = |folder_id: &str| {
+        log.lock().unwrap().push(format!("custody seen {folder_id}"));
+        Ok(())
+    };
+
+    client
+        .convert_shared_folder(FOLDER, CustodyMemory::default(), note)
+        .await
+        .unwrap();
+    assert_eq!(*log.lock().unwrap(), conversion());
+
+    let error = client
+        .convert_shared_folder(FOLDER, CustodyMemory::default(), |_| {
+            Err(ShareServiceError::CustodyNotRecorded)
+        })
+        .await
+        .unwrap_err();
+    assert!(matches!(error, ShareServiceError::CustodyNotRecorded), "{error:?}");
+}
+
+#[tokio::test]
+async fn a_link_to_a_folder_shared_by_an_earlier_invite_converts_it_and_starts_again_once() {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let client = signed_in_with(Arc::new(shared_earlier_server(log.clone())));
+
+    client
+        .create_folder_link(folder_link_input(), |folder_id| {
+            log.lock().unwrap().push(format!("custody seen {folder_id}"));
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    let first = [
+        format!("Get /api/v1/shared-folders/{FOLDER}"),
+        "Get /api/v1/shares/invites/sent".to_owned(),
+    ];
+    let again = [
+        format!("Get /api/v1/shared-folders/{FOLDER}"),
+        format!("custody seen {FOLDER}"),
+        format!("Get /api/v1/files?parent_id={FOLDER}&limit=500"),
+        "Post /api/v1/shares/folder-links".to_owned(),
+    ];
+    let expected: Vec<String> = first.into_iter().chain(conversion()).chain(again).collect();
+    assert_eq!(*log.lock().unwrap(), expected);
+}
+
+/// The invite holds the sealing turn while it converts the folder.
+#[tokio::test]
+async fn an_invite_to_a_folder_shared_by_an_earlier_invite_converts_it_first() {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let server = shared_earlier_server(log.clone());
+    let client = signed_in_with(Arc::new(server.clone()));
+    let store = store_with_child();
+
+    let answer = client
+        .invite_to_folder(
+            &store,
+            FOLDER,
+            "new@example.test",
+            true,
+            CustodyMemory::default(),
+            |_| Ok(()),
+        )
+        .await
+        .unwrap();
+
+    assert!(
+        matches!(
+            &answer,
+            InviteAnswer::Stored { invite_id, state: LinkState::Pending, left_out: 0 } if invite_id == INVITE
+        ),
+        "the invite is stored"
+    );
+    let converted = format!("Put /api/v1/shared-folders/{FOLDER}/key");
+    assert_eq!(log.lock().unwrap().iter().filter(|line| **line == converted).count(), 1);
+    let routed = server.routed();
+    let sent: Value = serde_json::from_slice(routed[routed.len() - 1].body()).unwrap();
+    assert_eq!(sent["format"], "l7");
+    let keys = sent["folder_keys"].as_array().unwrap();
+    let ids: Vec<&str> = keys.iter().map(|key| key["file_id"].as_str().unwrap()).collect();
+    assert_eq!(ids, [FOLDER, CHILD]);
 }

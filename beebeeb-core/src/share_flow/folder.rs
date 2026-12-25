@@ -69,7 +69,7 @@ pub struct FolderInviteInput<'a> {
 }
 
 /// Which rows below the folder its members get the keys of.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub enum FolderRows {
     /// Every row the server lists there: for a host that keeps no tree.
     #[default]
@@ -79,7 +79,7 @@ pub enum FolderRows {
 }
 
 /// The rows a device shows below a folder: by id, the folder a row is in and whether it is one.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct ShownRows(HashMap<String, (String, bool)>);
 
 impl FromIterator<(String, String, bool)> for ShownRows {

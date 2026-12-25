@@ -403,9 +403,10 @@ impl UploadService {
     }
 
     /// Publishes the key of one item, and of what is in it for a folder that was moved. Done as
-    /// well when the item is not in that folder any more, when the shared folder it was added to is
-    /// not shared any more, and when its folder has to be converted by the owner first: that
-    /// conversion sends every key.
+    /// well when the item is not in that folder any more, and when the shared folder it was added to
+    /// is not shared any more. A folder that is shared and has no key of its own on the server, or
+    /// that the server says must be converted, keeps the entry: the conversion renews only the keys
+    /// that are there, and is started where the device's custody memory is, never from here.
     async fn publish_key(&self, entry: i64, pending: &PendingKey) -> Result<(), ClientError> {
         let session_key = self.client.held_key()?;
         let generation = session_key.generation();
@@ -428,12 +429,13 @@ impl UploadService {
             return Err(unread());
         }
         let id = pending.shared_folder_id.clone();
-        let Some(custody) = self.client.custody_now(generation, &id).await? else {
-            return Ok(());
-        };
+        let custody = self.client.custody_now(generation, &id).await?;
         if !self.is_shared_now(generation, &id).await? {
             return Ok(());
         }
+        let Some(custody) = custody else {
+            return Err(unread());
+        };
         let master = session_key.master_key();
         let custody = STANDARD.decode(custody).map_err(|_| unread())?;
         let root = SharedRoot {
@@ -592,7 +594,8 @@ impl UploadService {
     }
 
     /// Sends sealed keys to the shared folder. `false` when it takes none: it is not shared any
-    /// more, its owner has to convert it first, or the entry ended.
+    /// more, or the entry ended. A folder that has to be converted first is an error, so the entry
+    /// waits for that.
     async fn send_keys(
         &self,
         root: &SharedRoot<'_>,
@@ -613,7 +616,7 @@ impl UploadService {
             Err(ClientError::Api(ApiError::Server(error)))
                 if error.status == 409 && error.is_code("upgrade_required") =>
             {
-                Ok(false)
+                Err(unread())
             }
             answer => answer.map(|published| published.is_some()),
         }
