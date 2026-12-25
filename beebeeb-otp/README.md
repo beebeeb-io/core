@@ -177,14 +177,14 @@ object OtpVault {
 
     fn sync_state() -> OtpSyncState
     fn sync_on(user_id: String) -> Result<(), OtpError>       // when sync_state().user_id is another account the app asks first
-    fn sync_off() -> Result<(), OtpError>                                         // the codes stay on this phone and on the account
+    fn sync_off() -> Result<(), OtpError>                                         // the codes stay on this phone and on the account; last_synced_ms goes when the account was emptied, has another key, or was asked to remove the codes
         // What this phone knows of the account stays too: on again for the same account goes on where it was, so what another phone deleted in
         // between is not sent again. On for another account forgets it and sends everything of this phone.
         // On again while nobody knows yet what came of `remove_from_account_request` is a new wish: when the account was emptied, the next run
         // sends the codes again and asks nothing.
     fn sync_run(user_id: String, master_key: Arc<MasterKeyHandle>) -> Result<Arc<OtpSyncRun>, OtpError>
         // SyncOff when sync is off or on for another user_id: nothing is sent
-    fn keep_after_emptied(keep: bool) -> Result<(), OtpError>                      // the answer to SyncOutcome::EmptiedElsewhere; true turns sync off
+    fn keep_after_emptied(keep: bool) -> Result<(), OtpError>                      // the answer to SyncOutcome::EmptiedElsewhere; true turns sync off; false: also Ok when nothing is asked any more, and then the outcome is empty
     fn remove_from_account_request(confirm_token: String, send_again: bool) -> Result<AuthHttpRequest, OtpError>
         // DELETE /api/v1/records/twofa. Saves in the vault file first what this phone is about to do, so an answer that gets lost is found out
         // by the next run. SyncFirst: this phone has not read the account to the end yet

@@ -460,9 +460,17 @@ impl OtpVault {
         })
     }
 
-    /// The codes stay on this phone and on the account, and so does what this phone knows of the account.
+    /// The codes stay on this phone and on the account, and so does what this phone knows of the account. `last_synced_ms` stays only while
+    /// the account still has the codes of that time in a form this phone can open.
     pub fn sync_off(&self) -> Result<(), OtpError> {
         self.with_data(|data| {
+            let has_none = matches!(
+                data.sync.outcome,
+                Some(OtpSyncOutcome::EmptiedElsewhere | OtpSyncOutcome::KeyChanged)
+            );
+            if data.sync.leaving || has_none {
+                data.sync.last_synced_ms = None;
+            }
             data.sync.on = false;
             data.sync.outcome = None;
             Ok(())
@@ -521,12 +529,16 @@ impl OtpVault {
                 return Ok(());
             }
             if data.sync.state.is_none() {
+                clear_emptied(data);
                 return Ok(());
             }
             let commit = match answer_emptied(data.sync.state.as_deref(), rows(data, None)?, false) {
                 Ok(commit) => commit,
                 // Nothing is asked any more: another run found codes on the account again, or this was answered before.
-                Err(RecordsError::WrongOrder) => return Ok(()),
+                Err(RecordsError::WrongOrder) => {
+                    clear_emptied(data);
+                    return Ok(());
+                }
                 Err(error) => return Err(OtpError::internal(error.code())),
             };
             write(data, commit, now_ms(), &mut Counts::default())?;
@@ -599,5 +611,12 @@ impl OtpVault {
             Ok(true)
         })?;
         if is_removed { Ok(()) } else { Err(OtpError::SyncFirst) }
+    }
+}
+
+/// The question is answered or gone. Any other outcome is news of a later run and stays.
+fn clear_emptied(data: &mut VaultData) {
+    if data.sync.outcome == Some(OtpSyncOutcome::EmptiedElsewhere) {
+        data.sync.outcome = None;
     }
 }
