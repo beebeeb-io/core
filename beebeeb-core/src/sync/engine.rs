@@ -177,6 +177,12 @@ impl SyncEngine {
         self.store.mark_snapshot_due().map_err(Into::into)
     }
 
+    /// Whether the store may hold photos from before it kept the day they were taken, and no walk
+    /// has reached its end since.
+    pub fn photo_days_due(&self) -> Result<bool, SyncEngineError> {
+        self.store.photo_days_due().map_err(Into::into)
+    }
+
     /// Merge a non-authoritative listing without removing absent nodes or
     /// advancing the cursor.
     pub fn observe_incomplete_snapshot(&mut self, snapshot: IncompleteSnapshot) -> Result<(), SyncEngineError> {
@@ -245,6 +251,7 @@ impl SyncEngine {
             metadata: Some(super::store::StoredSyncMetadata::from(&self.state)),
         })?;
         self.store.snapshot_done()?;
+        self.store.photo_days_done()?;
         self.persisted_state.position = position;
         self.persisted_state.applied_ops.clear();
         self.persisted_state.change_anchor_floor = self.state.change_anchor_floor;
@@ -604,6 +611,7 @@ impl SyncEngine {
             "file_trash" => self.apply_trash(payload),
             "file_restore" => self.apply_restore(payload),
             "file_delete" => self.apply_delete(payload),
+            "file_dates" => self.apply_dates(payload),
             "folder_system_role" => self.apply_system_role(payload),
             // share_create / share_revoke are notification-only — handled at a
             // higher layer (it triggers a refetch of `/shares/mine`).
@@ -646,6 +654,7 @@ impl SyncEngine {
             preview_format: string_field(payload, "preview_format"),
             preview_px: preview_px_field(payload),
             preview_sealed: string_field(payload, "preview_sealed"),
+            taken_ms: taken_field(payload).flatten(),
         };
 
         self.state.tree.insert(id, node.clone());
@@ -681,7 +690,38 @@ impl SyncEngine {
         if let Some(has_thumbnail) = payload.get("has_thumbnail").and_then(Value::as_bool) {
             node.has_thumbnail = has_thumbnail;
         }
+        // A new version or a restored one seals the name record again; the name in it is the same.
+        if let Some(name_encrypted) = string_field(payload, "name_encrypted") {
+            node.name_encrypted = name_encrypted;
+        }
+        if let Some(taken_ms) = taken_field(payload) {
+            node.taken_ms = taken_ms;
+        }
         node.updated_at = Utc::now();
+        Some(SyncEvent::FileUpdated { node: node.clone() })
+    }
+
+    /// The day of a photo moved into its name record: the record and the dates change, the file
+    /// does not, so `updated_at` stays.
+    fn apply_dates(&mut self, payload: &Value) -> Option<SyncEvent> {
+        let id = uuid_field(payload, "id")?;
+        let node = self.state.tree.get_mut(&id)?;
+        if let Some(name_encrypted) = string_field(payload, "name_encrypted") {
+            node.name_encrypted = name_encrypted;
+        }
+        if let Some(taken_ms) = taken_field(payload) {
+            node.taken_ms = taken_ms;
+        }
+        if let Some(created_at) = date_field(payload, "created_at") {
+            node.created_at = Some(created_at);
+        }
+        // The name here can be the one this device gave after a clash: it stays, unless there is none.
+        if node.name_undecryptable
+            && let Some(name) = string_field(payload, "name")
+        {
+            node.name = name;
+            node.name_undecryptable = false;
+        }
         Some(SyncEvent::FileUpdated { node: node.clone() })
     }
 
@@ -710,6 +750,9 @@ impl SyncEngine {
         {
             node.name.clear();
             node.name_undecryptable = true;
+        }
+        if let Some(taken_ms) = taken_field(payload) {
+            node.taken_ms = taken_ms;
         }
         node.updated_at = Utc::now();
         Some(SyncEvent::FileRenamed {
@@ -789,6 +832,11 @@ fn date_field(payload: &Value, key: &str) -> Option<DateTime<Utc>> {
     string_field(payload, key)
         .and_then(|text| DateTime::parse_from_rfc3339(&text).ok())
         .map(|date| date.with_timezone(&Utc))
+}
+
+/// The day in the payload: `None` when it says nothing about one, `Some(None)` when there is none.
+fn taken_field(payload: &Value) -> Option<Option<i64>> {
+    payload.get("taken_ms").map(Value::as_i64)
 }
 
 fn preview_px_field(payload: &Value) -> Option<i32> {

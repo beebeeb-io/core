@@ -4,7 +4,7 @@ use crate::{
     Transfer, TransferState, VersionObservation, error::io_error, migrations,
 };
 use beebeeb_core::{
-    media::storage_kind,
+    media::{StorageKind, storage_kind},
     sync::{StoredSyncMetadata, StoredSyncState, SyncStore, SyncStoreChanges, SyncStoreError, TreeNode},
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params, types::Value};
@@ -350,7 +350,7 @@ impl Store {
                 serde_json::to_vec(&node).map_err(|_| StoreError::InvalidValue("node could not be encoded"))?;
             tx.execute(
                 "UPDATE nodes SET payload=?2, created_ms=?3 WHERE id=?1",
-                params![facts.id, payload, node.created_at.map(|date| date.timestamp_millis())],
+                params![facts.id, payload, day_ms(&node)],
             )?;
         }
         tx.commit()?;
@@ -1188,6 +1188,10 @@ const TRASHED: &str = "COALESCE(json_extract(CAST(nodes.payload AS TEXT), '$.is_
 const CORE_SYNC_METADATA_SCOPE: &str = "core-sync-metadata-v1";
 /// Written by schema 6 into a store that had rows.
 const SNAPSHOT_DUE_SCOPE: &str = "node-snapshot-due";
+/// Set once a snapshot walk filled the day of every photo ([`SyncStore::photo_days_due`]).
+const PHOTO_DAYS_SCOPE: &str = "photo-days";
+/// With the id of a file behind it: this store knows its day, the file's own record no longer does.
+const DAY_LOST_PREFIX: &str = "day-lost:";
 
 const ROLE: &str = "json_extract(CAST(nodes.payload AS TEXT), '$.system_role')";
 
@@ -1280,6 +1284,18 @@ impl SyncStore for Store {
         Ok(())
     }
 
+    fn photo_days_due(&self) -> std::result::Result<bool, SyncStoreError> {
+        Ok(self
+            .sync_position(PHOTO_DAYS_SCOPE)
+            .map_err(|_| SyncStoreError::new("local sync store operation failed"))?
+            .is_none())
+    }
+
+    fn photo_days_done(&mut self) -> std::result::Result<(), SyncStoreError> {
+        self.set_sync_position(PHOTO_DAYS_SCOPE, b"1")
+            .map_err(|_| SyncStoreError::new("local sync store operation failed"))
+    }
+
     fn node_ids(&self) -> std::result::Result<Vec<uuid::Uuid>, SyncStoreError> {
         let mut statement = self.conn().prepare("SELECT id FROM nodes").map_err(sync_store_error)?;
         let rows = statement
@@ -1368,6 +1384,31 @@ impl SyncStore for Store {
                 .map_err(sync_store_error)?;
         }
         for node in &changes.upserted_nodes {
+            let kind = storage_kind(&node.name, node.mime_type.as_deref());
+            let is_media = matches!(kind, StorageKind::Photo | StorageKind::Video);
+            let with_day;
+            let mut node = node;
+            // A day that was known stays known, also when the new record of the file has none.
+            if !node.is_folder
+                && node.taken_ms.is_none()
+                && (is_media || node.name_undecryptable)
+                && let Some(day) = stored_day(&tx, &node.id.to_string())?
+            {
+                // A record that does not open says nothing about its day: only one that opens lost it.
+                if !node.name_undecryptable {
+                    tx.execute(
+                        "INSERT INTO sync_positions(scope,value) VALUES (?1,?2)
+                         ON CONFLICT(scope) DO UPDATE SET value=excluded.value",
+                        params![format!("{DAY_LOST_PREFIX}{}", node.id), b"1".as_slice()],
+                    )
+                    .map_err(sync_store_error)?;
+                }
+                with_day = TreeNode {
+                    taken_ms: Some(day),
+                    ..node.clone()
+                };
+                node = &with_day;
+            }
             let size = u64::try_from(node.size_bytes)
                 .ok()
                 .and_then(|value| i64::try_from(value).ok())
@@ -1391,8 +1432,8 @@ impl SyncStore for Store {
                     node.is_folder,
                     node.updated_at.to_rfc3339(),
                     payload,
-                    storage_kind(&node.name, node.mime_type.as_deref()) as u8,
-                    node.created_at.map(|date| date.timestamp_millis()),
+                    kind as u8,
+                    day_ms(node),
                 ],
             )
             .map_err(sync_store_error)?;
@@ -1409,6 +1450,23 @@ impl SyncStore for Store {
         }
         tx.commit().map_err(sync_store_error)
     }
+}
+
+/// The moment a node stands under in the photo grid: when it was taken, else the server's date.
+fn day_ms(node: &TreeNode) -> Option<i64> {
+    node.taken_ms
+        .or_else(|| node.created_at.map(|date| date.timestamp_millis()))
+}
+
+/// The day the stored row of `id` has. A row the sync engine did not write has none.
+fn stored_day(tx: &Transaction<'_>, id: &str) -> std::result::Result<Option<i64>, SyncStoreError> {
+    let payload: Option<Vec<u8>> = tx
+        .query_row("SELECT payload FROM nodes WHERE id=?1", [id], |row| row.get(0))
+        .optional()
+        .map_err(sync_store_error)?;
+    Ok(payload
+        .and_then(|payload| serde_json::from_slice::<TreeNode>(&payload).ok())
+        .and_then(|node| node.taken_ms))
 }
 
 fn sync_store_error(_error: rusqlite::Error) -> SyncStoreError {

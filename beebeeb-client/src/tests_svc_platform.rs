@@ -565,6 +565,7 @@ fn node(id: Uuid, parent_id: Option<Uuid>, name: String) -> TreeNode {
         preview_format: None,
         preview_px: None,
         preview_sealed: None,
+        taken_ms: None,
     }
 }
 

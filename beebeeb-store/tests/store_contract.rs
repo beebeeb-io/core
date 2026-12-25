@@ -1,7 +1,7 @@
-use beebeeb_core::sync::{StoredSyncState, SyncStore, SyncStoreChanges, TreeNode};
+use beebeeb_core::sync::{RemoteOp, StoredSyncState, SyncEngine, SyncOp, SyncStore, SyncStoreChanges, TreeNode};
 use beebeeb_store::{
-    AssetClass, BackupAsset, BoundedInsert, CacheEntry, ContactKey, Device, Node, SignOutDirectories, Store,
-    TransferState, VersionObservation,
+    AssetClass, BackupAsset, BoundedInsert, CacheEntry, ContactKey, Device, ListedFacts, Node, SignOutDirectories,
+    Store, TransferState, VersionObservation,
 };
 use chrono::Utc;
 use uuid::Uuid;
@@ -236,6 +236,7 @@ fn sync_store_applies_only_the_changed_node_in_a_large_tree() {
                 preview_format: None,
                 preview_px: None,
                 preview_sealed: None,
+                taken_ms: None,
             },
         );
     }
@@ -251,6 +252,137 @@ fn sync_store_applies_only_the_changed_node_in_a_large_tree() {
     store.apply(&changes).unwrap();
 
     assert_eq!(store.load().unwrap(), after);
+}
+
+/// 15 June 2025, 15:06:40 UTC.
+const DAY: i64 = 1_750_000_000_000;
+
+fn photo(id: u128, taken_ms: Option<i64>) -> TreeNode {
+    TreeNode {
+        id: Uuid::from_u128(id),
+        name: "a.jpg".into(),
+        name_undecryptable: false,
+        name_encrypted: "sealed".into(),
+        parent_id: None,
+        is_folder: false,
+        size_bytes: 1,
+        mime_type: None,
+        content_hash: None,
+        version_number: 1,
+        has_thumbnail: false,
+        storage_pool_id: None,
+        is_trashed: false,
+        is_starred: false,
+        updated_at: Utc::now(),
+        created_at: Some("2026-01-02T03:04:05Z".parse().unwrap()),
+        system_role: None,
+        has_preview: false,
+        preview_format: None,
+        preview_px: None,
+        preview_sealed: None,
+        taken_ms,
+    }
+}
+
+fn write(store: &mut Store, node: TreeNode) {
+    store
+        .apply(&SyncStoreChanges {
+            upserted_nodes: vec![node],
+            ..SyncStoreChanges::default()
+        })
+        .unwrap();
+}
+
+fn days(store: &Store) -> Vec<i64> {
+    store.media_days(&[]).unwrap().iter().map(|day| day.newest_ms).collect()
+}
+
+#[test]
+fn a_photo_stands_under_its_own_day_also_after_a_listing_with_another_date() {
+    let mut store = Store::open_in_memory().unwrap();
+    write(&mut store, photo(1, Some(DAY)));
+    assert_eq!(days(&store), [DAY]);
+
+    store
+        .remember_listed(&[ListedFacts {
+            id: Uuid::from_u128(1).to_string(),
+            created_at: Some("2026-05-06T07:08:09Z".into()),
+            ..ListedFacts::default()
+        }])
+        .unwrap();
+
+    assert_eq!(days(&store), [DAY]);
+}
+
+#[test]
+fn a_photo_without_a_day_stands_under_the_servers_date() {
+    let mut store = Store::open_in_memory().unwrap();
+    let without = photo(1, None);
+    let created = without.created_at.unwrap().timestamp_millis();
+    write(&mut store, without);
+
+    assert_eq!(days(&store), [created]);
+    assert!(store.sync_positions("day-lost:").unwrap().is_empty());
+}
+
+#[test]
+fn a_rename_without_a_day_keeps_the_day_and_notes_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("drive.sqlite");
+    let mut store = Store::open(&path).unwrap();
+    write(&mut store, photo(1, Some(DAY)));
+    let id = Uuid::from_u128(1);
+    let mut engine = SyncEngine::with_store_backed("device".into(), store).unwrap();
+
+    engine
+        .apply_remote_op(RemoteOp::from_authenticated_session(SyncOp {
+            seq_id: 1,
+            user_seq: Some(1),
+            op_type: "file_rename".into(),
+            client_op_id: None,
+            payload: serde_json::json!({
+                "id": id.to_string(), "new_name": "b.jpg", "new_name_encrypted": "sealed again", "taken_ms": null,
+            }),
+            device_id: None,
+            created_at: Utc::now(),
+        }))
+        .unwrap();
+
+    let renamed = engine.lookup_node(id).unwrap().unwrap();
+    assert_eq!((renamed.name.as_str(), renamed.taken_ms), ("b.jpg", Some(DAY)));
+    drop(engine);
+    let store = Store::open(&path).unwrap();
+    assert_eq!(days(&store), [DAY]);
+    assert_eq!(
+        store.sync_positions("day-lost:").unwrap(),
+        [(format!("day-lost:{id}"), b"1".to_vec())]
+    );
+}
+
+#[test]
+fn a_name_that_does_not_open_keeps_the_day_without_a_note() {
+    let mut store = Store::open_in_memory().unwrap();
+    write(&mut store, photo(1, Some(DAY)));
+    write(
+        &mut store,
+        TreeNode {
+            name: String::new(),
+            name_undecryptable: true,
+            ..photo(1, None)
+        },
+    );
+
+    let kept = store.get_node(Uuid::from_u128(1)).unwrap().unwrap();
+    assert_eq!(kept.taken_ms, Some(DAY));
+    assert!(store.sync_positions("day-lost:").unwrap().is_empty());
+}
+
+#[test]
+fn the_walk_for_the_days_is_due_until_one_reached_its_end() {
+    let mut store = Store::open_in_memory().unwrap();
+    assert!(store.photo_days_due().unwrap());
+    store.photo_days_done().unwrap();
+    assert!(!store.photo_days_due().unwrap());
 }
 
 /// Crypto review, P3: the plaintext cache is owner-only on Unix: a new

@@ -8,10 +8,10 @@ use std::sync::Arc;
 
 use beebeeb_core::{
     chunk_stream::ExpectedChunkFormat,
-    encrypt::encrypt_name_for_new_item,
+    encrypt::{add_owner_name_day, encrypt_name_for_new_item},
     item_id::NewItemId,
     kdf::MasterKey,
-    sync::{CompleteSnapshot, SyncEngine, SyncPosition, TreeNode},
+    sync::{CompleteSnapshot, SyncEngine, SyncPosition, SyncStore, TreeNode},
 };
 use chrono::Utc;
 use serde_json::{Value, json};
@@ -63,6 +63,7 @@ fn node(master: &MasterKey, item: &Item, parent: Option<Uuid>, real: &str, local
         preview_format: None,
         preview_px: None,
         preview_sealed: None,
+        taken_ms: None,
     }
 }
 
@@ -444,8 +445,10 @@ async fn a_restore_never_leaves_two_equal_names_in_one_folder() {
 async fn a_restore_on_the_store_backed_engine_never_leaves_two_equal_names() {
     let master = MasterKey::from_bytes(KEY);
     let (nodes, ops, x, a) = restore_after_a_rename(&master);
-    let mut engine =
-        SyncEngine::with_store_backed("device-1".into(), beebeeb_store::Store::open_in_memory().unwrap()).unwrap();
+    let mut store = beebeeb_store::Store::open_in_memory().unwrap();
+    // A walk filled the days of this store before.
+    store.photo_days_done().unwrap();
+    let mut engine = SyncEngine::with_store_backed("device-1".into(), store).unwrap();
     engine
         .apply_complete_snapshot(CompleteSnapshot::new(nodes, SyncPosition::new(1, 1)).unwrap())
         .unwrap();
@@ -456,6 +459,71 @@ async fn a_restore_on_the_store_backed_engine_never_leaves_two_equal_names() {
     assert_eq!(stored(&x).name, "a.txt");
     assert_eq!(stored(&a).name, CONFLICT);
     assert!(!stored(&a).is_trashed);
+}
+
+// ── The day a photo was taken comes from its own record ─────────────────────
+
+/// 15 June 2025, 15:06:40 UTC.
+const DAY: i64 = 1_750_000_000_000;
+
+fn sealed_with_day(master: &MasterKey, item: &Item, name: &str) -> String {
+    add_owner_name_day(master, item.item.as_str(), &sealed(master, item, name), DAY).unwrap()
+}
+
+#[tokio::test]
+async fn the_day_of_a_photo_comes_from_its_record_and_never_from_the_server() {
+    let master = MasterKey::from_bytes(KEY);
+    let (with, without) = (new_item(&master), new_item(&master));
+    let mut engine = engine_with(vec![]);
+
+    apply_all(
+        &mut engine,
+        vec![
+            (
+                "folder_create",
+                json!({"id": with.id.to_string(), "parent_id": null, "taken_ms": 5,
+                    "name_encrypted": sealed_with_day(&master, &with, "a")}),
+            ),
+            (
+                "folder_create",
+                json!({"id": without.id.to_string(), "parent_id": null, "taken_ms": 5,
+                    "name_encrypted": sealed(&master, &without, "b")}),
+            ),
+        ],
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(engine.get_node(with.id).unwrap().taken_ms, Some(DAY));
+    assert_eq!(engine.get_node(without.id).unwrap().taken_ms, None);
+}
+
+#[tokio::test]
+async fn a_snapshot_and_a_change_of_the_dates_fill_the_day() {
+    let master = MasterKey::from_bytes(KEY);
+    let (listed, changed) = (new_item(&master), new_item(&master));
+    let mut engine = SyncEngine::new("device-1".into());
+    let nodes = json!([
+        {"id": listed.id.to_string(), "parent_id": null, "name_encrypted": sealed_with_day(&master, &listed, "a.jpg")},
+        {"id": changed.id.to_string(), "parent_id": null, "name_encrypted": sealed(&master, &changed, "b.jpg")},
+    ]);
+    refresh(
+        &mut engine,
+        json!({"nodes": nodes, "seq_id": 1, "user_seq": 1, "complete": true}),
+    )
+    .await;
+    assert_eq!(engine.get_node(listed.id).unwrap().taken_ms, Some(DAY));
+    assert_eq!(engine.get_node(changed.id).unwrap().taken_ms, None);
+
+    apply(
+        &mut engine,
+        "file_dates",
+        json!({"id": changed.id.to_string(), "name_encrypted": sealed_with_day(&master, &changed, "b.jpg")}),
+    )
+    .await;
+
+    assert_eq!(engine.get_node(changed.id).unwrap().taken_ms, Some(DAY));
+    assert_eq!(name(&engine, &changed), "b.jpg");
 }
 
 // ── The writing device's name (task 2388, Guus 2026-11-08 07:05) ────────────

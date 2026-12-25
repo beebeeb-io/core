@@ -60,6 +60,10 @@ pub struct TreeNode {
     /// The sealed BlurHash next to the thumbnail ([`crate::photo_preview`]).
     #[serde(default)]
     pub preview_sealed: Option<String>,
+    /// When the photo or video was taken, in milliseconds since 1970, from the file's encrypted
+    /// name record. `None` when the record has no day.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taken_ms: Option<i64>,
 }
 
 /// A server-assigned op streamed via SSE or fetched via `GET /sync/ops`.

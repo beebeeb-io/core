@@ -48,6 +48,9 @@ pub struct FileData {
     /// The sealed BlurHash next to the thumbnail: open it with `FileKeyHandle.open_photo_preview`.
     #[uniffi(default = None)]
     pub preview_sealed: Option<String>,
+    /// When it was taken; `created_at_ms` is the day of the upload.
+    #[uniffi(default = None)]
+    pub taken_ms: Option<i64>,
 }
 
 /// One day of the photo grid: its newest creation time and how many items it has.
@@ -142,6 +145,7 @@ impl From<&FileRecord> for FileData {
             storage_country: value.storage_country.clone(),
             shared_root_id: value.shared_root_id.clone(),
             preview_sealed: text("preview_sealed").map(str::to_owned),
+            taken_ms: value.taken_ms,
         }
     }
 }
