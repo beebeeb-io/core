@@ -131,7 +131,15 @@ mod tests {
 
     #[test]
     fn only_4_to_12_ascii_digits_are_a_pin() {
-        for pin in ["", "123", "1234567890123", "12a4", "12 34", "-1234", "\u{661}\u{662}\u{663}\u{664}"] {
+        for pin in [
+            "",
+            "123",
+            "1234567890123",
+            "12a4",
+            "12 34",
+            "-1234",
+            "\u{661}\u{662}\u{663}\u{664}",
+        ] {
             let error = hash(pin).unwrap_err();
             assert!(matches!(&error, CoreError::InvalidInput(_)));
             assert_eq!(error.to_string(), "invalid input: a PIN is 4 to 12 digits");

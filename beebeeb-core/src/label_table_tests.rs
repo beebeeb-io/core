@@ -24,8 +24,7 @@ use std::path::{Path, PathBuf};
 use crate::{
     app_pin, backup, chunk_stream, cli_auth, client_meta, device_link, device_seal, encrypt, file_request,
     folder_digest, folder_key, item_id, kdf, key_entry, key_proof, local_seal, pair_kdf, passkey, passkey_seal,
-    password_wrap, photo_preview,
-    product_keys, recovery, screen_lock, transfer,
+    password_wrap, photo_preview, product_keys, recovery, screen_lock, transfer,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

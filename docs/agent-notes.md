@@ -686,7 +686,7 @@ reaches the sync folder on a locked screen by design (contract section 3).
 
 ## Keys on one device (`device_seal`, `app_pin`)
 - `device_seal::seal_master_key` / `open_master_key` seal the master key under 32 random bytes the app keeps in the system's own key store: HKDF to the key, AES-256-GCM with the version byte and the account id in the AAD, 61 bytes. A secret of another length or of only zeros is refused; every refusal to open is `CoreError::Decryption`. New apps store this blob, never `export_for_keychain`.
-- `app_pin::hash` / `matches` keep the PIN of an app's own lock (4 to 12 ASCII digits) as a 65-byte Argon2id record; version 1 fixes the cost (64 MiB, 3 passes, 1 lane). No key comes from a PIN. The waits are `screen_lock::wait_after_ms`. Vectors of both: `test-vectors/tools/make_device_keys_vectors.py`.
+- `app_pin::hash` / `matches` keep the PIN of an app's own lock (4 to 12 ASCII digits) as a 65-byte Argon2id record; version 1 fixes the cost (64 MiB, 3 passes, no parallelism). No key comes from a PIN. The waits are `screen_lock::wait_after_ms`. Vectors of both: `test-vectors/tools/make_device_keys_vectors.py`.
 
 ## Account sign-in flow (`auth_flow/account_signin`)
 

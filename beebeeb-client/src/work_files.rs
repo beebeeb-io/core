@@ -15,6 +15,9 @@
 //! - **The rules of a person's calls hold here too:** the backups of the devices, folders that a service manages, and the
 //!   counter of a file's versions.
 
+// The errors carry their whole cause; they are rare, so their size on the stack does not matter.
+#![allow(clippy::result_large_err)]
+
 use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;

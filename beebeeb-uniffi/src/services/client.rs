@@ -230,7 +230,9 @@ impl NativeClientHandle {
     /// [`Self::records_key`], [`Self::person_session`] and the other calls of a person answer `ScreenLocked`, and
     /// [`Self::work_files`] goes on. `Unavailable` from a closed or signed-out app, where the lock does not change.
     pub fn lock_screen(&self) -> Result<(), ServiceError> {
-        self.client.lock_screen_of_adopted_session().map_err(map_account_change_error)
+        self.client
+            .lock_screen_of_adopted_session()
+            .map_err(map_account_change_error)
     }
 
     /// Opens the screen of a session that the app keeps itself on the host's statement that the operating system

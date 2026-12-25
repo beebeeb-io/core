@@ -29,7 +29,10 @@ fn sealed() -> (StoreKeyCopy, HttpRequest) {
     // An app may write the id in capitals; the copy is bound to the lowercase form.
     let (mut flow, first) = StoreKeyCopy::start(master, PASSWORD_TEXT, &ACCOUNT_ID.to_uppercase()).unwrap();
     assert_eq!((first.method, first.path.as_str()), (Method::Get, PATH_PASSWORD_WRAP));
-    let start = sent(flow.on_response(HttpResponse::new(200, json!({ "stored": false, "password_counter": 7 }))));
+    let start = sent(flow.on_response(HttpResponse::new(
+        200,
+        json!({ "stored": false, "password_counter": 7 }),
+    )));
     assert_eq!(start.path, step_up::CONFIRM_START_PATH);
     let finish = sent(flow.on_response(opaque_start(&start)));
     assert!(opaque_finish(&finish).is_ok());
@@ -68,7 +71,10 @@ fn a_password_that_changed_meanwhile_is_stale() {
 fn a_wrong_password_ends_the_flow() {
     let master = MasterKey::from_bytes([0x11; 32]);
     let (mut flow, _) = StoreKeyCopy::start(master, "wrong password!!", ACCOUNT_ID).unwrap();
-    let start = sent(flow.on_response(HttpResponse::new(200, json!({ "stored": false, "password_counter": 7 }))));
+    let start = sent(flow.on_response(HttpResponse::new(
+        200,
+        json!({ "stored": false, "password_counter": 7 }),
+    )));
     assert_eq!(
         flow.on_response(opaque_start(&start)).err(),
         Some(AuthFlowError::InvalidCredentials)
@@ -89,7 +95,10 @@ fn no_copy_is_none_and_an_ended_session_is_no_wrong_password() {
     };
     assert_eq!(code(state(Value::Null)), Ok(false));
     assert_eq!(
-        code(HttpResponse::new(200, json!({ "stored": false, "password_counter": 0 }))),
+        code(HttpResponse::new(
+            200,
+            json!({ "stored": false, "password_counter": 0 })
+        )),
         Ok(false)
     );
     assert_eq!(code(state(json!(enc(&[9u8; 93])))), Err("password_wrap_unreadable"));

@@ -55,7 +55,10 @@ mod tests {
         assert_eq!(meaning(401, r#"{"error":"device_revoked"}"#), SessionAnswer::Revoked);
         assert_eq!(meaning(401, r#"{"error":"unauthorized"}"#), SessionAnswer::Ended);
         for status in [401, 403] {
-            assert_eq!(meaning(status, r#"{"error":"account_deleted"}"#), SessionAnswer::Deleted);
+            assert_eq!(
+                meaning(status, r#"{"error":"account_deleted"}"#),
+                SessionAnswer::Deleted
+            );
             assert_eq!(
                 meaning(status, r#"{"error":"account_suspended"}"#),
                 SessionAnswer::Suspended
@@ -83,7 +86,10 @@ mod tests {
     #[test]
     fn other_answers_leave_the_session() {
         assert_eq!(meaning(403, r#"{"error":"device_revoked"}"#), SessionAnswer::Fine);
-        assert_eq!(meaning(403, r#"{"error":"confirmation_required"}"#), SessionAnswer::Fine);
+        assert_eq!(
+            meaning(403, r#"{"error":"confirmation_required"}"#),
+            SessionAnswer::Fine
+        );
         for status in [0, 200, 404, 409, 429, 500, 503] {
             for code in ["device_revoked", "unauthorized", "account_deleted"] {
                 assert_eq!(

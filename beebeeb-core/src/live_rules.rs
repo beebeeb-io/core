@@ -266,8 +266,14 @@ mod tests {
         for wait in [1, 2, 4, 8, 16, 32, 60, 60] {
             assert_eq!(rules.closed(None, 0, 0), LiveNext::ComeBack { after_ms: wait * 1000 });
         }
-        assert_eq!(rules.closed(Some(1008), 0, 999), LiveNext::ComeBack { after_ms: 90_000 });
-        assert_eq!(rules.closed(Some(1001), 60_000, 999), LiveNext::ComeBack { after_ms: 1500 });
+        assert_eq!(
+            rules.closed(Some(1008), 0, 999),
+            LiveNext::ComeBack { after_ms: 90_000 }
+        );
+        assert_eq!(
+            rules.closed(Some(1001), 60_000, 999),
+            LiveNext::ComeBack { after_ms: 1500 }
+        );
         assert_eq!(rules.refused(503, None, 0), LiveNext::ComeBack { after_ms: 2000 });
         rules.reset();
         assert_eq!(rules.closed(None, 0, 5000), LiveNext::ComeBack { after_ms: 1500 });
@@ -300,7 +306,10 @@ mod tests {
         assert_eq!(rules.refused(403, None, 0), ask(2000, true));
         assert_eq!(rules.refused(404, None, 0), LiveNext::NotThere { after_ms: 3_600_000 });
         assert_eq!(rules.refused(429, None, 0), LiveNext::Wait { after_ms: 60_000 });
-        assert_eq!(rules.refused(429, Some(u64::MAX), 999), LiveNext::Wait { after_ms: 374_925 });
+        assert_eq!(
+            rules.refused(429, Some(u64::MAX), 999),
+            LiveNext::Wait { after_ms: 374_925 }
+        );
         assert_eq!(rules.refused(429, Some(0), 0), LiveNext::Wait { after_ms: 32_000 });
     }
 }

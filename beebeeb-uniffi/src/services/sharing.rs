@@ -1,3 +1,6 @@
+// The errors carry their whole cause; they are rare, so their size on the stack does not matter.
+#![allow(clippy::result_large_err)]
+
 use std::collections::HashMap;
 
 use base64::Engine;

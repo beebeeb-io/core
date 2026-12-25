@@ -222,7 +222,10 @@ fn store_ids<'a>(plan: &'a CatalogPlan, app: &str, provider: &str) -> Option<&'a
 /// gets the plans it sells. An app without products gets every plan of the catalog, with no periods
 /// and `available` false: it can name the plans and sells none.
 pub fn merge(catalog: &Catalog, source: CatalogSource, app: &str, provider: &str, products: &[StoreProduct]) -> Offers {
-    let sells = catalog.plans.iter().any(|plan| store_ids(plan, app, provider).is_some());
+    let sells = catalog
+        .plans
+        .iter()
+        .any(|plan| store_ids(plan, app, provider).is_some());
     let none = PeriodIds::default();
     let mut plans: Vec<OfferPlan> = Vec::new();
     for (index, plan) in catalog.plans.iter().enumerate() {

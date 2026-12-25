@@ -6,10 +6,10 @@
 //! for the `end` of a `Discard`. Never log a token or a key.
 use std::sync::{Arc, Mutex};
 
+use beebeeb_core::auth_flow::AuthFlowError;
 use beebeeb_core::auth_flow::continue_as::{
     self as ca, ContinueError, HandOver, HandOverStep, NewSession, TakeOver, TakeOverStep,
 };
-use beebeeb_core::auth_flow::AuthFlowError;
 use beebeeb_core::kdf::MasterKey;
 
 use crate::MasterKeyHandle;

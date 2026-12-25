@@ -662,7 +662,10 @@ mod tests {
         let approval = reviewed();
         let key = master_key();
         approval.approve(key.clone(), "account-1".into()).unwrap();
-        assert_eq!(code_of(approval.approve(key.clone(), "account-1".into())), "wrong_state");
+        assert_eq!(
+            code_of(approval.approve(key.clone(), "account-1".into())),
+            "wrong_state"
+        );
         approval.cancel();
         assert_eq!(code_of(approval.approve(key, "account-1".into())), "ok");
         approval.cancel();
@@ -691,15 +694,24 @@ mod tests {
 
         let approval = AccountApprovalFlow::from_typed("K7QM-2345-6789".into()).unwrap();
         assert!(approval.start().unwrap().needs_session);
-        assert_eq!(code_of(approval.on_response(response(401, revoked.into()))), "device_revoked");
+        assert_eq!(
+            code_of(approval.on_response(response(401, revoked.into()))),
+            "device_revoked"
+        );
         assert!(account_signin_is_device_revoked(401, revoked.into()));
-        assert!(!account_signin_is_device_revoked(401, r#"{"error":"unauthorized"}"#.into()));
+        assert!(!account_signin_is_device_revoked(
+            401,
+            r#"{"error":"unauthorized"}"#.into()
+        ));
         assert!(!account_signin_is_device_revoked(500, revoked.into()));
 
         // Said of the request of `approve`: the copy of the key is gone, and only a new `approve` has one.
         let approval = reviewed();
         approval.approve(master_key(), "account-1".into()).unwrap();
-        assert_eq!(code_of(approval.on_response(response(401, revoked.into()))), "device_revoked");
+        assert_eq!(
+            code_of(approval.on_response(response(401, revoked.into()))),
+            "device_revoked"
+        );
         let late = serde_json::json!({ "nonce": "AAAA", "server_public_key": "AAAA" }).to_string();
         assert_eq!(code_of(approval.on_response(response(200, late))), "wrong_state");
         assert_eq!(code_of(approval.approve(master_key(), "account-1".into())), "ok");

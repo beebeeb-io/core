@@ -389,7 +389,8 @@ impl UploadService {
                         };
                         if !unchanged {
                             let plan = planner.restart_plan();
-                            let current_source = source_identity(&record.source_path).unwrap_or_else(|_| record.source_identity.clone());
+                            let current_source =
+                                source_identity(&record.source_path).unwrap_or_else(|_| record.source_identity.clone());
                             self.begin_restart(transfer.id, &mut record, &plan, current_source, now_ms)
                                 .await?;
                             self.release(transfer.id, now_ms)?;
@@ -399,7 +400,8 @@ impl UploadService {
                         planner
                     }
                     BackgroundRestore::AbandonAndRestart(plan) => {
-                        let current_source = source_identity(&record.source_path).unwrap_or_else(|_| record.source_identity.clone());
+                        let current_source =
+                            source_identity(&record.source_path).unwrap_or_else(|_| record.source_identity.clone());
                         self.begin_restart(transfer.id, &mut record, &plan, current_source, now_ms)
                             .await?;
                         self.release(transfer.id, now_ms)?;

@@ -211,6 +211,7 @@ impl WasmAccountKey {
     /// Seal a passkey copy of this key under a passkey's PRF output (32 bytes): the escrow blob
     /// `nonce(12) || ciphertext(32) || tag(16)`, for `POST /api/v1/auth/vault-key-escrow`. Throws
     /// `invalid_input` for a PRF output that is not 32 bytes.
+    #[allow(clippy::wrong_self_convention)] // the name in JavaScript; `master_key` needs the handle mutable
     #[wasm_bindgen(js_name = toPasskeyCopy)]
     pub fn to_passkey_copy(&mut self, prf_output: &[u8]) -> Result<Vec<u8>, JsError> {
         let prf = passkey::PrfOutput::from_slice(prf_output).map_err(|_| JsError::new("invalid_input"))?;

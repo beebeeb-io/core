@@ -19,6 +19,8 @@ use crate::passkey::ceremony::{self, AssertionStart, ExpectedRp, NativeAssertion
 pub const CONFIRM_PASSKEY_START_PATH: &str = "/api/v1/auth/confirm-passkey-start";
 pub const CONFIRM_PASSKEY_FINISH_PATH: &str = "/api/v1/auth/confirm-passkey-finish";
 
+// One value per sign-in, moved a few times: a box would only add an allocation.
+#[allow(clippy::large_enum_variant)]
 enum Stage {
     AwaitStart,
     AwaitAssertion(AssertionStart),

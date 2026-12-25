@@ -98,7 +98,13 @@ impl SignIn {
             .map_err(|_| AuthFlowError::Protocol("os randomness unavailable"))?;
         let cipher = Aes256Gcm::new_from_slice(seal_key).map_err(|_| AuthFlowError::Protocol("suspend"))?;
         let sealed = cipher
-            .encrypt(Nonce::from_slice(&nonce), Payload { msg: &plain[..len], aad: SUSPEND_AAD })
+            .encrypt(
+                Nonce::from_slice(&nonce),
+                Payload {
+                    msg: &plain[..len],
+                    aad: SUSPEND_AAD,
+                },
+            )
             .map_err(|_| AuthFlowError::Protocol("suspend"))?;
         let mut blob = nonce.to_vec();
         blob.extend_from_slice(&sealed);
@@ -119,7 +125,13 @@ impl SignIn {
         let cipher = Aes256Gcm::new_from_slice(seal_key).map_err(|_| refused())?;
         let plain = Zeroizing::new(
             cipher
-                .decrypt(Nonce::from_slice(nonce), Payload { msg: sealed, aad: SUSPEND_AAD })
+                .decrypt(
+                    Nonce::from_slice(nonce),
+                    Payload {
+                        msg: sealed,
+                        aad: SUSPEND_AAD,
+                    },
+                )
                 .map_err(|_| refused())?,
         );
         let saved: Saved = serde_json::from_slice(&plain).map_err(|_| refused())?;

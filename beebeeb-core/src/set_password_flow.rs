@@ -205,7 +205,10 @@ impl SetPasswordFlow {
     /// [`Self::on_finalize_response`] does, and one that failed changes nothing. `None`: back to the new
     /// password (also after a lost answer to the request before). When the server did finish, the next
     /// try is [`SignupError::RecoveryExpired`]: its token is used up.
-    pub fn on_finalize_unanswered(&mut self, session: Option<&HttpResponse>) -> Result<Option<SetPasswordDone>, SignupError> {
+    pub fn on_finalize_unanswered(
+        &mut self,
+        session: Option<&HttpResponse>,
+    ) -> Result<Option<SetPasswordDone>, SignupError> {
         let Some(resp) = session else {
             if !matches!(self.stage, Stage::AwaitRegister | Stage::AwaitFinalize) {
                 return Err(SignupError::WrongState);

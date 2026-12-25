@@ -5,7 +5,10 @@ use base64::engine::general_purpose::STANDARD_NO_PAD;
 use serde_json::json;
 
 use super::*;
-use crate::auth_flow::{Method, b64, key_proof_flow::{KEY_PROOF_FINISH_PATH, KEY_PROOF_START_PATH}};
+use crate::auth_flow::{
+    Method, b64,
+    key_proof_flow::{KEY_PROOF_FINISH_PATH, KEY_PROOF_START_PATH},
+};
 use crate::key_proof::{KeyProofBinding, KeyProofChallenge, KeyProofResponse, KeyProofVerifier, create_challenge};
 use crate::opaque::{compute_recovery_check, derive_x25519_private, derive_x25519_public};
 
@@ -146,8 +149,18 @@ fn handover_starts_on_the_holder_session_and_hands_a_session_over() {
 fn handover_takes_an_uppercase_account_id_and_cuts_the_device_name() {
     let long_name = format!("  {}  ", "x".repeat(80));
     let (mut flow, first) = HandOver::start(APP, &long_name, &ACCOUNT.to_uppercase(), master()).unwrap();
-    assert_eq!(first.body.as_ref().unwrap()["device_name"].as_str().unwrap().chars().count(), MAX_DEVICE_NAME_CHARS);
-    assert!(matches!(flow.on_response(created(ACCOUNT, "legacy")), Ok(HandOverStep::Handed(_))));
+    assert_eq!(
+        first.body.as_ref().unwrap()["device_name"]
+            .as_str()
+            .unwrap()
+            .chars()
+            .count(),
+        MAX_DEVICE_NAME_CHARS
+    );
+    assert!(matches!(
+        flow.on_response(created(ACCOUNT, "legacy")),
+        Ok(HandOverStep::Handed(_))
+    ));
 }
 
 #[test]
@@ -205,7 +218,8 @@ fn handover_discards_another_account_and_a_key_state_that_may_not_be_used() {
     // No token, no session known: plain error.
     let (mut flow, _) = handover();
     assert_eq!(
-        flow.on_response(HttpResponse::new(201, json!({ "user_id": ACCOUNT }))).err(),
+        flow.on_response(HttpResponse::new(201, json!({ "user_id": ACCOUNT })))
+            .err(),
         Some(ContinueError::Unexpected)
     );
     // A token, but another field missing: still discard it.
@@ -226,8 +240,14 @@ fn handover_discards_another_account_and_a_key_state_that_may_not_be_used() {
 #[test]
 fn every_handover_refusal_has_its_code() {
     let cases: Vec<(HttpResponse, ContinueError)> = vec![
-        (HttpResponse::new(401, json!({ "error": "unauthorized" })), ContinueError::SessionRefused),
-        (HttpResponse::new(404, json!({ "error": "not_found" })), ContinueError::ContinueNotOffered),
+        (
+            HttpResponse::new(401, json!({ "error": "unauthorized" })),
+            ContinueError::SessionRefused,
+        ),
+        (
+            HttpResponse::new(404, json!({ "error": "not_found" })),
+            ContinueError::ContinueNotOffered,
+        ),
         (
             HttpResponse::new(400, json!({ "error": "bad_request" })),
             ContinueError::ContinueNotOffered,
@@ -252,7 +272,10 @@ fn every_handover_refusal_has_its_code() {
             HttpResponse::new(403, json!({ "error": "forbidden" })),
             ContinueError::Unexpected,
         ),
-        (HttpResponse::new(500, json!({ "error": "internal" })), ContinueError::Unexpected),
+        (
+            HttpResponse::new(500, json!({ "error": "internal" })),
+            ContinueError::Unexpected,
+        ),
     ];
     for (resp, expected) in cases {
         let (mut flow, _) = handover();
@@ -284,7 +307,10 @@ fn caller_not_proven_makes_the_proof_once_and_sends_the_same_request_again() {
     );
     let (challenge, verifier) = create_challenge().unwrap();
     let finish = ho_send(flow.on_response(challenge_answer(&challenge)));
-    assert_eq!((finish.method, finish.path.as_str()), (Method::Post, KEY_PROOF_FINISH_PATH));
+    assert_eq!(
+        (finish.method, finish.path.as_str()),
+        (Method::Post, KEY_PROOF_FINISH_PATH)
+    );
     verify(verifier, &master(), &finish);
     let again = ho_send(flow.on_response(good_challenge_answer()));
     assert_eq!(
@@ -292,7 +318,10 @@ fn caller_not_proven_makes_the_proof_once_and_sends_the_same_request_again() {
         (Method::Post, APP_SESSION_PATH, RequestAuth::Session)
     );
     assert_eq!(again.body.unwrap(), first.body.unwrap());
-    assert!(matches!(flow.on_response(created(ACCOUNT, "locked")), Ok(HandOverStep::Handed(_))));
+    assert!(matches!(
+        flow.on_response(created(ACCOUNT, "locked")),
+        Ok(HandOverStep::Handed(_))
+    ));
 
     // A second caller_not_proven after the proof is final: no third try.
     let (mut flow, _) = handover();
@@ -314,7 +343,8 @@ fn handover_proof_failures_have_their_codes() {
     let (mut flow, _) = handover();
     let _ = ho_send(flow.on_response(not_proven()));
     assert_eq!(
-        flow.on_response(HttpResponse::new(409, json!({ "error": "key_binding_missing" }))).err(),
+        flow.on_response(HttpResponse::new(409, json!({ "error": "key_binding_missing" })))
+            .err(),
         Some(ContinueError::ContinueNotOffered)
     );
 
@@ -324,7 +354,8 @@ fn handover_proof_failures_have_their_codes() {
     let (challenge, _) = create_challenge().unwrap();
     let _ = ho_send(flow.on_response(challenge_answer(&challenge)));
     assert_eq!(
-        flow.on_response(HttpResponse::new(403, json!({ "error": "email_code_required" }))).err(),
+        flow.on_response(HttpResponse::new(403, json!({ "error": "email_code_required" })))
+            .err(),
         Some(ContinueError::CallerNotProven)
     );
 
@@ -334,7 +365,8 @@ fn handover_proof_failures_have_their_codes() {
     let (challenge, _) = create_challenge().unwrap();
     let _ = ho_send(flow.on_response(challenge_answer(&challenge)));
     assert_eq!(
-        flow.on_response(HttpResponse::new(401, json!({ "error": "unauthorized" }))).err(),
+        flow.on_response(HttpResponse::new(401, json!({ "error": "unauthorized" })))
+            .err(),
         Some(ContinueError::WrongKey)
     );
 
@@ -342,7 +374,8 @@ fn handover_proof_failures_have_their_codes() {
     let (mut flow, _) = handover();
     let _ = ho_send(flow.on_response(not_proven()));
     assert_eq!(
-        flow.on_response(HttpResponse::new(401, json!({ "error": "unauthorized" }))).err(),
+        flow.on_response(HttpResponse::new(401, json!({ "error": "unauthorized" })))
+            .err(),
         Some(ContinueError::SessionRefused)
     );
 
@@ -350,7 +383,11 @@ fn handover_proof_failures_have_their_codes() {
     let (mut flow, _) = handover();
     let _ = ho_send(flow.on_response(not_proven()));
     assert_eq!(
-        flow.on_response(HttpResponse::new(429, json!({ "error": "rate_limited", "retry_after_secs": 8 }))).err(),
+        flow.on_response(HttpResponse::new(
+            429,
+            json!({ "error": "rate_limited", "retry_after_secs": 8 })
+        ))
+        .err(),
         Some(ContinueError::RateLimited { retry_after_secs: 8 })
     );
 }
@@ -378,10 +415,16 @@ fn takeover_checks_the_account_proves_the_key_and_signs_in() {
     let finish = to_send(flow.on_response(challenge_answer(&challenge)));
     assert_eq!(finish.path, KEY_PROOF_FINISH_PATH);
     verify(verifier, &master(), &finish);
-    assert!(matches!(flow.on_response(good_challenge_answer()), TakeOverStep::SignedIn));
+    assert!(matches!(
+        flow.on_response(good_challenge_answer()),
+        TakeOverStep::SignedIn
+    ));
     // After SignedIn: nothing to end, and a late answer keeps it SignedIn.
     assert!(flow.give_up().is_none());
-    assert!(matches!(flow.on_response(good_challenge_answer()), TakeOverStep::SignedIn));
+    assert!(matches!(
+        flow.on_response(good_challenge_answer()),
+        TakeOverStep::SignedIn
+    ));
 }
 
 #[test]
@@ -409,12 +452,16 @@ fn takeover_falls_back_to_the_recovery_check_on_an_account_without_a_key() {
         recovery.body.as_ref().unwrap()["recovery_check"].as_str(),
         Some(expected.as_str())
     );
-    assert!(matches!(flow.on_response(HttpResponse::new(200, json!({ "valid": true }))), TakeOverStep::SignedIn));
+    assert!(matches!(
+        flow.on_response(HttpResponse::new(200, json!({ "valid": true }))),
+        TakeOverStep::SignedIn
+    ));
 
     // 400 is the wrong key.
     let (mut flow, _) = takeover_after_me();
     let _ = to_send(flow.on_response(HttpResponse::new(409, json!({ "error": "key_binding_missing" }))));
-    let (end, error) = to_failed(flow.on_response(HttpResponse::new(400, json!({ "error": "invalid_recovery_phrase" }))));
+    let (end, error) =
+        to_failed(flow.on_response(HttpResponse::new(400, json!({ "error": "invalid_recovery_phrase" }))));
     assert_end(&end);
     assert_eq!(error, ContinueError::WrongKey);
 }
@@ -422,8 +469,14 @@ fn takeover_falls_back_to_the_recovery_check_on_an_account_without_a_key() {
 #[test]
 fn every_takeover_refusal_ends_the_session_with_its_code() {
     let me_cases: Vec<(HttpResponse, ContinueError)> = vec![
-        (HttpResponse::new(401, json!({ "error": "unauthorized" })), ContinueError::Unexpected),
-        (HttpResponse::new(401, json!({ "error": "device_revoked" })), ContinueError::Unexpected),
+        (
+            HttpResponse::new(401, json!({ "error": "unauthorized" })),
+            ContinueError::Unexpected,
+        ),
+        (
+            HttpResponse::new(401, json!({ "error": "device_revoked" })),
+            ContinueError::Unexpected,
+        ),
         (
             HttpResponse::new(403, json!({ "error": "account_suspended" })),
             ContinueError::AccountSuspended,
@@ -451,7 +504,10 @@ fn every_takeover_refusal_ends_the_session_with_its_code() {
             HttpResponse::new(403, json!({ "error": "account_suspended" })),
             ContinueError::AccountSuspended,
         ),
-        (HttpResponse::new(429, json!({ "error": "rate_limited" })), ContinueError::RateLimited { retry_after_secs: 30 }),
+        (
+            HttpResponse::new(429, json!({ "error": "rate_limited" })),
+            ContinueError::RateLimited { retry_after_secs: 30 },
+        ),
         (HttpResponse::new(500, json!({})), ContinueError::Unexpected),
     ];
     for (resp, expected) in proof_cases {
@@ -471,7 +527,10 @@ fn every_takeover_refusal_ends_the_session_with_its_code() {
 
     // Recovery check: rate limit and a server error end the session too.
     for (resp, expected) in [
-        (HttpResponse::new(429, json!({ "error": "rate_limited" })), ContinueError::RateLimited { retry_after_secs: 30 }),
+        (
+            HttpResponse::new(429, json!({ "error": "rate_limited" })),
+            ContinueError::RateLimited { retry_after_secs: 30 },
+        ),
         (HttpResponse::new(500, json!({})), ContinueError::Unexpected),
     ] {
         let (mut flow, _) = takeover_after_me();
@@ -520,7 +579,10 @@ fn give_up_gives_the_end_request_once_at_every_step() {
     let (mut flow, _) = takeover_after_me();
     let (challenge, _) = create_challenge().unwrap();
     let _ = to_send(flow.on_response(challenge_answer(&challenge)));
-    assert!(matches!(flow.on_response(good_challenge_answer()), TakeOverStep::SignedIn));
+    assert!(matches!(
+        flow.on_response(good_challenge_answer()),
+        TakeOverStep::SignedIn
+    ));
     assert!(flow.give_up().is_none());
 
     // After Failed: the end request was already given.

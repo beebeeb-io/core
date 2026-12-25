@@ -335,7 +335,10 @@ impl Client {
         let (session, sent_on) = self.session_headers(account)?;
         let opened_for = sent_on.generation;
         let call = ProductCall::new(Method::Get, path, session, Vec::new());
-        let opening = self.transport().open_live(call, live_rules::LIVE_MAX_FRAME_BYTES).await?;
+        let opening = self
+            .transport()
+            .open_live(call, live_rules::LIVE_MAX_FRAME_BYTES)
+            .await?;
         if opened_for != self.generation() {
             return Err(ClientError::StaleAccount);
         }

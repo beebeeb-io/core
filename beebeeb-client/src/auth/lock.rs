@@ -119,7 +119,8 @@ impl Client {
 
     /// [`Self::lock_screen`] for a session the host keeps itself and never started the lock for: the first call opens it.
     pub fn lock_screen_of_adopted_session(&self) -> Result<(), AuthError> {
-        self.ask_screen_lock_of_adopted()?.map_err(|error| refused("screen lock", error))
+        self.ask_screen_lock_of_adopted()?
+            .map_err(|error| refused("screen lock", error))
     }
 
     /// The automatic lock. The host calls it when the person was away for the delay they

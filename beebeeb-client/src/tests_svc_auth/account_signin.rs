@@ -91,9 +91,11 @@ async fn a_finished_sign_in_installs_the_session_and_key_like_a_password_one() {
         3,
         "the key is proven and the device reported"
     );
-    assert!(Session::load_for_user(&store, &account_id.to_string(), "test-app")
-        .unwrap()
-        .is_some());
+    assert!(
+        Session::load_for_user(&store, &account_id.to_string(), "test-app")
+            .unwrap()
+            .is_some()
+    );
     assert!(client.session_key().is_ok());
 }
 
@@ -127,7 +129,11 @@ async fn only_device_revoked_makes_the_device_leave() {
     let store = crate::MemorySecretStore::default();
     session(&account_id, "token", 1).save(&store, "test-app").unwrap();
     let client = Client::new(ClientConfig::for_tests(), transport.clone()).unwrap();
-    let stored = || Session::load_for_user(&store, &account_id, "test-app").unwrap().is_some();
+    let stored = || {
+        Session::load_for_user(&store, &account_id, "test-app")
+            .unwrap()
+            .is_some()
+    };
 
     client.set_authentication("token", account_id.clone()).unwrap();
     let plain = client.account_approval_from_typed("K7QMW4TDP9XZ").await.unwrap_err();
@@ -200,7 +206,10 @@ async fn a_refusal_in_the_browser_is_heard_from_the_server() {
     let (mut run, _) = client.account_signin_start(with_return).await.unwrap();
 
     let forged = "http://127.0.0.1:53111/signin?error=access_denied&state=AAAA";
-    let error = client.account_signin_finish_redirect(&mut run, forged).await.unwrap_err();
+    let error = client
+        .account_signin_finish_redirect(&mut run, forged)
+        .await
+        .unwrap_err();
     assert!(matches!(error, AccountSigninError::Flow(_)), "{error:?}");
     assert_eq!(polls.request_count(), 0, "a callback of another app sends nothing");
 
@@ -208,7 +217,10 @@ async fn a_refusal_in_the_browser_is_heard_from_the_server() {
         "http://127.0.0.1:53111/signin?error=access_denied&state={}",
         state.lock().unwrap()
     );
-    let step = client.account_signin_finish_redirect(&mut run, &callback).await.unwrap();
+    let step = client
+        .account_signin_finish_redirect(&mut run, &callback)
+        .await
+        .unwrap();
     assert!(matches!(step, SignInStep::Ended(EndReason::Denied)), "{step:?}");
 }
 
@@ -303,12 +315,18 @@ async fn an_approval_without_an_answer_drops_the_key_and_a_refusal_is_sent_until
     let unsent = client.account_approval_approve(&mut run).await.unwrap_err();
     assert!(matches!(unsent, AccountSigninError::Client(_)), "{unsent:?}");
     // Back at the review: the key is gone, and the person can still refuse.
-    let error = client.account_approval_deny(&mut run, DenyReason::Refused).await.unwrap_err();
+    let error = client
+        .account_approval_deny(&mut run, DenyReason::Refused)
+        .await
+        .unwrap_err();
     assert!(
         matches!(error, AccountSigninError::Flow(AuthFlowError::Server { status: 503 })),
         "{error:?}"
     );
-    let ended = client.account_approval_deny(&mut run, DenyReason::Refused).await.unwrap();
+    let ended = client
+        .account_approval_deny(&mut run, DenyReason::Refused)
+        .await
+        .unwrap();
     assert!(
         matches!(ended, AccountApprovalProgress::Ended(EndReason::Denied)),
         "{ended:?}"
@@ -317,6 +335,10 @@ async fn an_approval_without_an_answer_drops_the_key_and_a_refusal_is_sent_until
     let base = "/api/v1/auth/signin-requests/req-1";
     assert_eq!(
         paths,
-        [format!("{base}/proof/start"), format!("{base}/deny"), format!("{base}/deny")]
+        [
+            format!("{base}/proof/start"),
+            format!("{base}/deny"),
+            format!("{base}/deny")
+        ]
     );
 }

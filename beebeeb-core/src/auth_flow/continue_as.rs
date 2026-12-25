@@ -49,7 +49,9 @@ pub enum ContinueError {
     CallerNotProven,
     AccountSuspended,
     AccountDeleted,
-    RateLimited { retry_after_secs: u64 },
+    RateLimited {
+        retry_after_secs: u64,
+    },
     /// The new session is of another account than the person saw.
     OtherAccount,
     /// The key is not this account's.
@@ -106,7 +108,9 @@ fn canonical_account(account_id: &str) -> Option<String> {
 fn valid_app(app: &str) -> bool {
     !app.is_empty()
         && app.chars().count() <= MAX_APP_CHARS
-        && app.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && app
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
         && ["-ios", "-macos", "-android"]
             .iter()
             .any(|suffix| app.ends_with(suffix))
@@ -219,7 +223,10 @@ impl fmt::Debug for NewSession {
 }
 
 /// A 201, read. On `Err` the token is handed back when there is one, so the session can be ended.
-fn read_created(resp: &HttpResponse, expected_account: &str) -> Result<NewSession, (Option<Zeroizing<String>>, ContinueError)> {
+fn read_created(
+    resp: &HttpResponse,
+    expected_account: &str,
+) -> Result<NewSession, (Option<Zeroizing<String>>, ContinueError)> {
     let Some(token) = resp
         .body
         .get("session_token")
@@ -292,7 +299,12 @@ pub enum HandOverStep {
 impl HandOver {
     /// `account_id`: the account the person saw. Errors: `InvalidInput` for an app or a name the
     /// server would refuse.
-    pub fn start(app: &str, device_name: &str, account_id: &str, master: MasterKey) -> Result<(Self, HttpRequest), AuthFlowError> {
+    pub fn start(
+        app: &str,
+        device_name: &str,
+        account_id: &str,
+        master: MasterKey,
+    ) -> Result<(Self, HttpRequest), AuthFlowError> {
         if !valid_app(app) {
             return Err(AuthFlowError::InvalidInput("app"));
         }
@@ -419,7 +431,10 @@ pub enum TakeOverStep {
     /// The key belongs to this account and the session is good. Store both now.
     SignedIn,
     /// Send `end` on the new session, whatever comes back, forget token and key, then show `error`.
-    Failed { end: HttpRequest, error: ContinueError },
+    Failed {
+        end: HttpRequest,
+        error: ContinueError,
+    },
 }
 
 impl TakeOver {

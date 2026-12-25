@@ -528,7 +528,10 @@ mod tests {
     fn requests_follow_the_contract() {
         let product = Product::new("example").unwrap();
         let store = id(STORE);
-        assert_eq!(list(&product, 0, None).path, "/api/v1/records/example?since=0&limit=200");
+        assert_eq!(
+            list(&product, 0, None).path,
+            "/api/v1/records/example?since=0&limit=200"
+        );
         assert_eq!(
             list(&product, 7, store).path,
             format!("/api/v1/records/example?since=7&store={STORE}&limit=200")

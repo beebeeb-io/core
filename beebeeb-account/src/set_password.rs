@@ -64,9 +64,7 @@ pub async fn set_password_finish<H: AccountHttp>(http: &H, new_password: &str) -
             SET_PASSWORD.with(|r| *r.borrow_mut() = Some(flow));
             Err(code_err("second_factor_required"))
         }
-        Ok(SetPasswordDone::SecondFactor | SetPasswordDone::SignInRequired) => {
-            Err(code_err("sign_in_required"))
-        }
+        Ok(SetPasswordDone::SecondFactor | SetPasswordDone::SignInRequired) => Err(code_err("sign_in_required")),
         Err(e) => {
             // An ended flow answers `wrong_state` and holds nothing.
             SET_PASSWORD.with(|r| *r.borrow_mut() = Some(flow));

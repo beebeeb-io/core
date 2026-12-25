@@ -53,7 +53,8 @@ fn the_link_token_and_password_stay_in_the_flow() {
     assert!(!body.to_string().contains("a brand new password"));
     assert_eq!(f.stage, Stage::AwaitRegister);
     assert_eq!(
-        f.set_password("a brand new password", "a brand new password").unwrap_err(),
+        f.set_password("a brand new password", "a brand new password")
+            .unwrap_err(),
         SignupError::WrongState
     );
 }
@@ -68,7 +69,8 @@ fn full_set_password_signs_in() {
     assert_eq!(f.stage, Stage::Done);
     assert!(f.token.is_none());
     assert_eq!(
-        f.set_password("a brand new password", "a brand new password").unwrap_err(),
+        f.set_password("a brand new password", "a brand new password")
+            .unwrap_err(),
         SignupError::WrongState
     );
 }
@@ -163,7 +165,10 @@ fn the_second_factor_ends_with_the_session() {
 fn an_expired_step_and_a_deleted_account_end_the_second_factor() {
     let mut f = to_second_factor();
     let expired = HttpResponse::new(401, json!({ "error": "partial_token_expired" }));
-    assert_eq!(f.on_verify_response(expired).unwrap_err().code(), "partial_token_expired");
+    assert_eq!(
+        f.on_verify_response(expired).unwrap_err().code(),
+        "partial_token_expired"
+    );
     assert_eq!(f.stage, Stage::Done);
     assert_eq!(f.verify_request("123456").unwrap_err(), SignupError::WrongState);
 

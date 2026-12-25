@@ -340,7 +340,12 @@ fn a_signin_code_has_a_character_no_station_code_has_in_each_group() {
     assert!(marks.iter().all(|n| (200..=400).contains(n)), "{marks:?}");
 
     // The code of the device link is drawn as before: from all characters, whatever they are.
-    let plain = |_| NewDeviceLink::generate([4u8; 16], NAME).unwrap().typed_code().to_owned();
+    let plain = |_| {
+        NewDeviceLink::generate([4u8; 16], NAME)
+            .unwrap()
+            .typed_code()
+            .to_owned()
+    };
     assert!((0..200).map(plain).any(|code| !code.split('-').all(marked)));
 }
 

@@ -166,7 +166,10 @@ mod tests {
             two.as_bytes(),
             derive_product_key(&master, Product::Chat).unwrap().as_bytes()
         );
-        assert_eq!(one.as_bytes(), derive_records_key(&master, "example").unwrap().as_bytes());
+        assert_eq!(
+            one.as_bytes(),
+            derive_records_key(&master, "example").unwrap().as_bytes()
+        );
         assert_ne!(
             one.as_bytes(),
             derive_product_key_for(&master, "example").unwrap().as_bytes()

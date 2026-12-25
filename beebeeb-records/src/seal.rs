@@ -196,10 +196,7 @@ pub fn open(key: &RecordsKey, id: Uuid, envelope: &[u8]) -> Result<Edit, OpenErr
         _ => return Err(OpenError::Unreadable),
     }
     let sealed = &envelope[1..];
-    if envelope.len() > MAX_ENVELOPE
-        || sealed.len() < NONCE + TAG + PAD
-        || !(sealed.len() - NONCE - TAG).is_multiple_of(PAD)
-    {
+    if envelope.len() > MAX_ENVELOPE || sealed.len() < NONCE + TAG + PAD || (sealed.len() - NONCE - TAG) % PAD != 0 {
         return Err(OpenError::Unreadable);
     }
     let (nonce, rest) = sealed.split_at(NONCE);
@@ -338,7 +335,7 @@ fn decode(plain: &[u8]) -> Option<Edit> {
         return None;
     }
     let length = usize::try_from(take_head(&mut rest, BYTES)?).ok()?;
-    if length > MAX_BELOW * VERSION_ID || !length.is_multiple_of(VERSION_ID) {
+    if length > MAX_BELOW * VERSION_ID || length % VERSION_ID != 0 {
         return None;
     }
     let below = take(&mut rest, length)?

@@ -263,7 +263,10 @@ mod tests {
         assert_eq!(native.person_session().unwrap().owner(), "one");
 
         native.lock_screen().unwrap();
-        assert_eq!(native.client().lock_state(), beebeeb_api::flows::LockState::ScreenLocked);
+        assert_eq!(
+            native.client().lock_state(),
+            beebeeb_api::flows::LockState::ScreenLocked
+        );
         assert!(matches!(native.product_key("example"), Err(ServiceError::ScreenLocked)));
         assert!(matches!(
             native.records_key(&Product::new("example").unwrap()),
@@ -274,7 +277,10 @@ mod tests {
 
         // A new token of the same session leaves the lock as it is.
         native.adopt_session("one".into(), "renewed".into(), handle(7)).unwrap();
-        assert_eq!(native.client().lock_state(), beebeeb_api::flows::LockState::ScreenLocked);
+        assert_eq!(
+            native.client().lock_state(),
+            beebeeb_api::flows::LockState::ScreenLocked
+        );
         assert!(matches!(native.product_key("example"), Err(ServiceError::ScreenLocked)));
 
         native.unlock_screen_platform_verified().unwrap();

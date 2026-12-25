@@ -7,9 +7,9 @@ mod client;
 mod events;
 #[cfg(feature = "native-transport")]
 mod live;
-mod products;
 #[cfg(feature = "files")]
 mod owner_keys;
+mod products;
 #[cfg(any(feature = "files", feature = "store"))]
 mod row_keys;
 mod runtime;

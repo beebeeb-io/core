@@ -48,7 +48,11 @@ impl UploadService {
         // first: a new file is a create in its folder, a new version is a
         // write to the file.
         if record.backup_local_identifier.is_none() {
-            if let Some(file_id) = record.replacement.as_ref().map(|replacement| replacement.file_id.clone()) {
+            if let Some(file_id) = record
+                .replacement
+                .as_ref()
+                .map(|replacement| replacement.file_id.clone())
+            {
                 let row = self.client.get_file_inner(&file_id).await?;
                 // The file may have been moved since the work queued this.
                 if left_its_folder(record, &row) {
@@ -69,8 +73,7 @@ impl UploadService {
                 // The file may have been renamed while the upload waited: the new version
                 // carries the name it has now, not the one it was queued with.
                 if let Some(sealed) = row.name_encrypted
-                    && let Ok(current) =
-                        decrypt_file_metadata(session_key.master_key(), &file_id, &sealed)
+                    && let Ok(current) = decrypt_file_metadata(session_key.master_key(), &file_id, &sealed)
                 {
                     let served = current.version.map(|version| version.counter);
                     if let Some(replacement) = record.replacement.as_mut() {

@@ -145,9 +145,7 @@ mod tests {
         assert_eq!(request.silence_ms, 540_000);
         assert!(rules.request(vec![], None, false).is_none());
 
-        let wake = rules
-            .read_frame(r#"{"type":"wake","data":{"seq":7}}"#.into())
-            .unwrap();
+        let wake = rules.read_frame(r#"{"type":"wake","data":{"seq":7}}"#.into()).unwrap();
         assert_eq!(wake.data_json, r#"{"seq":7}"#);
         assert_eq!(wake.ack_text.as_deref(), Some(r#"{"type":"ack","seq":7}"#));
         let changed = rules.read_frame(r#"{"type":"devices.changed"}"#.into()).unwrap();

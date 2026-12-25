@@ -185,7 +185,10 @@ impl PendingSecondFactor {
     /// the password.
     pub fn on_verify_response(&self, resp: HttpResponse) -> Result<Zeroizing<String>, AuthFlowError> {
         if !resp.ok() {
-            if matches!(resp.error_code(), Some("second_factor_expired" | "partial_token_expired")) {
+            if matches!(
+                resp.error_code(),
+                Some("second_factor_expired" | "partial_token_expired")
+            ) {
                 return Err(AuthFlowError::PartialTokenExpired);
             }
             return Err(match AuthFlowError::from_status(&resp) {
