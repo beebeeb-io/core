@@ -4,7 +4,9 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CRATE_DIR="$SCRIPT_DIR/beebeeb-uniffi"
 BINDINGS_DIR="$CRATE_DIR/bindings"
-TARGET_DIR="$SCRIPT_DIR/target"
+TARGET_DIR="${CARGO_TARGET_DIR:-$SCRIPT_DIR/target}"
+[[ "$TARGET_DIR" = /* ]] || TARGET_DIR="$PWD/$TARGET_DIR"
+export CARGO_TARGET_DIR="$TARGET_DIR"
 OUTPUT_XCFW="$SCRIPT_DIR/BeebeebCore.xcframework"
 OUTPUT_SWIFT="$SCRIPT_DIR/BeebeebCore.swift"
 LIBRARY_FEATURE_ARGS=()
@@ -84,6 +86,9 @@ echo ""
 echo "[strip] Stripping debug + local symbols from staticlibs..."
 strip -x -S "$DEVICE_LIB" 2>/dev/null || true
 strip -x -S "$SIM_FAT_LIB" 2>/dev/null || true
+
+source "$SCRIPT_DIR/scripts/leave-out-folders.sh"
+leave_out_folders "$SCRIPT_DIR" "$DEVICE_LIB" "$SIM_FAT_LIB"
 
 # Copy headers into a staging dir (xcodebuild -create-xcframework requires a headers dir)
 HEADERS_DIR="$TARGET_DIR/xcframework-headers"

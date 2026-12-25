@@ -73,6 +73,9 @@ The iOS script writes `BeebeebCore.xcframework/` and `BeebeebCore.swift` at the 
 Android script writes ABI libraries under `jniLibs/` and generated sources under `bindings/kotlin/`;
 the consuming Xcode or Gradle project decides where to copy them.
 
+Both scripts replace the folders of your computer in the finished library by a row of x of the same
+length (`scripts/leave-out-folders.sh`, needs `perl`). Both also work with `CARGO_TARGET_DIR`.
+
 Regenerating Swift/Kotlin bindings uses the `uniffi-bindgen` binary, which
 requires the `cli` feature:
 

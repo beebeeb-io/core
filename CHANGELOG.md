@@ -61,6 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `build-ios.sh` and `build-android.sh` leave the folder names of the build computer out of the library, and `build-ios.sh` works with `CARGO_TARGET_DIR`.
 - `beebeeb-otp`: `keep_after_emptied(false)` clears the outcome `EmptiedElsewhere` also when nothing is asked any more, and after `sync_off` `last_synced_ms` stays only while the account still has the codes of that time.
 - `beebeeb-client`: one lock per `UploadService` serializes reading, changing and writing the saved plan of an upload in `next_transfers`, `transfer_finished` and `cancel_inner`, so answers given at the same time as a cancel keep every piece. A committed piece file is deleted only after the new plan is written; at a start a missing file of a piece that was on its way begins that upload again instead of failing it as invalid state.
 - `beebeeb-client`: calls that seal or open with a `&Session` (`create_folder`, `rename_entry`, `catch_up_sync`, `refresh_sync_snapshot`, `sync_settings`, `observe_and_sync_contact_key`) answer `StaleAccount` when another account or key came into the client since. In uniffi `change_password` answers `Storage`, before anything is sent, for a session that core's store does not hold.

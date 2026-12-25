@@ -77,6 +77,9 @@ echo ""
 echo "Built .so files:"
 find jniLibs -name "*.so" | sort
 
+source "$SCRIPT_DIR/scripts/leave-out-folders.sh"
+leave_out_folders "$SCRIPT_DIR" jniLibs
+
 # ---------------------------------------------------------------------------
 # 3. Build the library in debug mode for uniffi-bindgen (host target)
 # ---------------------------------------------------------------------------
