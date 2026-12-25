@@ -40324,6 +40324,11 @@ data class AssetData (
     var `modifiedMs`: kotlin.Long? = null 
     , 
     var `sizeBytes`: kotlin.ULong? = null 
+    , 
+    /**
+     * When the picture was taken, in milliseconds; the server gets it as the date of the file.
+     */
+    var `takenMs`: kotlin.Long? = null 
     
 ){
     
@@ -40345,6 +40350,7 @@ public object FfiConverterTypeAssetData: FfiConverterRustBuffer<AssetData> {
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalLong.read(buf),
             FfiConverterOptionalULong.read(buf),
+            FfiConverterOptionalLong.read(buf),
         )
     }
 
@@ -40353,7 +40359,8 @@ public object FfiConverterTypeAssetData: FfiConverterRustBuffer<AssetData> {
             FfiConverterString.allocationSize(value.`name`) +
             FfiConverterOptionalString.allocationSize(value.`mimeType`) +
             FfiConverterOptionalLong.allocationSize(value.`modifiedMs`) +
-            FfiConverterOptionalULong.allocationSize(value.`sizeBytes`)
+            FfiConverterOptionalULong.allocationSize(value.`sizeBytes`) +
+            FfiConverterOptionalLong.allocationSize(value.`takenMs`)
     )
 
     override fun write(value: AssetData, buf: ByteBuffer) {
@@ -40362,6 +40369,7 @@ public object FfiConverterTypeAssetData: FfiConverterRustBuffer<AssetData> {
             FfiConverterOptionalString.write(value.`mimeType`, buf)
             FfiConverterOptionalLong.write(value.`modifiedMs`, buf)
             FfiConverterOptionalULong.write(value.`sizeBytes`, buf)
+            FfiConverterOptionalLong.write(value.`takenMs`, buf)
     }
 }
 

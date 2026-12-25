@@ -21102,15 +21102,23 @@ public struct AssetData: Equatable, Hashable {
     public var mimeType: String?
     public var modifiedMs: Int64?
     public var sizeBytes: UInt64?
+    /**
+     * When the picture was taken, in milliseconds; the server gets it as the date of the file.
+     */
+    public var takenMs: Int64?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(localIdentifier: String, name: String, mimeType: String?, modifiedMs: Int64? = nil, sizeBytes: UInt64? = nil) {
+    public init(localIdentifier: String, name: String, mimeType: String?, modifiedMs: Int64? = nil, sizeBytes: UInt64? = nil, 
+        /**
+         * When the picture was taken, in milliseconds; the server gets it as the date of the file.
+         */takenMs: Int64? = nil) {
         self.localIdentifier = localIdentifier
         self.name = name
         self.mimeType = mimeType
         self.modifiedMs = modifiedMs
         self.sizeBytes = sizeBytes
+        self.takenMs = takenMs
     }
 
     
@@ -21133,7 +21141,8 @@ public struct FfiConverterTypeAssetData: FfiConverterRustBuffer {
                 name: FfiConverterString.read(from: &buf), 
                 mimeType: FfiConverterOptionString.read(from: &buf), 
                 modifiedMs: FfiConverterOptionInt64.read(from: &buf), 
-                sizeBytes: FfiConverterOptionUInt64.read(from: &buf)
+                sizeBytes: FfiConverterOptionUInt64.read(from: &buf), 
+                takenMs: FfiConverterOptionInt64.read(from: &buf)
         )
     }
 
@@ -21143,6 +21152,7 @@ public struct FfiConverterTypeAssetData: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.mimeType, into: &buf)
         FfiConverterOptionInt64.write(value.modifiedMs, into: &buf)
         FfiConverterOptionUInt64.write(value.sizeBytes, into: &buf)
+        FfiConverterOptionInt64.write(value.takenMs, into: &buf)
     }
 }
 
