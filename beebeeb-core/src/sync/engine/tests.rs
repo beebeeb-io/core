@@ -672,3 +672,77 @@ fn store_backed_single_op_reads_one_row_in_a_40k_vault() {
     assert_eq!(engine.lookup_node(target).unwrap().unwrap().name, "renamed.txt");
     assert_eq!(rows_read.load(Ordering::Relaxed), 2);
 }
+
+/// Applies one `file_update` with `payload` to an engine that holds only `known`, and gives the node after it.
+fn after_update(known: TreeNode, mut payload: Value) -> TreeNode {
+    let id = known.id;
+    let mut engine = SyncEngine::new("dev-1".into());
+    engine
+        .apply_complete_snapshot(CompleteSnapshot::new(vec![known], SyncPosition::new(1, 1)).unwrap())
+        .unwrap();
+    payload["id"] = json!(id.to_string());
+    payload["version_number"] = json!(2);
+
+    let event = engine
+        .apply_remote_op(RemoteOp::from_authenticated_session(op(2, "file_update", payload)))
+        .unwrap();
+
+    let updated = engine.get_node(id).unwrap().clone();
+    assert_eq!(updated.version_number, 2);
+    let Some(SyncEvent::FileUpdated { node: reported }) = event else {
+        panic!("a new version is reported as an update");
+    };
+    assert_eq!(reported.name, updated.name);
+    assert_eq!(reported.name_encrypted, updated.name_encrypted);
+    updated
+}
+
+#[test]
+fn a_new_version_brings_its_sealed_name() {
+    let updated = after_update(
+        node(Uuid::new_v4(), "report.txt", None, false),
+        json!({"name_encrypted": "sealed-again", "name": "report.txt"}),
+    );
+
+    assert_eq!(updated.name_encrypted, "sealed-again");
+    assert_eq!(updated.name, "report.txt");
+    assert!(!updated.name_undecryptable);
+}
+
+#[test]
+fn a_new_version_keeps_a_name_changed_on_this_side() {
+    let mut known = node(Uuid::new_v4(), "report.txt", None, false);
+    known.name = "report (2).txt".into();
+
+    let updated = after_update(known, json!({"name_encrypted": "sealed-again", "name": "report.txt"}));
+
+    assert_eq!(updated.name_encrypted, "sealed-again");
+    assert_eq!(updated.name, "report (2).txt");
+}
+
+#[test]
+fn a_new_version_that_opens_fills_in_a_name_that_did_not() {
+    let mut known = node(Uuid::new_v4(), "", None, false);
+    known.name_undecryptable = true;
+
+    let updated = after_update(known, json!({"name_encrypted": "sealed-again", "name": "report.txt"}));
+
+    assert_eq!(updated.name_encrypted, "sealed-again");
+    assert_eq!(updated.name, "report.txt");
+    assert!(!updated.name_undecryptable);
+}
+
+#[test]
+fn a_new_version_without_a_readable_name_changes_no_name() {
+    for payload in [
+        json!({}),
+        json!({"name_encrypted": "sealed-again"}),
+        json!({"name_encrypted": "sealed-again", "name_undecryptable": true}),
+    ] {
+        let updated = after_update(node(Uuid::new_v4(), "report.txt", None, false), payload);
+
+        assert_eq!(updated.name_encrypted, "enc:report.txt");
+        assert_eq!(updated.name, "report.txt");
+        assert!(!updated.name_undecryptable);
+    }
+}

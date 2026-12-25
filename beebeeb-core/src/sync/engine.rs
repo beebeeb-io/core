@@ -669,6 +669,23 @@ impl SyncEngine {
             }
             node.version_number = version as i32;
         }
+        // A new version brings the sealed name it was stored with. It is taken only when the layer
+        // above opened it. The readable name stays: it may have been changed on this side, and a
+        // rename has an event of its own. Only a name that did not open is filled in.
+        let name_undecryptable = payload
+            .get("name_undecryptable")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if !name_undecryptable
+            && let (Some(name_encrypted), Some(name)) =
+                (string_field(payload, "name_encrypted"), string_field(payload, "name"))
+        {
+            node.name_encrypted = name_encrypted;
+            if node.name_undecryptable {
+                node.name = name;
+                node.name_undecryptable = false;
+            }
+        }
         if let Some(hash) = string_field(payload, "content_hash") {
             node.content_hash = Some(hash);
         }
