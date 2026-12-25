@@ -16,7 +16,7 @@
 //! An item somebody else added elsewhere and that is moved in goes by the owner's own copy of its key.
 //! A file that came through a file request has no key to send, and nothing waits for it.
 
-use std::collections::HashSet;
+use std::{collections::HashSet, sync::atomic::Ordering};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use beebeeb_api::{
@@ -75,6 +75,9 @@ pub(super) struct PendingKey {
     pub(super) shown: HashSet<String>,
     #[serde(default)]
     pub(super) waits: u32,
+    /// When it last waited for its folder to be converted: the week starts again from there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    converting_at: Option<i64>,
 }
 
 impl PendingKey {
@@ -93,6 +96,7 @@ impl PendingKey {
             is_folder,
             shown: HashSet::new(),
             waits: 0,
+            converting_at: None,
         }
     }
 }
@@ -280,6 +284,8 @@ impl Client {
         let Ok(mut store) = store.lock() else {
             return;
         };
+        // A run that has one of them now sees this, and asks again instead of putting it off.
+        self.conversions.fetch_add(1, Ordering::AcqRel);
         let now_ms = chrono::Utc::now().timestamp_millis();
         for transfer in store.transfers(Some(PUBLISH_KIND)).unwrap_or_default() {
             if transfer.state != TransferState::Queued {
@@ -292,6 +298,7 @@ impl Client {
                 continue;
             }
             pending.waits = 0;
+            pending.converting_at = pending.converting_at.map(|_| now_ms);
             if let Ok(payload) = serde_json::to_vec(&pending) {
                 // The folder is converted: a store that cannot be written only leaves the key its wait.
                 let _ = store.wake_transfer(transfer.id, &payload, now_ms);
@@ -385,14 +392,20 @@ impl UploadService {
         // The rest of what waits for a folder that must be converted first is put off without a
         // request, and takes no turn from the keys of another folder.
         let mut unconverted = HashSet::new();
+        let mut conversions = self.client.conversions.load(Ordering::Acquire);
         let mut tries = 0;
         while tries < limit {
-            let claimed = self
-                .store
-                .lock()
-                .map_err(|_| UploadServiceError::State)?
-                .claim_transfer_kind(PUBLISH_KIND, turn_ms, lease_until)
-                .map_err(|_| UploadServiceError::State)?;
+            let claimed = {
+                let mut store = self.store.lock().map_err(|_| UploadServiceError::State)?;
+                let converted = self.client.conversions.load(Ordering::Acquire);
+                if converted != conversions {
+                    conversions = converted;
+                    unconverted.clear();
+                }
+                store
+                    .claim_transfer_kind(PUBLISH_KIND, turn_ms, lease_until)
+                    .map_err(|_| UploadServiceError::State)?
+            };
             let Some(transfer) = claimed else {
                 break;
             };
@@ -433,19 +446,37 @@ impl UploadService {
             let stops = passes.is_some() || signed_out;
             // Given up only after a try the server answered: a phone that was off for a week, or
             // that met a busy server or an ended session, has not tried yet. One that only waits for
-            // its folder to be converted is not given up: it ends when the folder is not shared any more.
-            let expired = !stops && !must_convert && now_ms.saturating_sub(transfer.created_at) >= PUBLISH_FOR_MS;
-            // Read again: a move may have changed what it is for in the meantime.
+            // its folder to be converted is not given up: it ends when the folder is not shared any more,
+            // and its week starts when that wait is over.
+            // The entry is read again: a move may have changed what it is for in the meantime.
             let pending = store
                 .transfer(transfer.id)
                 .map_err(|_| UploadServiceError::State)?
                 .and_then(|transfer| serde_json::from_slice::<PendingKey>(&transfer.payload).ok());
+            let converting_at = pending.as_ref().and_then(|pending| pending.converting_at);
+            let since = converting_at.map_or(transfer.created_at, |at| at.max(transfer.created_at));
+            let expired = !stops && !must_convert && now_ms.saturating_sub(since) >= PUBLISH_FOR_MS;
             let Some(mut pending) = pending.filter(|_| !expired) else {
                 store
                     .mark_transfer_failed(transfer.id, "the key was not published", now_ms)
                     .map_err(|_| UploadServiceError::State)?;
                 continue;
             };
+            if must_convert {
+                pending.converting_at = Some(now_ms);
+            }
+            // Converted during this try: the answer is an old one, and it is asked for again.
+            if must_convert && self.client.conversions.load(Ordering::Acquire) != conversions {
+                pending.waits = 0;
+                let payload = serde_json::to_vec(&pending).map_err(|_| UploadServiceError::State)?;
+                store
+                    .update_transfer_payload(transfer.id, &payload, now_ms)
+                    .map_err(|_| UploadServiceError::State)?;
+                store
+                    .release_transfer(transfer.id, now_ms)
+                    .map_err(|_| UploadServiceError::State)?;
+                continue;
+            }
             let after_ms = wait_ms(pending.waits, passes.flatten(), FIRST_WAIT_MS, LONGEST_WAIT_MS);
             pending.waits = pending.waits.saturating_add(1);
             let payload = serde_json::to_vec(&pending).map_err(|_| UploadServiceError::State)?;
