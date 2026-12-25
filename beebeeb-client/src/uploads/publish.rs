@@ -21,7 +21,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use beebeeb_api::{
     ApiError,
     routes::{
-        files::{self as files_api, FileEntry, ListResponse},
+        files::{self as files_api, FileEntry},
         folder_links, invites, shared_folders,
     },
 };
@@ -531,10 +531,11 @@ impl UploadService {
         while let Some(folder) = folders.pop() {
             let mut cursor: Option<String> = None;
             loop {
-                let endpoint = files_api::list_page(Some(&folder), false, cursor.as_deref(), Some(LIST_PAGE));
-                let page: ListResponse = self
+                let page = self
                     .client
-                    .execute_for_generation(&endpoint, &(), root.generation)
+                    .list_rows(Some(root.generation), LIST_PAGE, |rows| {
+                        files_api::list_page(Some(&folder), false, cursor.as_deref(), Some(rows))
+                    })
                     .await?;
                 for row in page.files.iter().filter(|row| shown.contains(&row.id)) {
                     if !self.is_shown(row, &folder)? {

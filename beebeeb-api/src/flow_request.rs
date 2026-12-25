@@ -9,7 +9,10 @@ use beebeeb_core::auth_flow::{self, HttpRequest, HttpResponse, RequestAuth};
 use serde_json::Value;
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::{Answer, ApiError, Endpoint, Method, Request, RequestBuilder, endpoint::enforce_limit};
+use crate::{
+    Answer, ApiError, Endpoint, Method, Request, RequestBuilder,
+    endpoint::{FILE_LIST_RESPONSE_LIMIT, enforce_limit},
+};
 
 /// One request of a core flow, ready for a transport.
 pub struct FlowRequest {
@@ -35,7 +38,11 @@ impl FlowRequest {
         };
         let form = auth_flow::account_signin::form_body(&request);
         let body = request.body.take();
+        let lists_files = method == Method::Get && request.path.starts_with("/api/v1/files?");
         let mut endpoint = Endpoint::new(method, std::mem::take(&mut request.path), body.is_some());
+        if lists_files {
+            endpoint = endpoint.limits(0, FILE_LIST_RESPONSE_LIMIT);
+        }
         if request.auth == RequestAuth::None {
             endpoint = endpoint.public();
         }

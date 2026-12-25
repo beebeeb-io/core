@@ -63,13 +63,15 @@ impl UploadService {
                 if self.client.row_is_special(&file_id) {
                     return Err(UploadServiceError::Encryption);
                 }
-                self.client
-                    .check_backup_row(
-                        crate::backup_guard::Rule::App,
-                        &row,
-                        beebeeb_core::backup::Mutation::Write,
-                    )
-                    .await?;
+                if !record.own_backup {
+                    self.client
+                        .check_backup_row(
+                            crate::backup_guard::Rule::App,
+                            &row,
+                            beebeeb_core::backup::Mutation::Write,
+                        )
+                        .await?;
+                }
                 // The file may have been renamed while the upload waited: the new version
                 // carries the name it has now, not the one it was queued with.
                 if let Some(sealed) = row.name_encrypted
@@ -84,7 +86,9 @@ impl UploadService {
                     record.mime_type = current.mime_type;
                 }
             } else {
-                self.client.check_backup_create_in(record.parent_id.as_deref()).await?;
+                if !record.own_backup {
+                    self.client.check_backup_create_in(record.parent_id.as_deref()).await?;
+                }
             }
         }
         let preliminary_name = if let Some(replacement) = &record.replacement {

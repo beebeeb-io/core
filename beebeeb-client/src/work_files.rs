@@ -23,7 +23,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use beebeeb_api::routes::files::{self as api, FileEntry, ListResponse};
+use beebeeb_api::routes::files::{self as api, FileEntry};
 use beebeeb_core::backup::Mutation;
 use serde_json::Value;
 use tokio::time::Instant;
@@ -200,13 +200,11 @@ impl WorkFiles {
         if limit == 0 || limit > FILE_LIST_PAGE_CAP {
             return Err(FileServiceError::ListingTooLarge.into());
         }
-        let page: ListResponse = self
+        let page = self
             .client
-            .execute_for_generation(
-                &api::list_page(Some(&self.folder_id), false, cursor, Some(limit)),
-                &(),
-                self.generation,
-            )
+            .list_rows(Some(self.generation), limit, |rows| {
+                api::list_page(Some(&self.folder_id), false, cursor, Some(rows))
+            })
             .await?;
         self.work_call()?;
         if page.files.len() > usize::from(limit) {

@@ -23,6 +23,9 @@ pub struct BackupManifestRecord {
     pub size_bytes: Option<u64>,
 }
 
+/// The date of a record whose asset must count as changed ([`BackupManifest::mark_retryable`]).
+const UNKNOWN_MODIFIED_MS: i64 = -1;
+
 /// Whether `asset` changed on the device since `record` saw it: a side both
 /// know that differs.
 pub(super) fn asset_changed(record: &BackupManifestRecord, asset: &Asset) -> bool {
@@ -96,6 +99,12 @@ impl BackupManifestStore for MemoryBackupManifestStore {
 pub struct BackupManifest {
     entries: Arc<Mutex<BTreeMap<String, BackupManifestRecord>>>,
     pass: Arc<Mutex<BackupPassState>>,
+    /// The date and size a record had before a replacement upload replaced
+    /// them at queue time, so a failed or cancelled upload puts them back.
+    previous: Arc<Mutex<BTreeMap<String, (Option<i64>, Option<u64>)>>>,
+    /// Assets whose last queued upload was a new file (not a replacement), so
+    /// a failed upload with no row yet is retried as a new file.
+    queued_new: Arc<Mutex<BTreeSet<String>>>,
     persistence: Arc<dyn BackupManifestStore>,
 }
 
@@ -110,6 +119,8 @@ impl BackupManifest {
         Ok(Self {
             entries: Arc::new(Mutex::new(entries)),
             pass: Arc::new(Mutex::new(pass)),
+            previous: Arc::new(Mutex::new(BTreeMap::new())),
+            queued_new: Arc::new(Mutex::new(BTreeSet::new())),
             persistence,
         })
     }
@@ -142,10 +153,12 @@ impl BackupManifest {
         let mut entries = self.entries.lock().map_err(|_| BackupError::State)?;
         let before = entries.len();
         entries.retain(|_, entry| entry.state != BackupCopyState::Queued);
-        if entries.len() == before {
-            return Ok(());
+        if entries.len() != before {
+            self.persist(&entries)?;
         }
-        self.persist(&entries)
+        self.previous.lock().map_err(|_| BackupError::State)?.clear();
+        self.queued_new.lock().map_err(|_| BackupError::State)?.clear();
+        Ok(())
     }
 
     /// "Back up again": forget every record, so the backup starts fresh. A
@@ -154,28 +167,137 @@ impl BackupManifest {
     pub(super) fn forget_all(&self) -> Result<(), BackupError> {
         let mut entries = self.entries.lock().map_err(|_| BackupError::State)?;
         entries.clear();
-        self.persist(&entries)
+        self.persist(&entries)?;
+        self.previous.lock().map_err(|_| BackupError::State)?.clear();
+        self.queued_new.lock().map_err(|_| BackupError::State)?.clear();
+        Ok(())
     }
 
     /// Record a copy's state. The record keeps what it last saw of the asset;
     /// [`Self::remember_asset`] records that too.
     pub fn remember(&self, local_identifier: &str, file_id: &str, state: BackupCopyState) -> Result<(), BackupError> {
-        self.record(local_identifier, file_id, state, None)
+        self.record(local_identifier, file_id, state, None)?;
+        if state == BackupCopyState::Active {
+            self.previous.lock().map_err(|_| BackupError::State)?.remove(local_identifier);
+            self.queued_new.lock().map_err(|_| BackupError::State)?.remove(local_identifier);
+        }
+        Ok(())
     }
 
-    /// Record a copy's state, with the asset as the pass sees it now.
+    /// Record a copy's state from the server's check (`mapped`). The date and
+    /// size a record already has are kept; only a side a record does not know
+    /// yet takes the asset as its baseline.
     pub(crate) fn remember_asset(
         &self,
         asset: &Asset,
         file_id: &str,
         state: BackupCopyState,
     ) -> Result<(), BackupError> {
-        self.record(
+        let mut entries = self.entries.lock().map_err(|_| BackupError::State)?;
+        let existing = entries.get(&asset.local_identifier);
+        let (modified_ms, size_bytes, retry_count, file_id) = match existing {
+            Some(entry) => (
+                entry.modified_ms.or(asset.modified_ms),
+                entry.size_bytes.or(asset.size_bytes),
+                if state == BackupCopyState::Active {
+                    0
+                } else {
+                    entry.retry_count
+                },
+                if entry.file_id == file_id {
+                    entry.file_id.clone()
+                } else {
+                    file_id.to_owned()
+                },
+            ),
+            None => (
+                asset.modified_ms,
+                asset.size_bytes,
+                0,
+                file_id.to_owned(),
+            ),
+        };
+        entries.insert(
+            asset.local_identifier.clone(),
+            BackupManifestRecord {
+                local_identifier: asset.local_identifier.clone(),
+                file_id,
+                state,
+                local_present: true,
+                retry_count,
+                modified_ms,
+                size_bytes,
+            },
+        );
+        self.persist(&entries)?;
+        if state == BackupCopyState::Active {
+            self.previous
+                .lock()
+                .map_err(|_| BackupError::State)?
+                .remove(&asset.local_identifier);
+            self.queued_new
+                .lock()
+                .map_err(|_| BackupError::State)?
+                .remove(&asset.local_identifier);
+        }
+        Ok(())
+    }
+
+    /// Record a queued upload with the asset as the pass sees it now. The
+    /// record's earlier date and size stay aside, to put back when the upload
+    /// fails or is cancelled.
+    pub(super) fn remember_queued_asset(
+        &self,
+        asset: &Asset,
+        file_id: &str,
+        replacement: bool,
+    ) -> Result<(), BackupError> {
+        let previous = {
+            let entries = self.entries.lock().map_err(|_| BackupError::State)?;
+            entries.get(&asset.local_identifier).map_or((None, None), |entry| {
+                (entry.modified_ms, entry.size_bytes)
+            })
+        };
+        self.previous
+            .lock()
+            .map_err(|_| BackupError::State)?
+            .insert(asset.local_identifier.clone(), previous);
+        self.queued_new
+            .lock()
+            .map_err(|_| BackupError::State)?
+            .insert(asset.local_identifier.clone());
+        if replacement {
+            self.queued_new
+                .lock()
+                .map_err(|_| BackupError::State)?
+                .remove(&asset.local_identifier);
+        }
+        let result = self.record(
             &asset.local_identifier,
             file_id,
-            state,
+            BackupCopyState::Queued,
             Some((asset.modified_ms, asset.size_bytes)),
-        )
+        );
+        if result.is_err() {
+            let _ = self
+                .previous
+                .lock()
+                .map(|mut queued| queued.remove(&asset.local_identifier));
+            let _ = self
+                .queued_new
+                .lock()
+                .map(|mut queued| queued.remove(&asset.local_identifier));
+        }
+        result
+    }
+
+    /// Whether the last upload queued for the asset was a new file, so a 404
+    /// at its file id means there is no copy yet.
+    pub(super) fn last_upload_was_new(&self, local_identifier: &str) -> bool {
+        self.queued_new
+            .lock()
+            .map(|queued| queued.contains(local_identifier))
+            .unwrap_or(false)
     }
 
     fn record(
@@ -207,6 +329,17 @@ impl BackupManifest {
             },
         );
         self.persist(&entries)
+    }
+
+    /// Whether the asset goes up as a new version of its copy: the record is
+    /// `Active` (or `UploadFailed`, with the server's copy still there) and
+    /// the asset changed since the record saw it.
+    pub(super) fn needs_replacement(&self, asset: &Asset) -> Result<bool, BackupError> {
+        let entries = self.entries.lock().map_err(|_| BackupError::State)?;
+        Ok(entries.get(&asset.local_identifier).is_some_and(|entry| {
+            matches!(entry.state, BackupCopyState::Active | BackupCopyState::UploadFailed)
+                && asset_changed(entry, asset)
+        }))
     }
 
     /// Whether a pass may consider `asset` for an upload: it has no record,
@@ -269,7 +402,10 @@ impl BackupManifest {
         {
             entry.state = BackupCopyState::RemovedElsewhere;
         }
-        self.persist(&entries)
+        self.persist(&entries)?;
+        self.previous.lock().map_err(|_| BackupError::State)?.remove(local_identifier);
+        self.queued_new.lock().map_err(|_| BackupError::State)?.remove(local_identifier);
+        Ok(())
     }
 
     pub fn copy_state(&self, local_identifier: &str) -> Option<BackupCopyState> {
@@ -311,6 +447,7 @@ impl BackupManifest {
 
     pub(super) fn mark_retryable(&self, local_identifier: &str, file_id: &str) -> Result<(), BackupError> {
         let mut entries = self.entries.lock().map_err(|_| BackupError::State)?;
+        let previous = self.previous.lock().map_err(|_| BackupError::State)?.remove(local_identifier);
         let entry = entries
             .entry(local_identifier.to_owned())
             .or_insert_with(|| BackupManifestRecord {
@@ -323,6 +460,17 @@ impl BackupManifest {
                 size_bytes: None,
             });
         entry.file_id = file_id.to_owned();
+        match previous {
+            Some((modified_ms, size_bytes)) => {
+                entry.modified_ms = modified_ms;
+                entry.size_bytes = size_bytes;
+            }
+            // The app started again since the upload was queued, so what the
+            // server's copy was made from is not known any more. A date no
+            // asset has makes the next pass look at the copy itself: there,
+            // the asset goes up as its new version; not there, as a new file.
+            None => entry.modified_ms = entry.modified_ms.map(|_| UNKNOWN_MODIFIED_MS),
+        }
         entry.state = BackupCopyState::UploadFailed;
         entry.retry_count = entry.retry_count.saturating_add(1);
         self.persist(&entries)
@@ -333,19 +481,30 @@ impl BackupManifest {
     /// then: only a change after the removal brings it back (rule 11).
     pub(super) fn update_copy_state(&self, file_id: &str, state: BackupCopyState) -> Result<(), BackupError> {
         let mut entries = self.entries.lock().map_err(|_| BackupError::State)?;
+        let mut removed_id = None;
         if let Some(entry) = entries.values_mut().find(|entry| entry.file_id == file_id) {
             if state.removed() && !entry.state.removed() {
                 entry.modified_ms = None;
                 entry.size_bytes = None;
+                removed_id = Some(entry.local_identifier.clone());
             }
             entry.state = state;
+            if state == BackupCopyState::Active {
+                self.queued_new.lock().map_err(|_| BackupError::State)?.remove(&entry.local_identifier);
+            }
         }
-        self.persist(&entries)
+        let result = self.persist(&entries);
+        if let Some(removed_id) = removed_id {
+            self.previous.lock().map_err(|_| BackupError::State)?.remove(&removed_id);
+        }
+        result
     }
 
     pub fn clear(&self) -> Result<(), BackupError> {
         self.entries.lock().map_err(|_| BackupError::State)?.clear();
         *self.pass.lock().map_err(|_| BackupError::State)? = BackupPassState::default();
+        self.previous.lock().map_err(|_| BackupError::State)?.clear();
+        self.queued_new.lock().map_err(|_| BackupError::State)?.clear();
         self.persistence.clear()?;
         Ok(())
     }
@@ -362,6 +521,8 @@ impl Default for BackupManifest {
         Self {
             entries: Arc::new(Mutex::new(BTreeMap::new())),
             pass: Arc::new(Mutex::new(BackupPassState::default())),
+            previous: Arc::new(Mutex::new(BTreeMap::new())),
+            queued_new: Arc::new(Mutex::new(BTreeSet::new())),
             persistence: Arc::new(MemoryBackupManifestStore::default()),
         }
     }

@@ -8,6 +8,8 @@ use crate::{Answer, ApiError, Header, Method, Request, RequestBuilder, request::
 
 const DEFAULT_REQUEST_LIMIT: usize = 1024 * 1024;
 const DEFAULT_RESPONSE_LIMIT: usize = 4 * 1024 * 1024;
+/// A file list: the row of a picture holds its thumbnail.
+pub(crate) const FILE_LIST_RESPONSE_LIMIT: usize = 16 * 1024 * 1024;
 
 /// A typed JSON endpoint.
 pub struct Endpoint<Req, Res> {

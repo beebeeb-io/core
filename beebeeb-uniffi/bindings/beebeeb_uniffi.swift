@@ -30678,6 +30678,11 @@ public struct UploadEnqueueData: Equatable, Hashable {
      * folder above it. The file's key goes to its members only when this says so.
      */
     public var sharedFolderId: String?
+    /**
+     * The app's own contacts or calendar backup: the upload is of Backups itself, so the
+     * guard for folders inside Backups is not asked. Only `CategoryBackup` sets this.
+     */
+    public var ownBackup: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -30685,12 +30690,17 @@ public struct UploadEnqueueData: Equatable, Hashable {
         /**
          * The shared folder the person was shown when they added the file: `parent_id` itself or a
          * folder above it. The file's key goes to its members only when this says so.
-         */sharedFolderId: String? = nil) {
+         */sharedFolderId: String? = nil, 
+        /**
+         * The app's own contacts or calendar backup: the upload is of Backups itself, so the
+         * guard for folders inside Backups is not asked. Only `CategoryBackup` sets this.
+         */ownBackup: Bool = false) {
         self.sourcePath = sourcePath
         self.name = name
         self.mimeType = mimeType
         self.parentId = parentId
         self.sharedFolderId = sharedFolderId
+        self.ownBackup = ownBackup
     }
 
     
@@ -30713,7 +30723,8 @@ public struct FfiConverterTypeUploadEnqueueData: FfiConverterRustBuffer {
                 name: FfiConverterString.read(from: &buf), 
                 mimeType: FfiConverterOptionString.read(from: &buf), 
                 parentId: FfiConverterOptionString.read(from: &buf), 
-                sharedFolderId: FfiConverterOptionString.read(from: &buf)
+                sharedFolderId: FfiConverterOptionString.read(from: &buf), 
+                ownBackup: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -30723,6 +30734,7 @@ public struct FfiConverterTypeUploadEnqueueData: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.mimeType, into: &buf)
         FfiConverterOptionString.write(value.parentId, into: &buf)
         FfiConverterOptionString.write(value.sharedFolderId, into: &buf)
+        FfiConverterBool.write(value.ownBackup, into: &buf)
     }
 }
 
@@ -30822,19 +30834,27 @@ public struct UploadReplacementData: Equatable, Hashable {
      */
     public var baseVersionNumber: Int32
     public var currentNameEncrypted: String
+    /**
+     * As [`UploadEnqueueData::own_backup`]: only `CategoryBackup` sets this.
+     */
+    public var ownBackup: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
     public init(sourcePath: String, name: String, mimeType: String?, fileId: String, 
         /**
          * The current version's number and `name_encrypted`, from `files().get`.
-         */baseVersionNumber: Int32, currentNameEncrypted: String) {
+         */baseVersionNumber: Int32, currentNameEncrypted: String, 
+        /**
+         * As [`UploadEnqueueData::own_backup`]: only `CategoryBackup` sets this.
+         */ownBackup: Bool = false) {
         self.sourcePath = sourcePath
         self.name = name
         self.mimeType = mimeType
         self.fileId = fileId
         self.baseVersionNumber = baseVersionNumber
         self.currentNameEncrypted = currentNameEncrypted
+        self.ownBackup = ownBackup
     }
 
     
@@ -30858,7 +30878,8 @@ public struct FfiConverterTypeUploadReplacementData: FfiConverterRustBuffer {
                 mimeType: FfiConverterOptionString.read(from: &buf), 
                 fileId: FfiConverterString.read(from: &buf), 
                 baseVersionNumber: FfiConverterInt32.read(from: &buf), 
-                currentNameEncrypted: FfiConverterString.read(from: &buf)
+                currentNameEncrypted: FfiConverterString.read(from: &buf), 
+                ownBackup: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -30869,6 +30890,7 @@ public struct FfiConverterTypeUploadReplacementData: FfiConverterRustBuffer {
         FfiConverterString.write(value.fileId, into: &buf)
         FfiConverterInt32.write(value.baseVersionNumber, into: &buf)
         FfiConverterString.write(value.currentNameEncrypted, into: &buf)
+        FfiConverterBool.write(value.ownBackup, into: &buf)
     }
 }
 

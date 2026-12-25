@@ -71,11 +71,9 @@ impl Client {
             return Err(FileServiceError::ShareEnded);
         };
         let listed = self
-            .execute_for_generation(
-                &api::list_shared_page(&root_id, &folder_id, cursor, limit),
-                &(),
-                generation,
-            )
+            .list_rows(Some(generation), limit, |rows| {
+                api::list_shared_page(&root_id, &folder_id, cursor, rows)
+            })
             .await;
         let mut answer = match listed {
             Err(error) if not_shared(&error) => {

@@ -178,6 +178,9 @@ pub struct Client {
     /// The sealed keys of rows that are not under the account key, for one account generation.
     #[cfg(any(feature = "files", feature = "store"))]
     pub(crate) row_keys: Mutex<crate::row_keys::RowKeyMemory>,
+    /// The most rows of a file list that fitted in one answer so far ([`Client::list_rows`]).
+    #[cfg(feature = "files")]
+    pub(crate) rows_at_once: std::sync::atomic::AtomicU16,
     /// Where a host's upload service keeps the keys that wait for the members of a shared folder.
     #[cfg(all(feature = "store", feature = "uploads"))]
     pub(crate) waiting_keys: Mutex<std::sync::Weak<Mutex<beebeeb_store::Store>>>,
@@ -270,6 +273,8 @@ impl Client {
             sealing: tokio::sync::Mutex::new(()),
             #[cfg(any(feature = "files", feature = "store"))]
             row_keys: Mutex::default(),
+            #[cfg(feature = "files")]
+            rows_at_once: std::sync::atomic::AtomicU16::new(u16::MAX),
             #[cfg(all(feature = "store", feature = "uploads"))]
             waiting_keys: Mutex::default(),
         })

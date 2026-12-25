@@ -603,6 +603,7 @@ impl FileServiceHandle {
             mime_type: file.mime_type,
             parent_id: file.parent_id,
             shared_folder_id,
+            own_backup: false,
         })?;
         let file_id = uploads
             .list()?
