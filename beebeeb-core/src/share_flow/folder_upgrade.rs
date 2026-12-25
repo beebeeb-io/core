@@ -5,6 +5,7 @@
 //! ```mermaid
 //! flowchart TD
 //!   S[FolderUpgrade::start] --> A[ancestor walk: GET /files/id]
+//!   S -->|this folder was seen with a record| C
 //!   A --> L[GET /shared-folders/id/legacy-keys]
 //!   L -->|rows| I[GET /shares/invites/sent]
 //!   I -->|an owner copy opens with proof| P[PUT /shared-folders/id/key with every row re-sealed]
@@ -22,7 +23,8 @@
 //!   or from the record another device stored; no key is made here;
 //! - every row is sealed again or nothing is sent: a row under another key may be one a member
 //!   still reads;
-//! - no upgrade of a folder that this device has seen with a custody record, or that lies below one.
+//! - no upgrade of a folder that this device has seen with a custody record, or that lies below one:
+//!   the first is only read again, and refused when the server has no record for it.
 use std::collections::BTreeSet;
 
 use serde_json::{Value, json};
@@ -140,7 +142,11 @@ impl FolderUpgrade {
             custody,
             stage: Stage::Done,
         };
-        let step = flow.ancestor_walk(flow.folder_id.clone(), 0)?;
+        let step = if flow.custody.has_seen(&flow.folder_id) {
+            flow.reread()
+        } else {
+            flow.ancestor_walk(flow.folder_id.clone(), 0)?
+        };
         Ok((flow, step))
     }
 
@@ -194,13 +200,22 @@ impl FolderUpgrade {
                 Err(refusal(&resp))
             }
             Stage::Reread => {
+                let seen = self.custody.has_seen(&self.folder_id);
+                // L7c: "no record" for a folder seen with one is a refusal, as in `FolderShare`.
+                if seen && (resp.status == 404 || body_code(&resp) == Some("not_found")) {
+                    return Err(ShareFlowError::FolderKeysUnavailable);
+                }
                 require_ok(&resp)?;
                 let blob = resp
                     .body
                     .get("owner_wrapped_folder_key")
                     .and_then(Value::as_str)
                     .filter(|b| !b.is_empty())
-                    .ok_or(ShareFlowError::Server { status: 409 })?;
+                    .ok_or(if seen {
+                        ShareFlowError::FolderKeysUnavailable
+                    } else {
+                        ShareFlowError::Server { status: 409 }
+                    })?;
                 let bytes = b64_decode(blob)?;
                 if bytes.len() != super::WRAPPED_KEY_LEN {
                     return Err(ShareFlowError::Crypto);

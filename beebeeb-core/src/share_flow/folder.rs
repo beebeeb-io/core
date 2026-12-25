@@ -31,10 +31,9 @@
 //! - only an authentication failure of the purpose-bound owner copy falls through to the legacy
 //!   proof; any other failure aborts.
 //!
-//! Deviation from web, by design: a folder that needs the custody upgrade (it has active flag-off
-//! invites and no custody record, shared folders on) is refused with
-//! [`ShareFlowError::FolderNeedsUpgrade`]; web runs the upgrade (`folder-custody-upgrade.ts`), which
-//! is not ported. Web takes the same refusal when its upgrade runner is absent. Nothing is written.
+//! A folder that needs the custody upgrade (it has active flag-off invites and no custody record,
+//! shared folders on) is refused with [`ShareFlowError::FolderNeedsUpgrade`] and nothing is written:
+//! the host runs [`super::folder_upgrade::FolderUpgrade`] and starts this flow again.
 //!
 //! A host with a tree of its own names the rows it shows ([`FolderShare::take_only`]): only those
 //! get a key, whatever else the server lists. A file that came through a file request gets none there

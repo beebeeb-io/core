@@ -28,7 +28,7 @@ fn resp(status: u16, body: Value) -> HttpResponse {
 }
 
 fn conflict(code: &str) -> HttpResponse {
-    resp(409, json!({ "code": code }))
+    resp(409, json!({ "error": code, "message": "" }))
 }
 
 fn sent(step: UpgradeStep) -> (Method, String, Option<Value>) {
@@ -279,10 +279,6 @@ fn too_many_rows_and_other_answers_are_errors() {
 #[test]
 fn a_folder_seen_with_a_record_above_it_refuses() {
     let seen = |id: &str| CustodyMemory::new([id.to_owned()], false);
-    assert_eq!(
-        FolderUpgrade::start(FOLDER, &master(), seen(FOLDER)).unwrap_err(),
-        ShareFlowError::FolderKeysUnavailable
-    );
     let (mut flow, step) = FolderUpgrade::start(FOLDER, &master(), seen(PARENT)).unwrap();
     assert_eq!(sent(step).1, format!("/api/v1/files/{FOLDER}"));
     assert_eq!(
@@ -292,6 +288,36 @@ fn a_folder_seen_with_a_record_above_it_refuses() {
     // Nothing seen on the way up: the rows are listed.
     let (mut flow, _) = FolderUpgrade::start(FOLDER, &master(), seen(CHILD_DIR)).unwrap();
     assert_lists_rows(flow.on_response(resp(200, json!({ "parent_id": null }))).unwrap());
+}
+
+#[test]
+fn a_folder_seen_with_a_record_is_only_read_again() {
+    let theirs = key(7);
+    for memory in [
+        CustodyMemory::new([FOLDER.to_owned()], false),
+        CustodyMemory::new([], true),
+    ] {
+        let start = || {
+            let (flow, step) = FolderUpgrade::start(FOLDER, &master(), memory.clone()).unwrap();
+            let (method, path, _) = sent(step);
+            assert_eq!(
+                (method, path),
+                (Method::Get, format!("/api/v1/shared-folders/{FOLDER}"))
+            );
+            flow
+        };
+        let (folder_key, seen) = done(start().on_response(resp(200, record(&theirs))).unwrap());
+        assert_eq!((folder_key.as_bytes(), seen.as_str()), (theirs.as_bytes(), FOLDER));
+        for none in [
+            resp(404, json!({ "error": "not_found" })),
+            resp(200, json!({ "owner_wrapped_folder_key": null })),
+        ] {
+            assert_eq!(
+                start().on_response(none).unwrap_err(),
+                ShareFlowError::FolderKeysUnavailable
+            );
+        }
+    }
 }
 
 #[test]
