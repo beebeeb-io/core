@@ -920,6 +920,13 @@ fn is_previewable_by_extension(filename: String) -> bool {
     beebeeb_core::media::is_previewable_by_extension(&filename)
 }
 
+/// The day the photo or video at `path` was taken, in milliseconds since 1970: from the file, else from `name`.
+/// `None` when neither says so.
+#[uniffi::export]
+pub fn taken_day_of_file(path: String, name: String) -> Option<i64> {
+    beebeeb_core::taken_day::of_file(std::path::Path::new(&path), &name)
+}
+
 // ---------------------------------------------------------------------------
 // Master key
 // ---------------------------------------------------------------------------

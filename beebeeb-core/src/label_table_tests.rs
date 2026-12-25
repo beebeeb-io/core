@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use crate::{
     app_pin, backup, chunk_stream, cli_auth, client_meta, device_link, device_seal, encrypt, file_request,
     folder_digest, folder_key, item_id, kdf, key_entry, key_proof, local_seal, pair_kdf, passkey, passkey_seal,
-    password_wrap, photo_preview, product_keys, recovery, screen_lock, transfer,
+    password_wrap, photo_days, photo_preview, product_keys, recovery, screen_lock, transfer,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -517,6 +517,19 @@ const LABELS: &[Label] = &[
         Slot::Aad,
         "the per-file scratch key",
     ),
+    // the list of days a browser keeps for Photos
+    label(
+        "photo_days::PHOTO_DAYS_KEY_LABEL",
+        photo_days::PHOTO_DAYS_KEY_LABEL,
+        Slot::InfoWithId,
+        "account key; || account id (a local key, never a file key)",
+    ),
+    label(
+        "photo_days::PHOTO_DAYS_AAD_LABEL",
+        photo_days::PHOTO_DAYS_AAD_LABEL,
+        Slot::Aad,
+        "the key of the list of days",
+    ),
     // passkey vault (B15; web's format, repos/web/src/lib/passkey-vault.ts)
     label(
         "passkey::VAULT_WRAP_INFO",
@@ -759,7 +772,7 @@ fn find(name: &str) -> &'static Label {
 
 #[test]
 fn every_label_is_distinct_and_no_id_carrying_info_is_a_prefix_of_another_info() {
-    assert_eq!(LABELS.len(), 89, "a label was added or removed: review the slot rules");
+    assert_eq!(LABELS.len(), 91, "a label was added or removed: review the slot rules");
     for (i, a) in LABELS.iter().enumerate() {
         assert!(!a.with.is_empty());
         for b in &LABELS[i + 1..] {
