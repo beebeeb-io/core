@@ -82,6 +82,7 @@ struct Folder {
     record: Option<String>,
     is_shared: bool,
     must_convert: bool,
+    links_off: bool,
 }
 
 /// A file this account added to a folder it shares, whose key waits to be published.
@@ -153,6 +154,9 @@ fn folder_server(shared: String, row: Value, folder: Arc<Mutex<Folder>>) -> Rout
                 Some(record) => (200, json!({"owner_wrapped_folder_key": record})),
                 None => (404, json!({"error": "not_found"})),
             },
+            (Method::Get, path) if path.starts_with("/api/v1/shares/folder-links") && folder.links_off => {
+                (501, json!({"error": "not_implemented"}))
+            }
             (Method::Get, path) if path.starts_with("/api/v1/shares/folder-links") => (200, json!({"links": []})),
             (Method::Get, "/api/v1/shares/invites/sent") => {
                 let status = if folder.is_shared { "approved" } else { "denied" };
@@ -213,4 +217,53 @@ async fn a_folder_that_is_not_shared_any_more_ends_the_entry() {
     waiting.service.publish_pending(NOW).await.unwrap();
     assert_eq!(waiting.state(), TransferState::Succeeded);
     assert!(waiting.sent().is_empty());
+}
+
+#[tokio::test]
+async fn a_folder_without_a_record_is_not_asked_for_links() {
+    for (is_shared, state) in [(true, TransferState::Queued), (false, TransferState::Succeeded)] {
+        let waiting = Waiting::new(Folder {
+            is_shared,
+            links_off: true,
+            ..Folder::default()
+        });
+        waiting.service.publish_pending(NOW).await.unwrap();
+        assert_eq!(waiting.state(), state);
+    }
+}
+
+/// The first says that the folder must be converted; the others are put off without a request.
+#[tokio::test]
+async fn keys_that_wait_for_a_conversion_take_no_turn_from_others() {
+    let waiting = Waiting::new(Folder {
+        is_shared: true,
+        ..Folder::default()
+    });
+    {
+        let mut store = waiting.service.store.lock().unwrap();
+        let first = store.transfers(Some(PUBLISH_KIND)).unwrap().remove(0);
+        let folder_id = serde_json::from_slice::<PendingKey>(&first.payload)
+            .unwrap()
+            .shared_folder_id;
+        for _ in 0..PUBLISH_PER_CALL + 5 {
+            let item = uuid::Uuid::new_v4().to_string();
+            enqueue(
+                &mut store,
+                &PendingKey::new(&item, &folder_id, &folder_id, Vec::new(), false),
+                NOW,
+            )
+            .unwrap();
+        }
+    }
+    waiting.service.publish_pending(NOW).await.unwrap();
+    // The item, the folder's record and the invites, once.
+    assert_eq!(waiting.server.routed().len(), 3);
+    let store = waiting.service.store.lock().unwrap();
+    for transfer in store.transfers(Some(PUBLISH_KIND)).unwrap() {
+        assert_eq!(transfer.state, TransferState::Queued);
+        assert_eq!(
+            serde_json::from_slice::<PendingKey>(&transfer.payload).unwrap().waits,
+            1
+        );
+    }
 }
