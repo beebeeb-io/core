@@ -5,7 +5,10 @@
 //! A received link is read and saved on a client of its own ([`Client::anonymous`]).
 
 use base64::Engine;
-use beebeeb_api::routes::{file_requests, folder_links, invites, shares};
+use beebeeb_api::{
+    ApiError,
+    routes::{file_requests, folder_links, invites, shares},
+};
 use beebeeb_core::{
     auth_flow::{HttpRequest, HttpResponse, Method, RequestAuth},
     contact_keys::normalize_email,
@@ -27,7 +30,7 @@ use beebeeb_core::{
 use serde_json::Value;
 
 use crate::contacts::{ContactServiceError, ContactTrust, PinnedPeer, observe_address_key};
-use crate::{Client, ClientError, SessionKey};
+use crate::{Client, ClientError, SessionKey, TransportError};
 
 /// The expiry a file request gets when its caller sets none. A link has no default: one created
 /// without `expires_in_hours` does not expire.
@@ -49,8 +52,8 @@ pub enum ShareServiceError {
     /// not, is under its sender's. It is not shared from here, and nothing was sent.
     #[error("the key of this item is not available to share it")]
     KeyUnavailable,
-    /// The app could not record that it saw a folder's custody record, so the request that would use
-    /// the folder's key was not sent.
+    /// The app could not record that it saw a folder's custody record, so no request that would use
+    /// the folder's key was sent after it. A conversion is stored on the server by then.
     #[error("the folder's custody could not be recorded on this device")]
     CustodyNotRecorded,
     /// The recipient's key could not be checked against the remembered one, so nothing was sealed.
@@ -676,7 +679,15 @@ impl Client {
                     if let Some(seen) = mark_custody_seen {
                         record_custody_seen(&seen)?;
                     }
-                    let response = self.execute_share_flow(request, generation).await?;
+                    let has_rows = request.path.starts_with("/api/v1/shared-folders/");
+                    let response = match self.execute_share_flow(request, generation).await {
+                        // More rows than one call of this client carries: as the server's own 413.
+                        Err(
+                            ClientError::Api(ApiError::RequestBodyTooLarge { .. } | ApiError::ResponseTooLarge { .. })
+                            | ClientError::Transport(TransportError::ResponseTooLarge),
+                        ) if has_rows => return Err(ShareFlowError::FolderTooLarge.into()),
+                        answer => answer?,
+                    };
                     step = flow.on_response(response)?;
                 }
                 UpgradeStep::Done { mark_custody_seen, .. } => {
@@ -754,7 +765,8 @@ impl Client {
                 record_custody_seen(&folder_id)?;
             }
             let response = self.execute_share_flow(request, generation).await?;
-            let full = response.status == 409 && response.body["code"] == "too_many_links";
+            let full = response.status == 409
+                && [&response.body["code"], &response.body["error"]].contains(&&Value::from("too_many_links"));
             step = match flow.on_response(response) {
                 Err(_) if full => return Err(ShareServiceError::TooManyLinks),
                 next => next?,

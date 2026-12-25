@@ -684,7 +684,7 @@ fn shared_earlier_server(log: Arc<Mutex<Vec<String>>>) -> RoutedTransport {
                 None => (404, json!({"error": "not_found"})),
             },
             (Method::Get, path) if path == format!("{folder_path}/legacy-keys") => match &*record {
-                Some(_) => (409, json!({"code": "custody_exists"})),
+                Some(_) => (409, json!({"error": "custody_exists", "message": ""})),
                 None => (
                     200,
                     json!({"keys": [{"file_id": CHILD, "encrypted_file_key": child, "is_folder": false}]}),
@@ -775,6 +775,14 @@ async fn a_folder_shared_by_an_earlier_invite_is_converted_and_noted() {
         .await
         .unwrap_err();
     assert!(matches!(error, ShareServiceError::CustodyNotRecorded), "{error:?}");
+
+    // A device that noted it reads the record and ends well too.
+    log.lock().unwrap().clear();
+    client
+        .convert_shared_folder(FOLDER, CustodyMemory::new([FOLDER.to_owned()], false), |_| Ok(()))
+        .await
+        .unwrap();
+    assert_eq!(*log.lock().unwrap(), [format!("Get /api/v1/shared-folders/{FOLDER}")]);
 }
 
 #[tokio::test]
