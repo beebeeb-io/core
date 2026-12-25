@@ -372,7 +372,7 @@ fn a_name_that_does_not_open_keeps_the_day_without_a_note() {
         },
     );
 
-    let kept = store.get_node(Uuid::from_u128(1)).unwrap().unwrap();
+    let kept = SyncStore::get_node(&store, Uuid::from_u128(1)).unwrap().unwrap();
     assert_eq!(kept.taken_ms, Some(DAY));
     assert!(store.sync_positions("day-lost:").unwrap().is_empty());
 }
