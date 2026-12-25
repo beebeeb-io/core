@@ -7,7 +7,11 @@ mod client;
 mod events;
 #[cfg(feature = "native-transport")]
 mod live;
+#[cfg(feature = "files")]
+mod owner_keys;
 mod products;
+#[cfg(any(feature = "files", feature = "store"))]
+mod row_keys;
 mod runtime;
 mod secrets;
 mod session;
@@ -109,5 +113,7 @@ mod tests_svc_shares;
 mod tests_svc_sync_names;
 #[cfg(test)]
 mod tests_svc_transfer;
+#[cfg(test)]
+mod tests_svc_upload_sender;
 #[cfg(test)]
 mod tests_svc_upload_source;

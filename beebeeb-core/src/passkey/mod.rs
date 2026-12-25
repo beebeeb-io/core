@@ -30,6 +30,7 @@ pub mod ceremony;
 pub mod flow;
 #[cfg(test)]
 mod tests;
+pub mod web_json;
 
 use aes_gcm::aead::{Aead, Payload};
 use aes_gcm::{Aes256Gcm, KeyInit, Nonce};

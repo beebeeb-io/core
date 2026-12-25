@@ -189,7 +189,7 @@ impl Approval {
     ///
     /// Eight characters that no Station code has are refused before anything is sent. So are any
     /// two groups of a code of 12, of which the server gets only the first 4: the other two groups
-    /// each hold such a character. Ask whether the new device is a Station before giving 8 here.
+    /// each hold such a character.
     pub fn from_typed(typed: &str) -> Result<(Self, HttpRequest), AuthFlowError> {
         let chars = wire::code_chars(typed);
         if !chars.chars().all(|c| c.is_ascii_alphanumeric()) {

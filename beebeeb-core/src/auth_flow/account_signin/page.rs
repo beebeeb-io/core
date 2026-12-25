@@ -17,7 +17,8 @@ pub(super) fn origin(given: Option<String>) -> Result<String, AuthFlowError> {
     }
 }
 
-fn is_origin(origin: &str) -> bool {
+/// Whether an app may name `origin` as a page of ours. The device request's QR is held against it too.
+pub(in crate::auth_flow) fn is_origin(origin: &str) -> bool {
     let Some((scheme, authority)) = origin.split_once("://") else {
         return false;
     };

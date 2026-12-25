@@ -19,6 +19,17 @@ pub(crate) fn validate_api_base(api_base: &str) -> Result<url::Url, TransportErr
     }
 }
 
+/// Whether `path` stays under `/api/v1/` exactly as written: nothing a URL parser would rewrite
+/// (dot segments, also percent-encoded, backslashes, tabs) and no fragment.
+pub(crate) fn is_api_path(path: &str) -> bool {
+    let route = path.split_once('?').map_or(path, |(route, _)| route);
+    route.starts_with("/api/v1/")
+        && !path.contains('#')
+        && url::Url::parse("https://localhost")
+            .and_then(|base| base.join(route))
+            .is_ok_and(|url| url.path() == route)
+}
+
 pub type TransportFuture<'a> = Pin<Box<dyn Future<Output = Result<Answer, TransportError>> + Send + 'a>>;
 pub type TransportStreamFuture<'a> = Pin<Box<dyn Future<Output = Result<StreamResponse, TransportError>> + Send + 'a>>;
 

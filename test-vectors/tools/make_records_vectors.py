@@ -186,7 +186,7 @@ def past(n):
     return [version_name(i) for i in range(n, 0, -1)]
 
 
-def record(n, name, counter, body, product="twofa", record_id=ID, whole=True, below=()):
+def record(n, name, counter, body, product="example", record_id=ID, whole=True, below=()):
     version = version_name(100 + n)
     plain = padded(frame(counter, DEVICE, body, b"".join(below), version))
     sealed = envelope(MASTER_KEY, product, record_id, nonce(n), plain)
@@ -213,18 +213,18 @@ def record(n, name, counter, body, product="twofa", record_id=ID, whole=True, be
     return row
 
 
-def refused(name, sealed, says="unreadable", product="twofa", record_id=ID):
+def refused(name, sealed, says="unreadable", product="example", record_id=ID):
     return {"name": name, "product": product, "id": record_id.hex(), "envelope": sealed.hex(), "says": says}
 
 
 def refusals():
     body = b"abc"
     good_frame = frame(5, DEVICE, body)
-    good = envelope(MASTER_KEY, "twofa", ID, nonce(1), padded(good_frame))
+    good = envelope(MASTER_KEY, "example", ID, nonce(1), padded(good_frame))
 
     def sealed(plain, n=2):
         assert len(plain) % PAD == 0
-        return envelope(MASTER_KEY, "twofa", ID, nonce(n), plain)
+        return envelope(MASTER_KEY, "example", ID, nonce(n), plain)
 
     def flipped(at):
         changed = bytearray(good)
@@ -244,7 +244,7 @@ def refusals():
     return [
         refused("another record", good, record_id=OTHER_ID),
         refused("another product", good, product="chat"),
-        refused("another master key", envelope(OTHER_MASTER_KEY, "twofa", ID, nonce(1), padded(good_frame))),
+        refused("another master key", envelope(OTHER_MASTER_KEY, "example", ID, nonce(1), padded(good_frame))),
         refused("a changed nonce", flipped(1)),
         refused("a changed ciphertext", flipped(25)),
         refused("a changed tag", flipped(len(good) - 1)),
@@ -279,7 +279,7 @@ def document():
         "body_pattern": "byte i is (i * 7 + 3) mod 251",
         "keys": [
             {"product": product, "key": records_key(MASTER_KEY, product).hex()}
-            for product in ("a", "chat", "twofa", "a-product-with-the-longest-name1")
+            for product in ("a", "chat", "example", "a-product-with-the-longest-name1")
         ],
         "records": [
             record(1, "a short body", 1, text),

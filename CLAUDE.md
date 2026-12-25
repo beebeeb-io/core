@@ -19,6 +19,7 @@ bash scripts/check-core-pins-documented.sh
 ## Crates
 
 - `beebeeb-core`: cryptography, file formats, key types, and pure rules.
+  `key_entry` is Pass's "Beebeeb Pass" item (the 12 words): Pass's bytes, never changed here alone.
 - `beebeeb-types`: shared types.
 - `beebeeb-api`: I/O-free typed API and account flows.
 - `beebeeb-client`: native transport, per-app sessions, and product services.
@@ -158,11 +159,12 @@ Secrets, input and bindings:
   `signup_web_only`); `signup_flow` is a separate sans-IO signup, and the server decides which client
   may run it.
 - `auth_flow` (the sans-IO flows in `beebeeb-core`): no plaintext-password step-up (`opaque_unavailable`
-  is an error, never `/auth/confirm`); `ksf_version` only from the server; a `ConfirmToken` is only ever
-  attached to its consuming request, never returned as a value in Rust; the approval payload is sealed
-  with `cli_auth::encrypt_for_requester` (HKDF form only). UniFFI/WASM hand the session token and the
-  confirm token on its consuming request to the platform transport by design
-  (`HttpRequest::confirm_token_header`, the field is crate-only); the device-approval master key crosses
+  is an error, never `/auth/confirm`); `ksf_version` only from the server; a `ConfirmToken` is good for
+  one request and used up by it: attached to that request, or taken once as its header value
+  (`ConfirmToken::into_header_value`, UniFFI `take_confirm_token`), never printed or kept; the approval
+  payload is sealed with `cli_auth::encrypt_for_requester` (HKDF form only). UniFFI/WASM hand the session
+  token and the confirm token to the platform transport by design (`HttpRequest::confirm_token_header`,
+  the field is crate-only); the device-approval master key crosses
   UniFFI only as a `MasterKeyHandle` (WASM: raw, its convention). Passkey add/remove take the password,
   never a token.
 - Shares have one implementation, `share_flow`: the native share calls (`beebeeb-client` `shares`) run its

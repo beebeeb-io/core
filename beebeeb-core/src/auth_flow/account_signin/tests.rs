@@ -816,10 +816,7 @@ fn no_callback_ends_a_sign_in_that_the_server_did_not_end() {
         panic!("no redirect")
     };
     let req = flow.finish_redirect(&to).unwrap();
-    assert!(matches!(
-        flow.finish_redirect(&to),
-        Err(AuthFlowError::InvalidInput(_))
-    ));
+    assert!(matches!(flow.finish_redirect(&to), Err(AuthFlowError::InvalidInput(_))));
     assert_signed_in(flow.on_token(relay.device(&req)));
 }
 
@@ -837,7 +834,10 @@ fn the_browser_goes_back_only_to_an_address_of_this_request() {
         assert!(ok(&format!("{base}?code=c&state={state}"), false), "{base}");
         assert!(ok(&format!("{base}?error=access_denied&state={state}"), true), "{base}");
         assert!(!ok(&format!("{base}?code=c&state={state}"), true), "{base}");
-        assert!(!ok(&format!("{base}?error=access_denied&state={state}"), false), "{base}");
+        assert!(
+            !ok(&format!("{base}?error=access_denied&state={state}"), false),
+            "{base}"
+        );
         assert!(!ok(&format!("{base}?code=&state={state}"), false), "{base}");
         assert!(!ok(&format!("{base}?code=c&state=AAAA"), false), "{base}");
         assert!(!ok(&format!("{base}?code=c"), false), "{base}");

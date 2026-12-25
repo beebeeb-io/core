@@ -22,9 +22,9 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use crate::{
-    backup, chunk_stream, cli_auth, client_meta, device_link, encrypt, file_request, folder_digest, folder_key,
-    item_id, kdf, key_proof, local_seal, pair_kdf, passkey, passkey_seal, password_wrap, product_keys, recovery,
-    screen_lock, transfer,
+    app_pin, backup, chunk_stream, cli_auth, client_meta, device_link, device_seal, encrypt, file_request,
+    folder_digest, folder_key, item_id, kdf, key_entry, key_proof, local_seal, pair_kdf, passkey, passkey_seal,
+    password_wrap, photo_preview, product_keys, recovery, screen_lock, transfer,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -210,6 +210,13 @@ const LABELS: &[Label] = &[
         Slot::Info,
         "per-file key",
     ),
+    // photo_preview
+    label(
+        "photo_preview::PREVIEW_AAD_DOMAIN",
+        photo_preview::PREVIEW_AAD_DOMAIN,
+        Slot::Aad,
+        "AAD under the thumbnail subkey; || 16-byte file id",
+    ),
     // chunk_stream
     label(
         "chunk_stream::CHUNK_KEY_INFO_V2",
@@ -274,6 +281,26 @@ const LABELS: &[Label] = &[
         passkey_seal::PASSKEY_SEAL_AAD_DOMAIN,
         Slot::Aad,
         "AAD under the passkey-derived wrapping key",
+    ),
+    // master key sealed for one device
+    label(
+        "device_seal::DEVICE_SEAL_KEY_INFO",
+        device_seal::DEVICE_SEAL_KEY_INFO,
+        Slot::Info,
+        "the random device secret",
+    ),
+    label(
+        "device_seal::DEVICE_SEAL_AAD_DOMAIN",
+        device_seal::DEVICE_SEAL_AAD_DOMAIN,
+        Slot::Aad,
+        "AAD under the device-seal key; || version || account id",
+    ),
+    // app PIN record
+    label(
+        "app_pin::APP_PIN_LABEL",
+        app_pin::APP_PIN_LABEL,
+        Slot::Salt,
+        "Argon2id associated data over the digits of an app PIN",
     ),
     // password copy of the master key
     label(
@@ -540,6 +567,55 @@ const LABELS: &[Label] = &[
         Slot::Info,
         "pair key, connection-nonce salt -> app-to-extension channel key",
     ),
+    // Pass key entry: the ids of new things, and Pass's own envelope labels
+    label(
+        "key_entry::VAULT_ID_LABEL",
+        key_entry::VAULT_ID_LABEL,
+        Slot::Info,
+        "Pass product key (no salt) -> first vault id",
+    ),
+    label(
+        "key_entry::ITEM_ID_LABEL",
+        key_entry::ITEM_ID_LABEL,
+        Slot::Info,
+        "Pass product key -> key entry item id",
+    ),
+    label(
+        "key_entry::FIELD_ID_LABEL",
+        key_entry::FIELD_ID_LABEL,
+        Slot::InfoWithId,
+        "Pass product key; || field name",
+    ),
+    label(
+        "key_entry::AAD_ITEM_V1",
+        key_entry::AAD_ITEM_V1,
+        Slot::Aad,
+        "Pass envelope v1 AAD; || vault id || item id",
+    ),
+    label(
+        "key_entry::AAD_ITEM_V2",
+        key_entry::AAD_ITEM_V2,
+        Slot::Aad,
+        "Pass envelope v2 AAD under the item key; || vault id || item id",
+    ),
+    label(
+        "key_entry::AAD_ITEM_KEY_V1",
+        key_entry::AAD_ITEM_KEY_V1,
+        Slot::Aad,
+        "Pass item-key wrap AAD under the vault key; || vault id || item id",
+    ),
+    label(
+        "key_entry::AAD_VAULT_META_V1",
+        key_entry::AAD_VAULT_META_V1,
+        Slot::Aad,
+        "Pass vault name AAD under the vault key; || vault id",
+    ),
+    label(
+        "key_entry::AAD_VAULT_KEY_V1",
+        key_entry::AAD_VAULT_KEY_V1,
+        Slot::Aad,
+        "Pass vault-key wrap AAD under the Pass product key; || vault id",
+    ),
     // folder digest: BLAKE3 `derive_key` contexts (str consts, not `b"..."` literals)
     label(
         "folder_digest::DIGEST_CONTEXT",
@@ -621,6 +697,12 @@ const CROSS_SLOT_PREFIX_PAIRS: &[(&str, &str, &str)] = &[
          info that derives that key from passkey PRF output",
     ),
     (
+        "device_seal::DEVICE_SEAL_AAD_DOMAIN",
+        "device_seal::DEVICE_SEAL_KEY_INFO",
+        "the domain is AES-GCM associated data under the device-seal key; the longer label is only the HKDF info \
+         that derives that key from the device secret",
+    ),
+    (
         "password_wrap::PASSWORD_WRAP_AAD_DOMAIN",
         "password_wrap::PASSWORD_WRAP_KEY_INFO",
         "the domain is AES-GCM associated data under the password-wrap key; the longer label is only the HKDF info \
@@ -677,7 +759,7 @@ fn find(name: &str) -> &'static Label {
 
 #[test]
 fn every_label_is_distinct_and_no_id_carrying_info_is_a_prefix_of_another_info() {
-    assert_eq!(LABELS.len(), 77, "a label was added or removed: review the slot rules");
+    assert_eq!(LABELS.len(), 89, "a label was added or removed: review the slot rules");
     for (i, a) in LABELS.iter().enumerate() {
         assert!(!a.with.is_empty());
         for b in &LABELS[i + 1..] {

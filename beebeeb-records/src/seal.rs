@@ -196,10 +196,7 @@ pub fn open(key: &RecordsKey, id: Uuid, envelope: &[u8]) -> Result<Edit, OpenErr
         _ => return Err(OpenError::Unreadable),
     }
     let sealed = &envelope[1..];
-    if envelope.len() > MAX_ENVELOPE
-        || sealed.len() < NONCE + TAG + PAD
-        || !(sealed.len() - NONCE - TAG).is_multiple_of(PAD)
-    {
+    if envelope.len() > MAX_ENVELOPE || sealed.len() < NONCE + TAG + PAD || (sealed.len() - NONCE - TAG) % PAD != 0 {
         return Err(OpenError::Unreadable);
     }
     let (nonce, rest) = sealed.split_at(NONCE);
@@ -338,7 +335,7 @@ fn decode(plain: &[u8]) -> Option<Edit> {
         return None;
     }
     let length = usize::try_from(take_head(&mut rest, BYTES)?).ok()?;
-    if length > MAX_BELOW * VERSION_ID || !length.is_multiple_of(VERSION_ID) {
+    if length > MAX_BELOW * VERSION_ID || length % VERSION_ID != 0 {
         return None;
     }
     let below = take(&mut rest, length)?
@@ -382,7 +379,7 @@ mod tests {
 
     #[test]
     fn every_counter_and_size_comes_back_and_the_size_is_padded() {
-        let key = key("twofa");
+        let key = key("example");
         let id = Uuid::from_bytes([1; 16]);
         for counter in [
             0,
@@ -410,7 +407,7 @@ mod tests {
 
     #[test]
     fn the_versions_below_come_back_and_the_largest_body_still_fits() {
-        let key = key("twofa");
+        let key = key("example");
         let id = Uuid::from_bytes([1; 16]);
         for count in 0..=MAX_BELOW {
             for size in [0, 200, MAX_BODY_BYTES] {
@@ -440,7 +437,7 @@ mod tests {
 
     #[test]
     fn a_body_that_ends_like_the_padding_comes_back() {
-        let key = key("twofa");
+        let key = key("example");
         let id = Uuid::from_bytes([1; 16]);
         for body in [&[0x80][..], &[0x80, 0, 0], &[0; 300], &[]] {
             let envelope = seal(&key, id, &edit(1, body)).unwrap();
@@ -451,7 +448,7 @@ mod tests {
     #[test]
     fn a_body_one_byte_too_large_is_refused() {
         let too_large = edit(1, &vec![0; MAX_BODY_BYTES + 1]);
-        assert_eq!(seal(&key("twofa"), new(), &too_large), Err(RecordsError::BadInput));
+        assert_eq!(seal(&key("example"), new(), &too_large), Err(RecordsError::BadInput));
     }
 
     fn new() -> Uuid {
@@ -461,33 +458,33 @@ mod tests {
     #[test]
     fn another_id_product_key_or_byte_does_not_open() {
         let id = Uuid::from_bytes([1; 16]);
-        let twofa = key("twofa");
-        let envelope = seal(&twofa, id, &edit(1, b"x")).unwrap();
-        assert_eq!(open(&twofa, new(), &envelope), Err(OpenError::Unreadable));
+        let example = key("example");
+        let envelope = seal(&example, id, &edit(1, b"x")).unwrap();
+        assert_eq!(open(&example, new(), &envelope), Err(OpenError::Unreadable));
         assert_eq!(open(&key("chat"), id, &envelope), Err(OpenError::Unreadable));
         for at in [1, 25, envelope.len() - 1] {
             let mut changed = envelope.clone();
             changed[at] ^= 1;
-            assert_eq!(open(&twofa, id, &changed), Err(OpenError::Unreadable));
+            assert_eq!(open(&example, id, &changed), Err(OpenError::Unreadable));
         }
         for cut in [0, 1, 25, 41, envelope.len() - 1] {
-            assert_eq!(open(&twofa, id, &envelope[..cut]), Err(OpenError::Unreadable));
+            assert_eq!(open(&example, id, &envelope[..cut]), Err(OpenError::Unreadable));
         }
     }
 
     #[test]
     fn a_newer_version_says_so_and_version_zero_does_not() {
         let id = Uuid::from_bytes([1; 16]);
-        let mut envelope = seal(&key("twofa"), id, &edit(1, b"x")).unwrap();
+        let mut envelope = seal(&key("example"), id, &edit(1, b"x")).unwrap();
         envelope[0] = 2;
-        assert_eq!(open(&key("twofa"), id, &envelope), Err(OpenError::Newer));
+        assert_eq!(open(&key("example"), id, &envelope), Err(OpenError::Newer));
         envelope[0] = 0;
-        assert_eq!(open(&key("twofa"), id, &envelope), Err(OpenError::Unreadable));
+        assert_eq!(open(&key("example"), id, &envelope), Err(OpenError::Unreadable));
     }
 
     #[test]
     fn only_the_one_form_of_a_plaintext_is_read() {
-        let key = key("twofa");
+        let key = key("example");
         let id = Uuid::from_bytes([1; 16]);
         let good = encode(&edit(5, b"abc"));
         let sealed = |plain: &[u8]| open(&key, id, &seal_plain(&key, id, plain, &[9; NONCE]).unwrap());
@@ -519,28 +516,28 @@ mod tests {
 
     #[test]
     fn a_key_from_its_bytes_is_the_derived_key() {
-        let product = Product::new("twofa").unwrap();
-        let bytes = *derive_records_key(&MasterKey::from_bytes([7; 32]), "twofa")
+        let product = Product::new("example").unwrap();
+        let bytes = *derive_records_key(&MasterKey::from_bytes([7; 32]), "example")
             .unwrap()
             .as_bytes();
         let from_bytes = RecordsKey::from_bytes(bytes, &product);
-        assert_eq!(from_bytes.check(), key("twofa").check());
+        assert_eq!(from_bytes.check(), key("example").check());
         assert_eq!(from_bytes.product(), &product);
         let id = Uuid::from_bytes([1; 16]);
         let sealed = seal(&from_bytes, id, &edit(1, b"x")).unwrap();
-        assert_eq!(open(&key("twofa"), id, &sealed).unwrap(), edit(1, b"x"));
+        assert_eq!(open(&key("example"), id, &sealed).unwrap(), edit(1, b"x"));
     }
 
     #[test]
     fn nothing_secret_is_printed() {
-        let printed = format!("{:?} {:?}", key("twofa"), edit(1, b"\xaa\xaa"));
+        let printed = format!("{:?} {:?}", key("example"), edit(1, b"\xaa\xaa"));
         assert_eq!(printed, "RecordsKey([REDACTED]) Edit([REDACTED])");
     }
 
     #[test]
     fn the_key_check_changes_with_the_key() {
-        assert_eq!(key("twofa").check(), key("twofa").check());
-        assert_ne!(key("twofa").check(), key("chat").check());
-        assert_eq!(key("twofa").check().len(), 16);
+        assert_eq!(key("example").check(), key("example").check());
+        assert_ne!(key("example").check(), key("chat").check());
+        assert_eq!(key("example").check().len(), 16);
     }
 }

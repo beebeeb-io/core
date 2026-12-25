@@ -1,7 +1,11 @@
-use std::{collections::BTreeMap, time::Duration};
+use std::{
+    collections::{BTreeMap, HashSet},
+    time::Duration,
+};
 
 use beebeeb_api::routes::sync::{self as api, Snapshot};
 use beebeeb_core::{
+    media::{StorageKind, storage_kind},
     name_clash::{ItemKind, TakenNames, drive_conflict_name},
     path_safety::{Rules, check_component},
     sync::{CompleteSnapshot, SyncEngineError, SyncOp, SyncPosition, TreeNode},
@@ -10,12 +14,18 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::{Client, ClientError, EngineEvent, Session, StreamLimits};
+use crate::{
+    Client, ClientError, EngineEvent, Session, StreamLimits,
+    row_keys::{BusyFolders, RowFacts, RowMaterials, SealedRow, is_foreign, open_name_with},
+};
 
 pub use beebeeb_core::sync::{IncompleteSnapshot, RemoteOp, SyncEngine};
 
 const MAX_CATCH_UP_PAGES: usize = 1024;
 const DEFAULT_EVENT_BYTES: usize = 1024 * 1024;
+const SNAPSHOT_PAGE: u16 = 1000;
+/// New photos and videos one catch-up reads one by one for their own date (the old app's limit).
+const MEDIA_DATE_LOOKUPS: usize = 25;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncWake {
@@ -99,25 +109,49 @@ impl Client {
         if limit == 0 {
             return Err(SyncLoopError::InvalidAnswer);
         }
+        let generation = self.generation_of(session)?;
+        // A store from before it kept every fact is filled by one walk.
+        if engine.snapshot_due()? && !self.walk_waits() {
+            self.refresh_sync_snapshot(session, engine).await?;
+        }
         let mut since = engine.position().seq_id;
         let mut writers = WriterNames::default();
+        let mut lookups = MEDIA_DATE_LOOKUPS;
+        let mut busy = BusyFolders::new();
+        let mut restored_unknown = false;
         for _ in 0..MAX_CATCH_UP_PAGES {
-            let answer: api::Ops = self.execute(&api::ops(since, limit), &()).await?;
+            let answer: api::Ops = self
+                .execute_for_generation(&api::ops(since, limit), &(), generation)
+                .await?;
             let next_since = answer.next_since;
+            let rows = self.operation_rows(session, &answer.ops, &mut busy).await?;
+            if rows.any_later() {
+                engine.mark_snapshot_due()?;
+            }
             let mut operations = answer
                 .ops
                 .into_iter()
-                .map(|operation| open_operation(session, operation))
+                .map(|operation| open_operation(session, operation, &rows))
                 .collect::<Result<Vec<_>, _>>()?;
             operations.sort_by_key(|operation| (operation.user_seq.unwrap_or(i64::MAX), operation.seq_id));
             for mut operation in operations {
+                if lookups > 0 && is_new_media(&operation) && operation.seq_id > engine.position().seq_id {
+                    lookups -= 1;
+                    self.read_media_date(&mut operation).await;
+                }
+                keep_known_names(engine, &mut operation, &rows)?;
+                restored_unknown |= note_unknown_restore(engine, &operation)?;
                 self.resolve_operation_collision(session, engine, &mut operation, &mut writers)
                     .await?;
                 engine.apply_remote_op(RemoteOp::from_authenticated_session(operation))?;
             }
-            let after = engine.position();
             match next_since {
                 None => {
+                    // Once per catch-up; a walk that has to wait is done by a later one.
+                    if restored_unknown && !self.walk_waits() {
+                        self.refresh_sync_snapshot(session, engine).await?;
+                    }
+                    let after = engine.position();
                     self.events().emit(EngineEvent::SyncCaughtUp {
                         seq_id: after.seq_id,
                         user_seq: after.user_seq,
@@ -125,7 +159,7 @@ impl Client {
                     return Ok(());
                 }
                 Some(next) => {
-                    let advanced = next.max(after.seq_id);
+                    let advanced = next.max(engine.position().seq_id);
                     if advanced <= since {
                         return Err(SyncLoopError::InvalidAnswer);
                     }
@@ -136,21 +170,49 @@ impl Client {
         Err(SyncLoopError::TooManyPages)
     }
 
-    /// Fetch a snapshot and apply deletion authority only when the server
-    /// explicitly marks it complete at known cursors.
+    /// Walk the paged snapshot, writing each page as it arrives so an account of any size fits.
+    /// Stored rows are removed only after the walk reached its last page; a walk that stops short
+    /// only adds and updates.
     pub async fn refresh_sync_snapshot(&self, session: &Session, engine: &mut SyncEngine) -> Result<(), SyncLoopError> {
         self.work_call()?;
-        let answer = self.execute(&beebeeb_api::proposed::complete_snapshot(), &()).await?;
-        let nodes = open_snapshot_nodes(session, engine, &answer)?;
-        if answer.complete == Some(true) {
-            engine.apply_complete_snapshot(CompleteSnapshot::new(
-                nodes,
-                SyncPosition::new(answer.seq_id, answer.user_seq),
-            )?)?;
-        } else {
+        let generation = self.generation_of(session)?;
+        let mut listed = HashSet::new();
+        let mut names = BTreeMap::new();
+        let mut position = None;
+        let mut cursor: Option<String> = None;
+        let mut busy = BusyFolders::new();
+        let mut incomplete = false;
+        loop {
+            let answer = self
+                .execute_for_generation(&api::snapshot_page(SNAPSHOT_PAGE, cursor.as_deref()), &(), generation)
+                .await?;
+            // Another account's page is never written into this account's store.
+            if generation != self.generation() {
+                return Err(ClientError::StaleAccount.into());
+            }
+            let rows = self.snapshot_rows(session, &answer, generation, &mut busy).await?;
+            if rows.any_later() {
+                incomplete = true;
+                engine.mark_snapshot_due()?;
+            }
+            let nodes = open_snapshot_nodes(session, engine, &answer, &rows, &mut names)?;
+            listed.extend(nodes.iter().map(|node| node.id));
+            let heads = *position.get_or_insert(SyncPosition::new(answer.seq_id, answer.user_seq));
             engine.observe_incomplete_snapshot(IncompleteSnapshot::new(nodes))?;
+            match answer.next_cursor {
+                None => {
+                    engine.finish_paged_snapshot(&listed, heads)?;
+                    self.walk_ended(generation, incomplete);
+                    // The end of a walk clears the mark; this one still misses names.
+                    if incomplete {
+                        engine.mark_snapshot_due()?;
+                    }
+                    return Ok(());
+                }
+                Some(next) if cursor.as_ref() != Some(&next) => cursor = Some(next),
+                Some(_) => return Err(SyncLoopError::InvalidAnswer),
+            }
         }
-        Ok(())
     }
 
     /// Rebase from one authoritative snapshot after a per-account sequence
@@ -202,13 +264,22 @@ impl Client {
         .await
         .map_err(|_| SyncLoopError::StreamTimeout)??;
         let mut writers = WriterNames::default();
+        let mut busy = BusyFolders::new();
         for event in batch.events {
             let value: Value = serde_json::from_slice(&event).map_err(|_| SyncLoopError::InvalidAnswer)?;
             if value.get("op_type").is_none() || value.get("payload").is_none() {
                 continue;
             }
             let wire: api::Op = serde_json::from_value(value).map_err(|_| SyncLoopError::InvalidAnswer)?;
-            let mut operation = open_operation(session, wire)?;
+            let rows = self
+                .operation_rows(session, std::slice::from_ref(&wire), &mut busy)
+                .await?;
+            if rows.any_later() {
+                engine.mark_snapshot_due()?;
+            }
+            let mut operation = open_operation(session, wire, &rows)?;
+            keep_known_names(engine, &mut operation, &rows)?;
+            note_unknown_restore(engine, &operation)?;
             self.resolve_operation_collision(session, engine, &mut operation, &mut writers)
                 .await?;
             engine.apply_remote_op(RemoteOp::from_authenticated_session(operation))?;
@@ -218,9 +289,63 @@ impl Client {
         }
         Ok(batch.ended)
     }
+
+    /// The keys of the items in `operations` that somebody else added to a shared folder. An op
+    /// says nothing about the key of its item: its row does. (A file received through a file
+    /// request makes no op.)
+    async fn operation_rows(
+        &self,
+        session: &Session,
+        operations: &[api::Op],
+        busy: &mut BusyFolders,
+    ) -> Result<RowMaterials, ClientError> {
+        let mut rows = Vec::new();
+        for operation in operations {
+            let text = |field: &str| operation.payload.get(field).and_then(Value::as_str);
+            if let Some(id) = text("id").filter(|id| is_foreign(id))
+                && let Some(name) = text("new_name_encrypted").or_else(|| text("name_encrypted"))
+            {
+                rows.push(SealedRow {
+                    id,
+                    name_encrypted: name,
+                    folder: text("parent_id"),
+                });
+            }
+        }
+        self.row_materials(session, &rows, busy).await
+    }
+
+    /// The keys of the rows of one snapshot page that are not under the account key.
+    async fn snapshot_rows(
+        &self,
+        session: &Session,
+        answer: &Snapshot,
+        generation: u64,
+        busy: &mut BusyFolders,
+    ) -> Result<RowMaterials, ClientError> {
+        let mut rows = Vec::new();
+        for node in &answer.nodes {
+            let parent_id = node.parent_id.as_deref();
+            let is_folder = node.fields.get("is_folder").and_then(Value::as_bool).unwrap_or(false);
+            let facts = RowFacts::read(&node.id, parent_id, is_folder, &node.fields);
+            if facts.is_none() && !is_folder {
+                continue;
+            }
+            let special = facts.is_some();
+            self.remember_facts(generation, &node.id, parent_id, is_folder, facts);
+            if special && let Some(name) = node.fields.get("name_encrypted").and_then(Value::as_str) {
+                rows.push(SealedRow {
+                    id: &node.id,
+                    name_encrypted: name,
+                    folder: parent_id,
+                });
+            }
+        }
+        self.row_materials(session, &rows, busy).await
+    }
 }
 
-fn open_operation(session: &Session, operation: api::Op) -> Result<SyncOp, SyncLoopError> {
+fn open_operation(session: &Session, operation: api::Op, rows: &RowMaterials) -> Result<SyncOp, SyncLoopError> {
     let seq_id = operation.seq_id.ok_or(SyncLoopError::InvalidAnswer)?;
     let client_op_id = operation
         .client_op_id
@@ -233,7 +358,15 @@ fn open_operation(session: &Session, operation: api::Op) -> Result<SyncOp, SyncL
         .map(|value| value.with_timezone(&Utc))
         .unwrap_or_else(Utc::now);
     let mut payload = operation.payload;
-    open_payload_name(session, &operation.op_type, &mut payload);
+    open_payload_name(session, &operation.op_type, &mut payload, rows);
+    // A create carries no date of its own: the op's is when the server made the row.
+    if matches!(operation.op_type.as_str(), "file_create" | "folder_create")
+        && let Some(object) = payload.as_object_mut()
+    {
+        object
+            .entry("created_at")
+            .or_insert_with(|| Value::String(created_at.to_rfc3339()));
+    }
     Ok(SyncOp {
         seq_id,
         user_seq: operation.user_seq,
@@ -245,6 +378,53 @@ fn open_operation(session: &Session, operation: api::Op) -> Result<SyncOp, SyncL
     })
 }
 
+/// The sealed name fields of an op, each with its plaintext field and the marker for one that does
+/// not open.
+const NAME_FIELDS: [(&str, &str, &str); 2] = [
+    ("name_encrypted", "name", "name_undecryptable"),
+    ("new_name_encrypted", "new_name", "new_name_undecryptable"),
+];
+
+/// Whether the op restores an item this device has no row of: only the snapshot has it, so a walk is
+/// asked for, in the store, before the op counts as applied.
+fn note_unknown_restore(engine: &mut SyncEngine, operation: &SyncOp) -> Result<bool, SyncLoopError> {
+    if operation.op_type != "file_restore" || operation.seq_id <= engine.position().seq_id {
+        return Ok(false);
+    }
+    let id = operation.payload.get("id").and_then(Value::as_str);
+    let Some(id) = id.and_then(|id| Uuid::parse_str(id).ok()) else {
+        return Ok(false);
+    };
+    if engine.lookup_node(id)?.is_some() {
+        return Ok(false);
+    }
+    engine.mark_snapshot_due()?;
+    Ok(true)
+}
+
+/// Where a busy server did not give the key of the op's item, the name this device has stays when
+/// it is the one of the same sealed name.
+fn keep_known_names(engine: &SyncEngine, operation: &mut SyncOp, rows: &RowMaterials) -> Result<(), SyncLoopError> {
+    let id = operation.payload.get("id").and_then(Value::as_str);
+    let Some(id) = id
+        .filter(|id| rows.is_later(id))
+        .and_then(|id| Uuid::parse_str(id).ok())
+    else {
+        return Ok(());
+    };
+    let known = engine.lookup_node(id)?.filter(|node| !node.name_undecryptable);
+    let (Some(known), Some(object)) = (known, operation.payload.as_object_mut()) else {
+        return Ok(());
+    };
+    for (encrypted, plain, marker) in NAME_FIELDS {
+        if object.get(encrypted).and_then(Value::as_str) == Some(known.name_encrypted.as_str()) {
+            object.remove(marker);
+            object.insert(plain.into(), Value::String(known.name.clone()));
+        }
+    }
+    Ok(())
+}
+
 /// The plaintext name fields of a remote op come from core's decryption and
 /// nothing else (zero-knowledge: the server never chooses a name the person
 /// sees). Whatever `name` / `new_name` or undecryptable marker the server put
@@ -253,7 +433,7 @@ fn open_operation(session: &Session, operation: api::Op) -> Result<SyncOp, SyncL
 /// other one is marked undecryptable, shown as such, without stopping the
 /// sync. A create whose name is not sealed at all is marked too. Local ops
 /// never come through here and keep their own plaintext.
-fn open_payload_name(session: &Session, op_type: &str, payload: &mut Value) {
+fn open_payload_name(session: &Session, op_type: &str, payload: &mut Value, rows: &RowMaterials) {
     let Some(object) = payload.as_object_mut() else {
         return;
     };
@@ -261,18 +441,18 @@ fn open_payload_name(session: &Session, op_type: &str, payload: &mut Value) {
         object.remove(field);
     }
     let id = object.get("id").and_then(Value::as_str).map(str::to_owned);
-    for (encrypted_field, plain_field, marker) in [
-        ("name_encrypted", "name", "name_undecryptable"),
-        ("new_name_encrypted", "new_name", "new_name_undecryptable"),
-    ] {
+    for (encrypted_field, plain_field, marker) in NAME_FIELDS {
         let Some(encrypted) = object.get(encrypted_field).and_then(Value::as_str).map(str::to_owned) else {
             if plain_field == "name" && matches!(op_type, "file_create" | "folder_create") {
                 object.insert(marker.into(), Value::Bool(true));
             }
             continue;
         };
-        match id.as_deref().map(|id| session.open_name(id, &encrypted)) {
-            Some(Ok(metadata)) if check_component(&metadata.name, Rules::Portable).is_ok() => {
+        match id
+            .as_deref()
+            .and_then(|id| open_name_with(session, id, &encrypted, rows))
+        {
+            Some(metadata) if check_component(&metadata.name, Rules::Portable).is_ok() => {
                 object.insert(plain_field.into(), Value::String(metadata.name));
             }
             _ => {
@@ -345,6 +525,15 @@ fn item_kind(is_folder: bool) -> ItemKind {
     if is_folder { ItemKind::Folder } else { ItemKind::File }
 }
 
+fn is_new_media(operation: &SyncOp) -> bool {
+    operation.op_type == "file_create"
+        && operation
+            .payload
+            .get("name")
+            .and_then(Value::as_str)
+            .is_some_and(|name| matches!(storage_kind(name, None), StorageKind::Photo | StorageKind::Video))
+}
+
 /// An optional id field: absent or `null` is the drive root.
 fn parent_field(payload: &Value, key: &str) -> Result<Option<Uuid>, SyncLoopError> {
     match payload.get(key) {
@@ -358,6 +547,30 @@ fn parent_field(payload: &Value, key: &str) -> Result<Option<Uuid>, SyncLoopErro
 }
 
 impl Client {
+    /// The date a new photo was taken, when the upload sent one, and its preview: a camera roll
+    /// upload's row is older than its op. A row that cannot be read keeps the op's date.
+    async fn read_media_date(&self, operation: &mut SyncOp) {
+        let Some(id) = operation.payload.get("id").and_then(Value::as_str).map(str::to_owned) else {
+            return;
+        };
+        let Ok(row) = self.get_file_inner(&id).await else {
+            return;
+        };
+        if let Some(object) = operation.payload.as_object_mut() {
+            for key in [
+                "created_at",
+                "has_preview",
+                "preview_format",
+                "preview_px",
+                "preview_sealed",
+            ] {
+                if let Some(value) = row.extra.get(key) {
+                    object.insert(key.into(), value.clone());
+                }
+            }
+        }
+    }
+
     /// A remote create, rename, move or restore can give an item a name its
     /// folder already holds: names are sealed, so the server keeps both. The drive
     /// keeps both too and asks nothing (1022 G5): the item that arrives second,
@@ -380,7 +593,7 @@ impl Client {
     ) -> Result<(), SyncLoopError> {
         // The engine is read only here, never across the device list's read:
         // a `&SyncEngine` held over an await would make the pass `!Send`.
-        let Some(clash) = name_clash(session, engine, operation)? else {
+        let Some(clash) = name_clash(self, session, engine, operation)? else {
             return Ok(());
         };
         let writer = writers.name(self, session, operation.device_id.as_deref()).await;
@@ -409,6 +622,7 @@ fn set_payload_name(operation: &mut SyncOp, field: &str, name: String) -> Result
 /// The clash `operation` would make, if any. Without one, a move or a restore
 /// gets its own opened name as `new_name` here.
 fn name_clash(
+    client: &Client,
     session: &Session,
     engine: &SyncEngine,
     operation: &mut SyncOp,
@@ -452,7 +666,7 @@ fn name_clash(
             };
             // A name this device cannot open, or one the portable path rule
             // refuses, takes no name: it clashes with nothing.
-            let Ok(metadata) = session.open_name(&node.id.to_string(), &node.name_encrypted) else {
+            let Some(metadata) = client.open_held_name(session, &node.id.to_string(), &node.name_encrypted) else {
                 return Ok(None);
             };
             if check_component(&metadata.name, Rules::Portable).is_err() {
@@ -489,13 +703,28 @@ fn open_snapshot_nodes(
     session: &Session,
     engine: &SyncEngine,
     answer: &Snapshot,
+    rows: &RowMaterials,
+    names: &mut BTreeMap<Option<Uuid>, TakenNames>,
 ) -> Result<Vec<TreeNode>, SyncLoopError> {
     let mut nodes = answer
         .nodes
         .iter()
-        .map(|wire| open_snapshot_node(session, wire))
+        .map(|wire| open_snapshot_node(session, wire, rows))
         .collect::<Result<Vec<_>, _>>()?;
-    name_snapshot_clashes(engine, &mut nodes)?;
+    // As [`keep_known_names`].
+    for node in &mut nodes {
+        if node.name_undecryptable
+            && rows.is_later(&node.id.to_string())
+            && let Some(known) = engine.lookup_node(node.id)?
+            && !known.name_undecryptable
+            && known.name_encrypted == node.name_encrypted
+        {
+            node.name = known.name;
+            node.mime_type = known.mime_type;
+            node.name_undecryptable = false;
+        }
+    }
+    name_snapshot_clashes(engine, &mut nodes, names)?;
     Ok(nodes)
 }
 
@@ -504,34 +733,44 @@ fn open_snapshot_nodes(
 /// in the engine keeps it, otherwise the smallest id; every other one takes
 /// core's `drive_conflict_name` of its own name, in id order, clear of every
 /// sibling's real name. Undecryptable names take no name and clash with
-/// nothing.
-fn name_snapshot_clashes(engine: &SyncEngine, nodes: &mut [TreeNode]) -> Result<(), SyncLoopError> {
+/// nothing. `names` holds what earlier pages of the walk took in each folder
+/// (pages come in id order, so an earlier page's sibling keeps its name).
+fn name_snapshot_clashes(
+    engine: &SyncEngine,
+    nodes: &mut [TreeNode],
+    names: &mut BTreeMap<Option<Uuid>, TakenNames>,
+) -> Result<(), SyncLoopError> {
     let mut folders: BTreeMap<Option<Uuid>, Vec<usize>> = BTreeMap::new();
     for (index, node) in nodes.iter().enumerate() {
         if !node.name_undecryptable {
             folders.entry(node.parent_id).or_default().push(index);
         }
     }
-    for siblings in folders.values() {
-        let mut taken = TakenNames::new();
+    for (parent, siblings) in &folders {
+        let kept = names.entry(*parent).or_default();
+        let mut here = TakenNames::new();
         let mut clash = false;
         for &index in siblings {
-            clash |= taken.contains(&nodes[index].name);
-            taken.insert(&nodes[index].name);
+            clash |= kept.contains(&nodes[index].name) || here.contains(&nodes[index].name);
+            here.insert(&nodes[index].name);
         }
         if !clash {
+            for &index in siblings {
+                kept.insert(&nodes[index].name);
+            }
             continue;
         }
+        let mut taken = kept.clone();
         let mut order = Vec::with_capacity(siblings.len());
         for &index in siblings {
             let node = &nodes[index];
+            taken.insert(&node.name);
             let holds = engine.lookup_node(node.id)?.is_some_and(|known| {
                 known.parent_id == node.parent_id && !known.name_undecryptable && known.name == node.name
             });
             order.push((!holds, node.id, index));
         }
         order.sort_unstable();
-        let mut kept = TakenNames::new();
         for (_, _, index) in order {
             if kept.contains(&nodes[index].name) {
                 let renamed = drive_conflict_name(
@@ -551,7 +790,7 @@ fn name_snapshot_clashes(engine: &SyncEngine, nodes: &mut [TreeNode]) -> Result<
     Ok(())
 }
 
-fn open_snapshot_node(session: &Session, wire: &api::Node) -> Result<TreeNode, SyncLoopError> {
+fn open_snapshot_node(session: &Session, wire: &api::Node, rows: &RowMaterials) -> Result<TreeNode, SyncLoopError> {
     let id = Uuid::parse_str(&wire.id).map_err(|_| SyncLoopError::InvalidAnswer)?;
     let parent_id = wire
         .parent_id
@@ -559,11 +798,11 @@ fn open_snapshot_node(session: &Session, wire: &api::Node) -> Result<TreeNode, S
         .map(Uuid::parse_str)
         .transpose()
         .map_err(|_| SyncLoopError::InvalidAnswer)?;
-    let encrypted = field_string(&wire.fields, "name_encrypted").ok_or(SyncLoopError::InvalidAnswer)?;
-    // A name that does not open, or that the portable path rule refuses, is
-    // shown as undecryptable; it never stops the snapshot.
-    let (name, mime_type, name_undecryptable) = match session.open_name(&wire.id, &encrypted) {
-        Ok(metadata) if check_component(&metadata.name, Rules::Portable).is_ok() => {
+    let encrypted = field_string(&wire.fields, "name_encrypted").unwrap_or_default();
+    // A name that is missing, does not open, or that the portable path rule
+    // refuses, is shown as undecryptable; it never stops the snapshot.
+    let (name, mime_type, name_undecryptable) = match open_name_with(session, &wire.id, &encrypted, rows) {
+        Some(metadata) if check_component(&metadata.name, Rules::Portable).is_ok() => {
             (metadata.name, metadata.mime_type, false)
         }
         _ => (String::new(), None, true),
@@ -596,14 +835,26 @@ fn open_snapshot_node(session: &Session, wire: &api::Node) -> Result<TreeNode, S
             .transpose()?,
         is_trashed: wire.fields.get("is_trashed").and_then(Value::as_bool).unwrap_or(false),
         is_starred: wire.fields.get("is_starred").and_then(Value::as_bool).unwrap_or(false),
-        updated_at: field_string(&wire.fields, "updated_at")
-            .as_deref()
-            .and_then(|value| DateTime::parse_from_rfc3339(value).ok())
-            .map(|value| value.with_timezone(&Utc))
-            .unwrap_or_else(Utc::now),
+        updated_at: field_date(&wire.fields, "updated_at").unwrap_or_else(Utc::now),
+        created_at: field_date(&wire.fields, "created_at"),
+        system_role: field_string(&wire.fields, "system_role"),
+        has_preview: wire.fields.get("has_preview").and_then(Value::as_bool).unwrap_or(false),
+        preview_format: field_string(&wire.fields, "preview_format"),
+        preview_px: wire
+            .fields
+            .get("preview_px")
+            .and_then(Value::as_i64)
+            .and_then(|px| i32::try_from(px).ok()),
+        preview_sealed: field_string(&wire.fields, "preview_sealed"),
     })
 }
 
 fn field_string(fields: &beebeeb_api::routes::ExtraFields, key: &str) -> Option<String> {
     fields.get(key).and_then(Value::as_str).map(str::to_owned)
+}
+
+fn field_date(fields: &beebeeb_api::routes::ExtraFields, key: &str) -> Option<DateTime<Utc>> {
+    field_string(fields, key)
+        .and_then(|value| DateTime::parse_from_rfc3339(&value).ok())
+        .map(|value| value.with_timezone(&Utc))
 }

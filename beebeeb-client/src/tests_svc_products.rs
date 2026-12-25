@@ -112,7 +112,7 @@ async fn a_request_goes_out_on_the_session_of_the_app_and_with_its_labels() {
     let answer = client
         .product_request(ProductRequest {
             method: Method::Post,
-            path: "/api/v1/twofa/things?a=b".into(),
+            path: "/api/v1/example/things?a=b".into(),
             headers: vec![("If-Match".into(), "\"3\"".into())],
             body: b"{}".to_vec(),
             max_answer_bytes: 1024,
@@ -127,7 +127,7 @@ async fn a_request_goes_out_on_the_session_of_the_app_and_with_its_labels() {
     assert_eq!(sent.len(), 1);
     assert_eq!(
         (sent[0].method, sent[0].path.as_str()),
-        (Method::Post, "/api/v1/twofa/things?a=b")
+        (Method::Post, "/api/v1/example/things?a=b")
     );
     assert_eq!(sent[0].body, b"{}");
     assert_eq!(sent[0].header("Authorization"), ["Bearer session-token"]);
@@ -142,14 +142,14 @@ async fn a_refusal_and_a_redirect_are_answers_and_nothing_is_sent_twice() {
     let redirect = json_answer(307, &[("Location", "https://elsewhere.example/")], Vec::new());
     let (client, products) = open_app(vec![Ok(refusal), Ok(redirect), Err(TransportError::Network)]);
 
-    let refused = client.product_request(get("/api/v1/twofa/x")).await.unwrap();
+    let refused = client.product_request(get("/api/v1/example/x")).await.unwrap();
     assert_eq!((refused.status, refused.retry_after()), (429, Some(17)));
     assert_eq!(refused.error_code().as_deref(), Some("busy"));
 
-    let redirected = client.product_request(get("/api/v1/twofa/x")).await.unwrap();
+    let redirected = client.product_request(get("/api/v1/example/x")).await.unwrap();
     assert_eq!((redirected.status, redirected.header("location")), (307, None));
 
-    let broken = client.product_request(get("/api/v1/twofa/x")).await;
+    let broken = client.product_request(get("/api/v1/example/x")).await;
     assert!(matches!(broken, Err(ClientError::Transport(TransportError::Network))));
     assert_eq!(products.sent.lock().unwrap().len(), 3);
 }
@@ -160,7 +160,7 @@ async fn an_answer_larger_than_the_caller_allows_is_none_but_a_refusal_comes_thr
     let (client, _) = open_app(vec![answer(200, long.clone()), answer(503, long)]);
     let small = ProductRequest {
         max_answer_bytes: 100,
-        ..get("/api/v1/twofa/x")
+        ..get("/api/v1/example/x")
     };
 
     let too_large = client.product_request(small.clone()).await;
@@ -183,14 +183,14 @@ async fn what_a_product_may_not_ask_is_refused_before_anything_is_sent() {
     let header = client
         .product_request(ProductRequest {
             headers: vec![("Authorization".into(), "Bearer other".into())],
-            ..get("/api/v1/twofa/x")
+            ..get("/api/v1/example/x")
         })
         .await;
     assert!(matches!(header, Err(ClientError::Api(ApiError::InvalidHeaderValue))));
     let body = client
         .product_request(ProductRequest {
             body: b"{}".to_vec(),
-            ..get("/api/v1/twofa/x")
+            ..get("/api/v1/example/x")
         })
         .await;
     assert!(matches!(
@@ -201,7 +201,7 @@ async fn what_a_product_may_not_ask_is_refused_before_anything_is_sent() {
         .product_request(ProductRequest {
             method: Method::Put,
             body: vec![0; crate::MAX_PRODUCT_BODY_BYTES + 1],
-            ..get("/api/v1/twofa/x")
+            ..get("/api/v1/example/x")
         })
         .await;
     assert!(matches!(
@@ -215,12 +215,12 @@ async fn what_a_product_may_not_ask_is_refused_before_anything_is_sent() {
 async fn a_request_of_one_account_never_goes_out_under_another() {
     let (client, products) = open_app(vec![answer(200, json!({})), answer(200, json!({}))]);
 
-    let other = client.product_request_for("account-b", get("/api/v1/twofa/x")).await;
+    let other = client.product_request_for("account-b", get("/api/v1/example/x")).await;
     assert!(matches!(other, Err(ClientError::StaleAccount)));
     assert!(products.sent.lock().unwrap().is_empty());
     assert!(
         client
-            .product_request_for("account-a", get("/api/v1/twofa/x"))
+            .product_request_for("account-a", get("/api/v1/example/x"))
             .await
             .is_ok()
     );
@@ -230,7 +230,7 @@ async fn a_request_of_one_account_never_goes_out_under_another() {
     *products.meanwhile.lock().unwrap() = Some(Box::new(move || {
         changing.set_authentication("other-token", "account-b").unwrap();
     }));
-    let late = client.product_request(get("/api/v1/twofa/x")).await;
+    let late = client.product_request(get("/api/v1/example/x")).await;
     assert!(matches!(late, Err(ClientError::StaleAccount)));
 }
 
@@ -241,14 +241,14 @@ async fn nobody_signed_in_and_a_closed_vault_send_nothing_and_a_locked_screen_do
         .with_lock_flow(|flow| flow.lock(beebeeb_api::flows::LockLevel::Screen))
         .unwrap()
         .unwrap();
-    assert!(client.product_request(get("/api/v1/twofa/x")).await.is_ok());
+    assert!(client.product_request(get("/api/v1/example/x")).await.is_ok());
 
     client.with_lock_flow(|flow| flow.session_ended()).unwrap();
-    let closed = client.product_request(get("/api/v1/twofa/x")).await;
+    let closed = client.product_request(get("/api/v1/example/x")).await;
     assert!(matches!(closed, Err(ClientError::VaultClosed)));
 
     client.sign_out_authentication().unwrap();
-    let signed_out = client.product_request(get("/api/v1/twofa/x")).await;
+    let signed_out = client.product_request(get("/api/v1/example/x")).await;
     assert!(matches!(signed_out, Err(ClientError::InvalidAuthentication)));
     assert_eq!(products.sent.lock().unwrap().len(), 1);
 }
@@ -259,7 +259,7 @@ async fn a_401_ends_the_session_and_says_whether_the_device_was_signed_out() {
         let (client, _) = open_app(vec![answer(401, json!({"error": code}))]);
         let mut events = client.events().subscribe();
 
-        let refused = client.product_request(get("/api/v1/twofa/x")).await.unwrap();
+        let refused = client.product_request(get("/api/v1/example/x")).await.unwrap();
 
         assert_eq!(refused.error_code().as_deref(), Some(code));
         let mut said = Vec::new();
@@ -268,7 +268,7 @@ async fn a_401_ends_the_session_and_says_whether_the_device_was_signed_out() {
         }
         assert_eq!(said.last(), Some(&EngineEvent::SessionExpired), "{code}");
         assert_eq!(client.device_revoked(), revoked, "{code}");
-        let after = client.product_request(get("/api/v1/twofa/x")).await;
+        let after = client.product_request(get("/api/v1/example/x")).await;
         assert!(matches!(after, Err(ClientError::VaultClosed)), "{code}");
 
         client.sign_out_authentication().unwrap();
@@ -284,7 +284,7 @@ async fn a_late_refusal_of_an_older_session_says_nothing_about_this_one() {
         changing.set_authentication("newer-token", "account-a").unwrap();
     }));
 
-    let late = client.product_request(get("/api/v1/twofa/x")).await;
+    let late = client.product_request(get("/api/v1/example/x")).await;
 
     assert!(matches!(late, Err(ClientError::StaleAccount)));
     assert!(!client.device_revoked());
@@ -294,14 +294,14 @@ async fn a_late_refusal_of_an_older_session_says_nothing_about_this_one() {
 fn debug_shows_neither_the_path_nor_a_body_nor_the_session() {
     let request = ProductRequest {
         method: Method::Post,
-        path: "/api/v1/twofa/hidden-id".into(),
+        path: "/api/v1/example/hidden-id".into(),
         headers: vec![("X-Confirm-Token".into(), "hidden-token".into())],
         body: b"hidden-body".to_vec(),
         max_answer_bytes: 1,
     };
     let call = ProductCall::new(
         Method::Post,
-        "/api/v1/twofa/hidden-id".into(),
+        "/api/v1/example/hidden-id".into(),
         vec![beebeeb_api::Header::new("Authorization", "Bearer hidden-token")],
         b"hidden-body".to_vec(),
     );
@@ -326,7 +326,7 @@ mod over_http {
         let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let elsewhere = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", server.local_addr().unwrap());
-        let location = format!("http://{}/api/v1/twofa/x", elsewhere.local_addr().unwrap());
+        let location = format!("http://{}/api/v1/example/x", elsewhere.local_addr().unwrap());
         let answering = tokio::spawn(async move {
             let (mut stream, _) = server.accept().await.unwrap();
             let mut head = Vec::new();
@@ -349,11 +349,11 @@ mod over_http {
         .unwrap();
         client.set_authentication("session-token", "account-a").unwrap();
 
-        let answer = client.product_request(get("/api/v1/twofa/x?a=b%20c")).await.unwrap();
+        let answer = client.product_request(get("/api/v1/example/x?a=b%20c")).await.unwrap();
 
         assert_eq!(answer.status, 307);
         let head = answering.await.unwrap();
-        assert!(head.starts_with("GET /api/v1/twofa/x?a=b%20c HTTP/1.1\r\n"), "{head}");
+        assert!(head.starts_with("GET /api/v1/example/x?a=b%20c HTTP/1.1\r\n"), "{head}");
         assert!(
             head.to_ascii_lowercase()
                 .contains("authorization: bearer session-token")

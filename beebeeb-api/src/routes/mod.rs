@@ -17,6 +17,7 @@ pub mod previews;
 pub mod purchases;
 pub mod search;
 pub mod settings;
+pub mod shared_folders;
 pub mod shares;
 pub mod sync;
 pub mod thumbnails;

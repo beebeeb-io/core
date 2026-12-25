@@ -11,7 +11,9 @@ beebeeb-api = { path = "../beebeeb-api" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+uuid = { version = "1", features = ["v4", "serde"] }
 zeroize = "1"
+base64 = "0.23"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 getrandom = { version = "0.2", features = ["js"] }

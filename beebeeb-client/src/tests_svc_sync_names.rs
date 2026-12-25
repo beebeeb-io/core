@@ -57,6 +57,12 @@ fn node(master: &MasterKey, item: &Item, parent: Option<Uuid>, real: &str, local
         is_trashed: false,
         is_starred: false,
         updated_at: Utc::now(),
+        created_at: None,
+        system_role: None,
+        has_preview: false,
+        preview_format: None,
+        preview_px: None,
+        preview_sealed: None,
     }
 }
 

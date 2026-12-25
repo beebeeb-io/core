@@ -254,9 +254,7 @@ impl WasmApproval {
         approval(Approval::from_scan(scanned))
     }
 
-    /// A typed code: 12 characters (only 4 are sent) or a Station code of 8. Throws `invalid_input`
-    /// for 8 that no Station code has, and for any two groups of a code of 12.
-    /// Ask whether the new device is a Station before giving 8.
+    /// A typed code: 12 characters, or a Station code of 8. Throws `invalid_input` for anything else.
     #[wasm_bindgen(js_name = fromTyped)]
     pub fn from_typed(typed: &str) -> Result<WasmApproval, JsError> {
         approval(Approval::from_typed(typed))
@@ -425,7 +423,8 @@ mod tests {
             "handoff_key": asked["handoff_key"],
             "device_name": "Laptop",
         });
-        let started = json!({ "device_code": "dc-1", "user_code": "K7QM", "verification_uri": "http://localhost/device" });
+        let started =
+            json!({ "device_code": "dc-1", "user_code": "K7QM", "verification_uri": "http://localhost/device" });
         let shown = device.on_started(HttpResponse::new(200, started)).unwrap();
         let (mut flow, _) = Approval::from_scan(&shown.qr_text).unwrap();
         let step = flow.on_response(HttpResponse::new(200, found)).unwrap();
@@ -442,7 +441,10 @@ mod tests {
     fn the_copy_of_the_key_lives_no_longer_than_the_key() {
         let mut approval = holding_the_key();
         assert!(!approval.drop_old_key());
-        assert!(approval.flow.deny(DenyReason::Refused).is_err(), "the approval is under way");
+        assert!(
+            approval.flow.deny(DenyReason::Refused).is_err(),
+            "the approval is under way"
+        );
         for opened_at in [now_ms() - ACCOUNT_KEY_MAX_AGE_MS - 1.0, now_ms() + 60_000.0] {
             let mut approval = holding_the_key();
             approval.key_opened_at_ms = Some(opened_at);

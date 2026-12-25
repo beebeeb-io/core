@@ -117,6 +117,12 @@ impl Client {
         self.ask_screen_lock()?.map_err(|error| refused("screen lock", error))
     }
 
+    /// [`Self::lock_screen`] for a session the host keeps itself and never started the lock for: the first call opens it.
+    pub fn lock_screen_of_adopted_session(&self) -> Result<(), AuthError> {
+        self.ask_screen_lock_of_adopted()?
+            .map_err(|error| refused("screen lock", error))
+    }
+
     /// The automatic lock. The host calls it when the person was away for the delay they
     /// chose and when the operating system's session is locked; "Lock now" by hand is
     /// [`Client::lock_screen`], which locks whatever app lock says.
@@ -152,9 +158,17 @@ impl Client {
     /// Opens the screen lock on the host's statement that the operating system verified the
     /// current user. Call it only after the OS prompt returned success: a cancelled or
     /// unavailable prompt calls nothing. It never opens a closed vault.
-    pub fn unlock_screen_platform_verified(&self, store: &dyn SecretStore) -> Result<(), AuthError> {
+    ///
+    /// For an app that keeps its session itself: no [`SecretStore`] is asked, not even for
+    /// the wrong-try count, which [`Self::unlock_screen_platform_verified`] clears.
+    pub fn unlock_screen_platform_verified_without_store(&self) -> Result<(), AuthError> {
         self.with_lock_flow(LockFlow::platform_verified)?
-            .map_err(|error| refused("platform unlock", error))?;
+            .map_err(|error| refused("platform unlock", error))
+    }
+
+    /// [`Self::unlock_screen_platform_verified_without_store`] and the wrong-try count cleared.
+    pub fn unlock_screen_platform_verified(&self, store: &dyn SecretStore) -> Result<(), AuthError> {
+        self.unlock_screen_platform_verified_without_store()?;
         // Any successful unlock resets the wrong-try count. A count that cannot be removed
         // stays, which only makes the next wait longer.
         let _ = store.delete(LOCK_ATTEMPTS);
@@ -165,7 +179,8 @@ impl Client {
     /// this process, the lock closes and the account generation advances in one step, so
     /// every key copy handed out is refused as stale and wiped when its holder drops it, and
     /// an install that was on its way installs nothing; work stops (`WorkStopped`); the
-    /// session is ended at the server, best effort. The stored session and key stay in the
+    /// session is ended at the server, best effort, and this app's install stays there for the
+    /// session of the next unlock. The stored session and key stay in the
     /// secret store. If the mark cannot be written the vault is still closed in this process
     /// and [`VaultLocked::survives_restart`] is `false`.
     pub async fn lock_vault(&self, store: &dyn SecretStore) -> Result<VaultLocked, AuthError> {
@@ -182,7 +197,8 @@ impl Client {
             mark_stored = write_lock_flag(store, LOCK_VAULT_CLOSED, true).is_ok();
         }
         if let Some(retired) = retired {
-            self.end_session_best_effort(&retired.token, &retired.owner).await;
+            self.end_replaced_session_best_effort(&retired.token, &retired.owner)
+                .await;
         }
         Ok(VaultLocked {
             generation,
@@ -237,9 +253,10 @@ impl Client {
         }
     }
 
-    pub(super) async fn end_session_best_effort(&self, token: &str, owner: &str) {
+    /// For a session that this device goes on after, never for a sign-out.
+    pub(super) async fn end_replaced_session_best_effort(&self, token: &str, owner: &str) {
         // The answer does not matter: a session that is already gone is the goal.
-        let _ = self.end_retired_session(token, owner).await;
+        let _ = self.end_replaced_session(token, owner).await;
     }
 
     /// Seals the sign-in's stretched password for the account that was just accepted, with

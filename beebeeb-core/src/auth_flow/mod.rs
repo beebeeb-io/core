@@ -10,25 +10,35 @@
 //!   (`/api/v1/auth/confirm-opaque-*`), optionally bound to a purpose (`cli_device_approval` + the
 //!   code). There is no plaintext-password path: an account without an OPAQUE credential is an
 //!   error ([`AuthFlowError::OpaqueUnavailable`]), never a fallback to `/auth/confirm`.
+//! - [`passkey_step_up`]: the same token from one of the account's own passkeys
+//!   (`/api/v1/auth/confirm-passkey-*`).
 //! - [`device`]: sign in with another device. The requesting side ([`device::DeviceRequest`])
 //!   speaks the `/api/v1/auth/cli` socket frames; the approving side ([`device::Approval`]) looks
 //!   the request up, steps up, claims the code and relays the keys encrypted to the requester's
 //!   ephemeral P-256 key ([`crate::cli_auth`]: ECDH, HKDF-SHA256, AES-256-GCM; the server is a
 //!   blind relay).
+//! - [`key_copy`]: opening the password copy of the master key after a password sign-in, and storing a
+//!   new one (`/api/v1/auth/password-wrap`).
+//! - [`key_proof_flow`]: proving that this session holds the master key (`/api/v1/auth/key-proof/*`).
 //!
 //! Secrets (password, session token, partial token, confirm token, master key) are held in
 //! [`Zeroizing`] buffers and never appear in a `Debug` print or an error. Errors are codes
 //! ([`AuthFlowError`]); a server body is never echoed.
 //!
-//! The confirm token a step-up mints is consumed by the flow that asked for it (the approval
-//! run puts it on its own claim request); no public API hands it to a caller as a value.
+//! The confirm token a step-up mints is good for one request. A flow that asked for it puts it on its
+//! own request (the approval run on its claim); a host that confirms a request of its own attaches it
+//! or takes the value, once ([`step_up::ConfirmToken`]).
 use std::fmt;
 
 use base64::Engine;
 use zeroize::Zeroizing;
 
 pub mod account_signin;
+pub mod continue_as;
 pub mod device;
+pub mod key_copy;
+pub mod key_proof_flow;
+pub mod passkey_step_up;
 pub mod sign_in;
 pub mod step_up;
 
@@ -90,7 +100,16 @@ pub struct HttpRequest {
     /// Not readable as a field outside core: only the platform transport reads it, through
     /// [`HttpRequest::confirm_token_header`], to fill the header.
     pub(crate) confirm_token: Option<Zeroizing<String>>,
+    /// What this request declares it can handle, read through [`HttpRequest::capabilities_header`].
+    pub(crate) capabilities: Option<&'static str>,
+    /// The `X-Beebeeb-Pilot-Key` header, wiped when the request is dropped. Set only on the
+    /// sign-up requests of a server that asks for it ([`HttpRequest::pilot_key_header`]).
+    pub(crate) pilot_key: Option<Zeroizing<String>>,
 }
+
+/// The value of `X-Beebeeb-Capabilities` with which a client says that it goes on to the second
+/// factor after a new password (`{requires_2fa, partial_token}` in place of a session).
+pub const CAPABILITY_RESET_2FA: &str = "reset-2fa";
 
 impl HttpRequest {
     /// A POST on the signed-in session with no confirm token (bindings build the consuming request of
@@ -102,6 +121,8 @@ impl HttpRequest {
             body: Some(body),
             auth: RequestAuth::Session,
             confirm_token: None,
+            capabilities: None,
+            pilot_key: None,
         }
     }
 
@@ -111,6 +132,35 @@ impl HttpRequest {
         self.confirm_token.as_ref().map(|t| t.as_str())
     }
 
+    /// The `X-Beebeeb-Capabilities` header value, only on a request that declares something. A
+    /// transport that leaves it out gets the answer of a client that can't do it.
+    pub fn capabilities_header(&self) -> Option<&'static str> {
+        self.capabilities
+    }
+
+    /// This request, declaring `capability`.
+    pub(crate) fn declaring(mut self, capability: &'static str) -> Self {
+        self.capabilities = Some(capability);
+        self
+    }
+
+    /// The same request declaring what a binding record carries (bindings rebuild a request from their record with it).
+    pub fn with_capability(mut self, capability: Option<&'static str>) -> Self {
+        self.capabilities = capability;
+        self
+    }
+
+    /// The `X-Beebeeb-Pilot-Key` header value, for the platform transport that sends this request.
+    pub fn pilot_key_header(&self) -> Option<&str> {
+        self.pilot_key.as_ref().map(|key| key.as_str())
+    }
+
+    /// The same request with that header (bindings rebuild a request from their record with it).
+    pub fn with_pilot_key(mut self, key: Option<Zeroizing<String>>) -> Self {
+        self.pilot_key = key;
+        self
+    }
+
     pub(crate) fn post(path: &str, body: serde_json::Value, auth: RequestAuth) -> Self {
         Self {
             method: Method::Post,
@@ -118,6 +168,8 @@ impl HttpRequest {
             body: Some(body),
             auth,
             confirm_token: None,
+            capabilities: None,
+            pilot_key: None,
         }
     }
 
@@ -128,6 +180,8 @@ impl HttpRequest {
             body: None,
             auth,
             confirm_token: None,
+            capabilities: None,
+            pilot_key: None,
         }
     }
 
@@ -138,6 +192,8 @@ impl HttpRequest {
             body: Some(body),
             auth,
             confirm_token: None,
+            capabilities: None,
+            pilot_key: None,
         }
     }
 
@@ -148,6 +204,8 @@ impl HttpRequest {
             body: Some(body),
             auth,
             confirm_token: None,
+            capabilities: None,
+            pilot_key: None,
         }
     }
 
@@ -158,6 +216,8 @@ impl HttpRequest {
             body: None,
             auth,
             confirm_token: None,
+            capabilities: None,
+            pilot_key: None,
         }
     }
 }
@@ -170,6 +230,8 @@ impl fmt::Debug for HttpRequest {
             .field("path", &self.path)
             .field("auth", &self.auth)
             .field("confirm_token", &self.confirm_token.as_ref().map(|_| "<set>"))
+            .field("capabilities", &self.capabilities)
+            .field("pilot_key", &self.pilot_key.as_ref().map(|_| "<set>"))
             .finish_non_exhaustive()
     }
 }
@@ -213,6 +275,12 @@ impl HttpResponse {
             .ok_or(AuthFlowError::Protocol("missing field"))
     }
 
+    /// How long to wait: the `Retry-After` header, else `retry_after_secs` in the body.
+    pub(crate) fn retry_after(&self) -> Option<u64> {
+        self.retry_after_secs
+            .or_else(|| self.body.get("retry_after_secs").and_then(|v| v.as_u64()))
+    }
+
     /// The server's machine code for an error (`{"code": "..."}` or `{"error": "..."}`).
     pub(crate) fn error_code(&self) -> Option<&str> {
         self.body
@@ -247,6 +315,21 @@ pub enum AuthFlowError {
     Denied,
     /// The keys arrived but did not decrypt: nothing was signed in.
     KeysDidNotArrive,
+    /// There were too many tries with a password or code: the account takes none for now, a right
+    /// one neither. Only when the server says so.
+    PasswordLocked { retry_after_secs: Option<u64> },
+    /// The step after a right password took too long: begin again with the password.
+    PartialTokenExpired,
+    /// The master key is not the one of this account.
+    PhraseNotAccepted,
+    /// The server has no public key of this account to check a proof against.
+    KeyBindingMissing,
+    /// The password changed since the copy of the master key was made, or while it was sent.
+    PasswordWrapStale,
+    /// The account's password copy of the master key does not open with this password.
+    PasswordWrapUnreadable,
+    /// No answer came after the keys were sent: the other device can have them.
+    ResultUnknown,
     /// The flow was used out of order (a response after it finished, a step skipped).
     WrongState,
     /// Input the flow refuses before sending (empty email, malformed code).
@@ -271,6 +354,13 @@ impl AuthFlowError {
             Self::Expired => "expired",
             Self::Denied => "denied",
             Self::KeysDidNotArrive => "keys_did_not_arrive",
+            Self::PasswordLocked { .. } => "password_locked",
+            Self::PartialTokenExpired => "partial_token_expired",
+            Self::PhraseNotAccepted => "phrase_not_accepted",
+            Self::KeyBindingMissing => "key_binding_missing",
+            Self::PasswordWrapStale => "password_wrap_stale",
+            Self::PasswordWrapUnreadable => "password_wrap_unreadable",
+            Self::ResultUnknown => "result_unknown",
             Self::WrongState => "wrong_state",
             Self::InvalidInput(_) => "invalid_input",
             Self::Server { .. } => "server",
@@ -283,9 +373,14 @@ impl AuthFlowError {
         if resp.error_code() == Some("account_deleted") {
             return Self::AccountDeleted;
         }
+        if matches!(resp.error_code(), Some("password_locked" | "account_locked")) {
+            return Self::PasswordLocked {
+                retry_after_secs: resp.retry_after(),
+            };
+        }
         match resp.status {
             429 => Self::RateLimited {
-                retry_after_secs: resp.retry_after_secs.unwrap_or(30),
+                retry_after_secs: resp.retry_after().unwrap_or(30),
             },
             401 => Self::InvalidCredentials,
             status => Self::Server { status },

@@ -106,7 +106,7 @@ impl Transport for Lines {
 
 fn listen() -> LiveRequest {
     LiveRequest {
-        products: vec!["twofa".into()],
+        products: vec!["example".into()],
         ..LiveRequest::default()
     }
 }
@@ -140,7 +140,7 @@ async fn the_address_says_what_to_hear_and_never_the_session() {
     client.product_live(listen()).await.unwrap();
     client
         .product_live(LiveRequest {
-            products: vec!["twofa".into(), "other-one".into()],
+            products: vec!["example".into(), "other-one".into()],
             device_id: Some("0B3C7A52-5D0E-4F1A-9D2E-1C6F3A8B9E02".into()),
             idle: true,
         })
@@ -150,8 +150,8 @@ async fn the_address_says_what_to_hear_and_never_the_session() {
     assert_eq!(
         *lines.paths.lock().unwrap(),
         [
-            "/api/v1/live?products=twofa",
-            "/api/v1/live?products=twofa,other-one&device=0b3c7a52-5d0e-4f1a-9d2e-1c6f3a8b9e02&idle=1",
+            "/api/v1/live?products=example",
+            "/api/v1/live?products=example,other-one&device=0b3c7a52-5d0e-4f1a-9d2e-1c6f3a8b9e02&idle=1",
         ]
     );
 }
@@ -168,10 +168,10 @@ async fn a_request_that_makes_no_sense_opens_nothing() {
 
     for request in [
         with(&[], None),
-        with(&["Twofa"], None),
-        with(&["twofa&idle=1"], None),
+        with(&["Example"], None),
+        with(&["example&idle=1"], None),
         with(&["a", "b", "c", "d", "e", "f", "g"], None),
-        with(&["twofa"], Some("this")),
+        with(&["example"], Some("this")),
     ] {
         let shown = format!("{request:?}");
         let refused = client.product_live(request).await;
@@ -191,14 +191,14 @@ async fn signals_come_out_in_order_and_what_has_no_type_is_passed_over() {
     line.say_text("no json");
     line.say_text(r#"{"data":{}}"#);
     line.say(Ok(LiveEvent::Alive));
-    line.say_text(r#"{"type":"records.changed","data":{"product":"twofa","seq":7}}"#);
+    line.say_text(r#"{"type":"records.changed","data":{"product":"example","seq":7}}"#);
     line.say_text(r#"{"type":"products.changed"}"#);
 
     let changed = live.next().await.unwrap();
     assert_eq!(changed.kind, "records.changed");
     assert_eq!(changed.data["seq"], 7);
     assert!(changed.text.contains(r#""seq":7"#));
-    assert!(!format!("{changed:?}").contains("twofa"));
+    assert!(!format!("{changed:?}").contains("example"));
     let bare = live.next().await.unwrap();
     assert_eq!((bare.kind.as_str(), bare.data.is_null()), ("products.changed", true));
 }
@@ -449,7 +449,7 @@ async fn a_real_socket_opens_speaks_and_closes() {
 
     assert_eq!(end.unwrap_err(), ended(LiveEndReason::SignalsMissed, Some(4002)));
     let ((address, session), heard) = serving.await.unwrap();
-    assert_eq!(address, "/api/v1/live?products=twofa");
+    assert_eq!(address, "/api/v1/live?products=example");
     assert_eq!(session.unwrap(), "Bearer session-token");
     assert!(heard.contains(&Message::text(r#"{"type":"ack","seq":5}"#)));
     assert!(heard.contains(&Message::Pong(b"there?".to_vec().into())));

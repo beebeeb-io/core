@@ -53,9 +53,13 @@ impl<Req, Res> Endpoint<Req, Res> {
         self
     }
     pub(crate) fn bearer(mut self) -> Self {
+        self.set_bearer();
+        self
+    }
+    /// The token alone, with no expected user: nobody knows yet whose it is.
+    pub(crate) fn set_bearer(&mut self) {
         self.authenticated = false;
         self.bearer_only = true;
-        self
     }
     pub(crate) fn capabilities(mut self) -> Self {
         self.capabilities = true;
@@ -85,6 +89,9 @@ impl<Req, Res> Endpoint<Req, Res> {
     pub(crate) fn header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
         self.headers.push(Header::new(name, value));
         self
+    }
+    pub(crate) fn add_header(&mut self, name: &'static str, value: &str) {
+        self.headers.push(Header::new(name, value));
     }
     pub(crate) fn limits(mut self, request: usize, response: usize) -> Self {
         self.max_request_bytes = request;

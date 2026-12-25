@@ -70,6 +70,30 @@ true, the app deletes its own data and then calls `NativeClientHandle.leave_revo
 `ServiceCoordinatorHandle` and removes the session of this app and, with the last app on the device, the account key and the
 owner. After an error it is called again.
 
+An account package that keeps the session in a store of its own does not use `load_session`, the sign-in calls of
+`AuthServiceHandle`, `change_password`, `change_email` or `leave_revoked_device`: those read and write core's store. The two
+changes are refused then, before anything is sent; the package makes them with its own `AccountFlow`. It has this set, and none of these calls touches
+a store or sends anything:
+
+| `NativeClientHandle` | Swift | Kotlin | Meaning |
+|---|---|---|---|
+| `adopt_session(account_id, token, master_key: MasterKeyHandle) -> u64` | `adoptSession(accountId:token:masterKey:)` | `adoptSession(accountId, token, masterKey)` | Signs the handle in and gives the account generation. At every start, after every sign-in and with every new token. The key is copied. A fresh adopt with nobody signed in opens the lock for a host that started the lock itself; for every other host `lock_screen` works from the first adopted session on. A new token leaves the lock as it is. `InvalidInput`: no account, no token, or a key handle that was cleared; `VaultClosed` on a closed vault. |
+| `drop_adopted_session() -> u64` | `dropAdoptedSession()` | `dropAdoptedSession()` | The part of a sign-out in this process, and the new generation: the key is wiped, `work_stopped` goes out, every `WorkFiles`, live socket and transfer ends. The package ends the session at the server and empties its own store. Again does no harm. |
+| `lock_screen() -> void` | `lockScreen()` | `lockScreen()` | "Lock now" for a session the app keeps itself, whatever app lock says. The session, the key and the work stay: `product_key`, `records_key`, `person_session` and the other calls of a person answer `ScreenLocked`; what `WorkFiles` gives goes on. No store and no `secret_access`. `Unavailable` on a closed or signed-out app. |
+| `unlock_screen_platform_verified() -> void` | `unlockScreenPlatformVerified()` | `unlockScreenPlatformVerified()` | Opens the screen lock on the host's statement that the OS verified the current user. No store and no `secret_access`. Only from `ScreenLocked`; it never opens a closed vault or a signed-out app (`Unavailable`). |
+
+- **A new token for the same account and key** ends nothing: the generation stays, and the next request goes out with it. A
+  refusal of the old token that comes in later raises no `session_expired` and does not set `device_revoked()`; the call it
+  belongs to does fail. A live socket stays on the session it was opened on; when the server closes it, connect again.
+- **The lock** is not touched by a new token: a screen that was locked stays locked after `adopt_session`, and a fresh adopt
+  with nobody signed in opens it for a host that started the lock itself; for every other host `lock_screen` works from the
+  first adopted session on. While it is locked, `product_key`, `records_key`, `person_session` and the other calls of
+  a person answer `ScreenLocked`; `work_files` and the work of the product go on. `lock_screen` and
+  `unlock_screen_platform_verified` neither read nor write a store.
+- **Another account or another key** is a new session: the generation moves and the work of the one before it ends.
+- **After `session_expired`** the session stays in the handle until it is dropped or renewed. `device_revoked()` false: ask to
+  sign in and adopt the new token. True: delete the data of the account, then `drop_adopted_session`.
+
 Account replacement first calls `NativeClientHandle.prepare_account_replacement`, which requires the
 last-device warning confirmation and the same cancellation and purge callbacks. It returns a one-shot
 `AccountReplacementHandle` only after coordinator cleanup succeeds; every `*_replacing_account`
@@ -108,6 +132,35 @@ typed approval take the account and key from `NativeClientHandle` instead of acc
 values. Replacing another locally stored account uses the explicit `*_replacing_account` methods and
 the coordinator-issued replacement handle; the ordinary install methods return
 `AnotherAccountOnDevice` without consuming the accepted sign-in state.
+
+### Native Drive for iPhone (0.3.0)
+
+`NativeClientHandle.adopt_session(account_id, token, master_key)` takes over a session the host already holds,
+and `send` is the request door for the step flows. Before there is a session, `send_with_token(request,
+token)` reads `GET /api/v1/auth/me` (the user id) or logs that token out. When the session ended (the event
+`session_expired`, `ServiceError.SessionExpired`) `session_revoked()` says whether its owner ended it from another
+device: then the app signs out and removes what it keeps. `key_owner_check`,
+`key_owner_proof`, `key_owner_request` and `key_owner_verdict` say whose a stored key is, and
+`LockFlowHandle` is the two-level lock. Paged reads, bulk Trash, versions, sharing, file requests,
+`ReceivedLinkHandle`, the name, preview and thumbnail rules, `plan_answer`, `account_step` and the
+`linking_*` calls serve the app's screens. `LinkingSession` is for sending a file from one device to
+another, not for account keys. `UploadServiceHandle.run_next` sends what is due,
+`publish_pending` is for the app's start, a returning network and after a new folder or a move;
+`waiting_key_count` and `publish_all_keys` are for a sign-out. `ThumbnailServiceHandle.run_next_own` makes the
+thumbnails of the app's own uploads and leaves those to fetch to `run_next`. `RetryAfter` from
+`run_next_own` means that those left were put off: keep their sources and ask again; `None` means that none is left. `DownloadServiceHandle.open_sealed_file`
+opens an offline copy or an earlier version the app fetched itself (pass `expected_size` when it is known).
+`FileServiceHandle.duplicate` queues an upload that reads the opened file in the preview cache: keep that file (no
+`clear_cache`, not on a lock either, and no newer version opened) until the upload has succeeded, or copy it and
+queue the copy with `UploadServiceHandle.enqueue`. `empty_trash` names in `refused` of its last call, the one with
+`more` false, what core leaves in the Trash.
+Adding, moving, copying or extracting into a shared folder takes `shared_folder_id`, the shared folder the
+person was shown; without it the members get no key. `ShareServiceHandle.create_folder_link` and
+`create_folder_invite` share what this device shows in the folder and count the rest in `left_out`. What others share with this account opens only through
+`FileServiceHandle.get_shared`, `DownloadData.shared_with_me` and `FileData.shared_root_id`, `ShareServiceHandle.shared_names`,
+`ContactServiceHandle.accept_sender`, `SharedFolderPageData.key` (`SharedFolderKey`), and `SignupFlowHandle.set_pilot_key`
+is for a server whose onboarding document requires a pilot key. `ServiceError::KeyUnavailable` and
+`ServiceError::StaleBaseVersion` have cases of their own. The host never states a rule of its own for any of these.
 
 ## Local seals (desktop only, no binding export)
 
@@ -170,6 +223,11 @@ Two name sealers for the version commitment, both in `beebeeb-wasm/src/version_s
 | --- | --- |
 | `encryptNameCarryingVersion(fileKey, filename, mime, currentNameEncrypted)` | rename with the item key alone (shared-folder members): opens the current name, seals the new one with its chunk format and version id and counter unchanged; a legacy name stays a plain seal; throws when the current name does not open under the key |
 | `encryptNameForRestore(target: WasmWriteTarget, filename, mime, restoredMetadataEncrypted, listedMetadataEncrypted[])` | the name to publish when restoring a version: the restored version's id and pin, counter one above the highest in the current name and the listed versions; `undefined` when nothing is protected; throws when the restored version is unprotected but something else is. Core: `beebeeb_core::restore_seal::seal_restored_name`, no store and no network (a caller with remembered counters keeps its own floor) |
+
+The sealed photo preview, in `beebeeb-wasm/src/exports/photo_preview.rs` (UniFFI: `FileKeyHandle.seal_photo_preview`
+and `open_photo_preview`, the same without the key argument): `sealPhotoPreview(fileKey, fileId, blurhash)` returns the
+`preview_sealed` text, always 124 base64url characters; `openPhotoPreview(fileKey, fileId, previewSealed)` returns the
+BlurHash. Both throw on an id that is not canonical lowercase text.
 
 The version of a name is read with `decrypt_name_metadata_with_key`, which returns `version_id` and `version_counter`. No UniFFI export yet.
 
@@ -905,7 +963,7 @@ hyphenated UUID and any other spelling is `bad_input`: an app looks its row up b
 ## Product keys
 
 Additive: removed 0, changed 0 signatures. The code of a product lives in its own crate and never gets the account master key: it
-gets a key of its own, by its slug (`twofa` in the examples; `beebeeb_core::product_keys::is_product_slug`). There are two, and
+gets a key of its own, by its slug (`example` in the examples; `beebeeb_core::product_keys::is_product_slug`). There are two, and
 neither opens anything of the other: the product key (HKDF `info` `beebeeb/product/<slug>/v1`), from which the product derives its
 own keys, and the records key (`beebeeb/records/v1/<slug>`), which seals its records.
 
@@ -928,7 +986,7 @@ own keys, and the records key (`beebeeb/records/v1/<slug>`), which seals its rec
   more than its own key. This module wipes its copies when the call returns; the page wipes the array (`fill(0)`) once it was
   handed over, and the product's module wipes what it was given.
 - **The files of a product's work** (`beebeeb_client::work_files`, Rust only and never to be exported): see the next section.
-- **While the screen is locked** `NativeClientHandle` gives no key. A product that works behind the lock keeps the key it got before.
+- **While the screen is locked** `NativeClientHandle` gives no key. A product that works behind the lock keeps the key it got before. For a session the app keeps itself, `lock_screen` locks the screen and `unlock_screen_platform_verified` opens it again, without a store.
 - **Another account.** Read `generation()` before the key and compare it again before something made with the key is sent or
   stored. When it changed, drop the key and ask again.
 
@@ -960,7 +1018,7 @@ WASM export.
 ## The files of a product's work, and sending an upload
 
 Rust only: no symbol in Swift, Kotlin or WASM, and it stays that way, because `WorkFiles` works while the screen is locked.
-Additive, but for one new error (`UploadServiceError::OutsideFolder`).
+Additive, but for one new error (`UploadServiceError::OutsideFolder`) and a new public field (`UploadRequest::in_process`).
 
 | `beebeeb-client` | Meaning |
 |---|---|
@@ -974,11 +1032,29 @@ Additive, but for one new error (`UploadServiceError::OutsideFolder`).
 | `WorkFiles::read(&self, &DownloadService, &mut WorkReader, Range<u64>) -> Result<Vec<u8>, WorkFilesError>` | Bytes of it. |
 | `WorkFiles::put(&self, &UploadService, name: &str, mime_type: Option<String>, WorkSource, now_ms: i64) -> Result<WorkUpload, WorkFilesError>` | Queues a new file. `WorkUpload` has the `upload_id` and the `file_id`. |
 | `WorkFiles::replace(&self, &UploadService, file_id: &str, WorkSource, now_ms: i64) -> Result<WorkUpload, WorkFilesError>` | Queues a new version; the file keeps its name and type. |
+| `UploadRequest::in_process: bool` | This process sends the pieces itself. `WorkFiles::put` and `replace` set it, and `send_transfer` marks the upload of every piece it sends. A crate that queues with `enqueue_work` and sends itself sets it too: then it holds from the first piece that is handed out. |
+| `UploadService::abandon(&self, file_id: &str) -> Result<(), UploadServiceError>` (async) | Ends the unfinished upload of a file here and at the server, also one that no queue on this device knows any more. A complete file stays as it is, a replaced one keeps its version. After an error: call it again. |
+| `Store::claim_transfer_kind_after(&mut self, kind: &str, after_id: i64, now: i64, lease_until: i64) -> Result<Option<Transfer>>` (`beebeeb-store`) | The oldest one that was queued after `after_id`. |
+| `BackgroundUploadPlanner::{has_ready_transfers, awaits, sender_gone}` (`beebeeb-transfer`) | What the queue asks of its planner for the rules below. |
 | `WorkFiles::trash(&self, file_id: &str) -> Result<(), WorkFilesError>` | To the Trash. |
 
 - **Outside the folder** is `WorkFilesError::OutsideFolder`, before a name or a byte is opened. A file that was moved away while
   its new version waited or went up ends that upload with `UploadServiceError::OutsideFolder` (from `next_transfers` or
   `transfer_finished`) and keeps the version it had.
+- **A sender that breaks off.** Pieces that this process sends are handed out again when nobody can answer for them any more:
+  at the first `next_transfers` of a new `UploadService`, or ten minutes after the last sign of life of that upload, but never
+  one that `send_transfer` is still busy with. It is no failed attempt. Pieces that the queue of a phone's system sends keep
+  their ticket over a restart. An answer to an old ticket is `TransferFinished::Ignored`, also when the upload began again or
+  is over. One `UploadService` at a time for one store.
+- **A session the server no longer has** (404 on the token or on a piece) is no failure: the upload begins again with the same
+  `file_id`, and `next_transfers` or `transfer_finished` answers `UploadServiceError::SourceChangedRestarted`: drop what is left
+  of that batch and call `next_transfers` again. After five times the next 404 fails the upload.
+- **An upload that waits** for an answer or for its next try no longer holds up those behind it. `next_transfers` gives an
+  empty list only when every upload waits.
+- **Answers at the same time.** `next_transfers`, `transfer_finished` and every cancel of one `UploadService` take its plan
+  lock: answers may be given side by side, each is taken in whole. A piece file is deleted only after the plan without it is
+  saved. At a start, a missing file of a piece that was on its way begins that piece's upload again.
+- **The saved state** of an upload is core's own. Nobody else reads or writes it.
 - **One run.** After a sign-out or another sign-in every call answers `StaleAccount`: make a new `WorkFiles`.
 - **The files on the disk.** The pieces and the file that goes up are read while the device is locked too, so an iOS app keeps
   them under a protection class that allows it.
@@ -1010,7 +1086,6 @@ are JSON with it. Never log a code, a QR text, a token, a key or a callback addr
   no answer while a typed code is checked, call `poll` again; the same code typed again is a second guess and ends the request.
   An error on the look-up ends the object: begin again with the same QR or code, nothing was guessed yet. `protocol` ends it too;
   once the look-up was answered, a typed code is used up then and the new device has to show another.
-  Ask whether the new device is a Station before giving a code of 8.
 - **`device_kind` / `deviceKind`** is one of `web`, `extension`, `desktop` (a Mac or Windows app too), `ios`, `android`, `cli`, `app`;
   the server refuses the start with any other.
 - **Coming back from the browser.** Another app can open the same return address. `invalid_input` means that the callback is
@@ -1023,3 +1098,62 @@ are JSON with it. Never log a code, a QR text, a token, a key or a callback addr
   `WasmTypedApproval.sealWithAccountKey(key)`, `WasmAccountKeyMaterial.answerApprovalKeyProof(...)`.
 - **WASM, `WasmAccountKey`:** the master key as an object without a way to read its bytes: `fromPasswordCopy`, `fromPhrase`,
   `fromPasskey`, `toPasswordCopy`, `answerApprovalKeyProof`, `answerSessionKeyProof`, `msLeft`, `free`. It works for ten minutes.
+
+## Deleting an account whose plan renews through a store
+
+Additive in the bindings: removed 0, changed 0 calls. One new error case and code, sent only when the server answers
+`can_continue: true` with `managed_by_apple`, `managed_by_google` or `managed_by_store` in `error` or `code`: UniFFI `ServiceError.StoreRenewalUnconfirmed`, and the flow code
+`store_renewal_unconfirmed` (UniFFI `AccountFlowFfiError.Failed`, WASM thrown string). It means: tell the person, and
+when they go on send the request again with the store renewal known. That gets past this refusal; others can follow
+(a missing second factor, a deletion already scheduled), so keep the store renewal known on the tries after it.
+
+| Surface | Call |
+|---|---|
+| WASM | `AccountFlow.deleteAccount(password, code?, storeRenewalKnown?)` |
+| UniFFI | `AccountFlowHandle.delete_account_knowing_store_renewal(password, code)`, `AuthServiceHandle.request_account_deletion_knowing_store_renewal(password, authenticator_code)` |
+| Rust | `AccountFlow::delete_account_with`, `Client::request_account_deletion_with`, `beebeeb_account::delete::{request_delete, delete_account_with}` with `DeleteOptions` |
+
+Changed in Rust: `beebeeb_account::delete::request_delete` takes `DeleteOptions` and fails with `DeleteRefused`;
+`beebeeb_api::routes::account::DeletionRequest` has a new field `store_renewal_known`.
+
+## The live socket's rules
+
+Additive: removed 0, changed 0 signatures. For an app that has its own socket for `GET /api/v1/live`; no network, clock or timer inside. An app
+on `beebeeb-client` has `Client::product_live`. How to drive it is in the comments of `beebeeb-uniffi/src/live_rules.rs`.
+
+| UniFFI | Meaning |
+|---|---|
+| `LiveRules::new`, `reset` | One connection that is kept open; what failed before says nothing any more. |
+| `LiveRules::request(products, device_id, idle)` | The address to open, how long silence may last and the longest frame. |
+| `LiveRules::read_frame(text)` | The kind and data of a signal, and the text that acknowledges a `wake`. |
+| `LiveRules::closed`, `silent`, `refused` | What follows from the end of a socket: `LiveNextFfi`. |
+
+## The account wishes: keys, sign-in, recovery and account settings
+
+Changed:
+- `offers_merge` (new argument `provider`, also in wasm)
+- `AccountFlowFfiError.Failed { code, retry_after_secs, store }`
+- `AccountFlowHandle.resume(status, body_text, retry_after_secs = none)`
+- `AuthHttpRequest.capabilities`
+- `RecoveredFfi.SecondFactor`
+- `DeviceRequestEventFfi.Approved.approved_by` (a Swift pattern on this case needs a third value)
+- `RequesterFactsFfi.{client_version, unusual_place, same_network}`
+- the new fields of `AccountFlowOutcome`: others_ended, link_valid, link_state, scheduled, email_masked, store_subscription_active, live_items, verified, due_at, cancellable, cancel_at
+
+New, keys:
+- `MasterKeyHandle.{seal_for_device, open_device_seal, x25519_public_key, is_same_key}`
+- `is_master_key_word`, `app_pin_hash`, `app_pin_matches`, `app_pin_wait_ms`
+- `password_wrap_request`, `password_wrap_open`, `PasswordWrapFlow`, `KeyProofFlow`
+
+New, signing in and approving:
+- `PasskeyStepUpFlow`, `take_confirm_token`, `attach_confirm_token_to`, `auth_can_submit`
+- `device_socket_path`, `is_device_request_qr`, `masked_address`, `ApprovalFlow.on_unanswered`
+- `passkey_assertion_options_json`, `passkey_assertion_finish_from_json`, `passkey_open_from_json`, `session_answer_meaning`
+
+New, sign-up and recovery:
+- `signup_policy_parse`, `SignupFlowHandle.{check_password, set_hardware_id, on_register_unanswered}`
+- `PhraseRecoveryHandle.{on_finalize_unanswered, verify_request, on_verify_response}`
+- `SetPasswordFlowHandle`, `SetPasswordDoneFfi`
+
+New, account:
+- `AccountFlowHandle.{change_password_wrapped, resend_email_code, revoke_device, delete_resend, deletion_state, delete_link_info, erase_request, erase_status, erase_cancel, cancel_subscription}`, `security_checks`

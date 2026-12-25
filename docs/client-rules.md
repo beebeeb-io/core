@@ -66,8 +66,10 @@ of the local store or the search index that would show a name). After
 `SessionExpired` a host calls `Client::session_ended`. When `Client::device_revoked` is true, then or right
 after `start_from_store`, somebody signed this device out: the host deletes its own data of the account, calls
 `Client::leave_revoked_device` (again after an error) and shows signing in. It never calls `sign_out_this_app`
-there, which leaves the account key on the device. In the bindings the call is
-`NativeClientHandle.leave_revoked_device`. Both levels are locks on the app, not
+there, which leaves the account key on the device. When `Client::session_revoked` is true, the owner ended the
+session from another device, and the host signs out and removes what it keeps of the account. In the bindings the
+call is `NativeClientHandle.leave_revoked_device`; an account package that keeps the session itself (`adopt_session`)
+calls `drop_adopted_session` in its place. Both levels are locks on the app, not
 encryption of the device: copy says "locked" and "sync is paused", never "encrypted while locked",
 and never that the password protects the files or the key. The host's `SecretStore` must be
 this-device-only and non-roaming. The password path (`ClientConfig::lock_password_path`) stays off

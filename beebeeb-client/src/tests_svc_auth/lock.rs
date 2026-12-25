@@ -193,6 +193,15 @@ impl LockServer {
             .collect()
     }
 
+    /// The bodies of the logout requests, in order: empty for a sign-out.
+    pub(super) fn logout_bodies(&self) -> Vec<String> {
+        self.requests()
+            .iter()
+            .filter(|request| request.path() == LOGOUT)
+            .map(|request| String::from_utf8_lossy(request.body()).into_owned())
+            .collect()
+    }
+
     fn json(status: u16, body: serde_json::Value) -> Answer {
         Answer::new(
             status,
@@ -541,8 +550,9 @@ async fn a_locked_vault_stays_closed_across_a_restart_and_keeps_the_stored_sessi
         entry(&store, "session.token.test-app").unwrap(),
         STORED_TOKEN.as_bytes()
     );
-    // The session it held is ended at the server, with that session's own token.
+    // The session it held is ended at the server, with that session's own token. Nobody signed out.
     assert_eq!(server.logged_out_tokens(), [format!("Bearer {STORED_TOKEN}")]);
+    assert_eq!(server.logout_bodies(), [r#"{"keep_installs":true}"#]);
 
     // Quit and start again: still closed, and the key entry is not read.
     store.reset_reads();
@@ -742,6 +752,7 @@ async fn an_app_sign_out_leaves_the_lock_signed_out() {
     seed_lock_entries(&store);
     // Sign-out from the screen lock needs no proof.
     client.sign_out_this_app(&store).await.unwrap();
+    assert_eq!(server.logout_bodies(), [""], "a sign-out ends the install too");
     assert_eq!(client.lock_state(), LockState::SignedOut);
     assert!(client.held_key().is_err());
     assert_eq!(lock_entries_left(&store), 5);
@@ -795,8 +806,9 @@ async fn the_strong_unlock_opens_a_closed_vault_clears_the_mark_and_ends_the_rep
     );
     assert_eq!(attempts(&store), None);
     assert_eq!(entry(&store, "session.token.test-app").unwrap(), NEW_TOKEN.as_bytes());
-    // The session it replaced is ended, after the new one was proven and installed.
+    // The session it replaced is ended, after the new one was proven and installed. The install stays.
     assert_eq!(server.logged_out_tokens(), [format!("Bearer {STORED_TOKEN}")]);
+    assert_eq!(server.logout_bodies(), [r#"{"keep_installs":true}"#]);
     let paths = server.paths();
     assert_eq!(paths.last().map(String::as_str), Some(LOGOUT));
     assert_eq!(server.count(ME), 0, "no counter is read while the password path is off");

@@ -112,7 +112,7 @@ const OTHER_AREAS: [&str; 46] = [
 #[derive(Clone)]
 pub struct ProductRequest {
     pub method: Method,
-    /// From `/api/v1/` on, with its query: `/api/v1/twofa/…`, `/api/v1/records/…`, `/api/v1/devices…`,
+    /// From `/api/v1/` on, with its query: `/api/v1/example/…`, `/api/v1/records/…`, `/api/v1/devices…`,
     /// `/api/v1/products` or `/api/v1/live/ticket`. Never an address. Values in the query are percent-encoded; a part of
     /// the path has only letters, digits, `-`, `_`, `.` and `~`, and is never `admin`.
     pub path: String,
@@ -208,16 +208,16 @@ impl Client {
     async fn ask_product(&self, request: ProductRequest, account: Option<&str>) -> Result<ProductAnswer, ClientError> {
         let max_answer_bytes = request.max_answer_bytes.min(MAX_PRODUCT_ANSWER_BYTES);
         let mut call = checked_call(request)?;
-        let (session, generation) = self.session_headers(account)?;
+        let (session, sent_on) = self.session_headers(account)?;
         call.add_headers(session);
         let mut answer = self
             .transport()
             .send_product(call, max_answer_bytes.max(MAX_REFUSAL_BYTES))
             .await?;
-        if generation != self.generation() {
+        if sent_on.generation != self.generation() {
             return Err(ClientError::StaleAccount);
         }
-        self.heed_answer(&answer, generation);
+        self.heed_answer(&answer, sent_on);
         if (200..=299).contains(&answer.status) && answer.body.len() > max_answer_bytes {
             return Err(TransportError::ResponseTooLarge.into());
         }
@@ -358,11 +358,11 @@ mod tests {
             "/api/v1/live/ticket",
             "/api/v1/devices",
             "/api/v1/devices/this",
-            "/api/v1/devices?product=twofa",
-            "/api/v1/records/twofa?since=0&limit=200",
-            "/api/v1/records/twofa/0b3c7a52-5d0e-4f1a-9d2e-1c6f3a8b9e02",
-            "/api/v1/twofa/things/a_B~1.2",
-            "/api/v1/twofa/things?name=a%20b%2Fc&ids=1,2",
+            "/api/v1/devices?product=example",
+            "/api/v1/records/example?since=0&limit=200",
+            "/api/v1/records/example/0b3c7a52-5d0e-4f1a-9d2e-1c6f3a8b9e02",
+            "/api/v1/example/things/a_B~1.2",
+            "/api/v1/example/things?name=a%20b%2Fc&ids=1,2",
         ] {
             assert!(is_product_path(path), "{path}");
         }
@@ -373,43 +373,43 @@ mod tests {
         for path in [
             "",
             "/",
-            "https://elsewhere.example/api/v1/twofa/x",
-            "//elsewhere.example/api/v1/twofa/x",
-            "api/v1/twofa/x",
-            "/api/v2/twofa/x",
-            "/API/v1/twofa/x",
+            "https://elsewhere.example/api/v1/example/x",
+            "//elsewhere.example/api/v1/example/x",
+            "api/v1/example/x",
+            "/api/v2/example/x",
+            "/API/v1/example/x",
             "/api/v1/",
-            "/api/v1/twofa",
-            "/api/v1/twofa/",
+            "/api/v1/example",
+            "/api/v1/example/",
             "/api/v1//x",
-            "/api/v1/twofa//x",
-            "/api/v1/twofa/../auth/me",
-            "/api/v1/twofa/./x",
-            "/api/v1/twofa/%2e%2e/auth/me",
-            "/api/v1/twofa/..%2fauth",
-            "/api/v1/twofa/a%2Fb",
-            "/api/v1/twofa/a\\b",
-            "/api/v1/twofa/a;b",
-            "/api/v1/twofa/x#y",
-            "/api/v1/twofa/x y",
-            "/api/v1/twofa/x\r\nHost: elsewhere.example",
-            "/api/v1/twofa/x?a=b?c",
-            "/api/v1/twofa/x?a=%0d%0a",
-            "/api/v1/twofa/x?a=%7F",
-            "/api/v1/twofa/x?a=%2",
-            "/api/v1/twofa/x?a=%+1",
-            "/api/v1/twofa/x?a=b#c",
-            "/api/v1/twofa/x?a=\u{e9}",
-            "/api/v1/TwoFa/x",
+            "/api/v1/example//x",
+            "/api/v1/example/../auth/me",
+            "/api/v1/example/./x",
+            "/api/v1/example/%2e%2e/auth/me",
+            "/api/v1/example/..%2fauth",
+            "/api/v1/example/a%2Fb",
+            "/api/v1/example/a\\b",
+            "/api/v1/example/a;b",
+            "/api/v1/example/x#y",
+            "/api/v1/example/x y",
+            "/api/v1/example/x\r\nHost: elsewhere.example",
+            "/api/v1/example/x?a=b?c",
+            "/api/v1/example/x?a=%0d%0a",
+            "/api/v1/example/x?a=%7F",
+            "/api/v1/example/x?a=%2",
+            "/api/v1/example/x?a=%+1",
+            "/api/v1/example/x?a=b#c",
+            "/api/v1/example/x?a=\u{e9}",
+            "/api/v1/Example/x",
             "/api/v1/live",
             "/api/v1/live/ticket/x",
-            "/api/v1/live?products=twofa",
-            "/api/v1/products/twofa/switch",
+            "/api/v1/live?products=example",
+            "/api/v1/products/example/switch",
             "/api/v1/records",
             "/api/v1/auth/logout",
             "/api/v1/account/devices",
-            "/api/v1/admin/twofa/overview",
-            "/api/v1/twofa/admin/x",
+            "/api/v1/admin/example/overview",
+            "/api/v1/example/admin/x",
             "/api/v1/devices/admin",
             "/api/v1/legal/admin/x",
             "/api/v1/contacts/resolve",
@@ -419,7 +419,7 @@ mod tests {
         ] {
             assert!(!is_product_path(path), "{path}");
         }
-        let long = format!("/api/v1/twofa/{}", "a".repeat(MAX_PATH_BYTES));
+        let long = format!("/api/v1/example/{}", "a".repeat(MAX_PATH_BYTES));
         assert!(!is_product_path(&long));
     }
 
