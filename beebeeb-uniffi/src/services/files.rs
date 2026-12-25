@@ -3,6 +3,7 @@ use beebeeb_client::files::{
     FILE_LIST_PAGE_CAP, delete_forever_confirmed, empty_trash, local_child_names, local_file_page, local_kind_totals,
     local_media_days, local_media_page, local_remember_listed, timestamp_ms,
 };
+use beebeeb_client::photo_dates::DatesStep;
 use beebeeb_client::sync::conflict_state;
 use beebeeb_core::share_flow::folder_keys::CustodyMemory;
 use beebeeb_core::sync::conflict::{AuthenticatedVersionId, VersionInfo};
@@ -339,6 +340,15 @@ impl SearchServiceHandle {
     }
 }
 
+/// What one step of [`SyncServiceHandle::move_photo_dates`] ended with.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct DatesStepData {
+    /// "done", "more" or "waits".
+    pub state: String,
+    /// Give this to the next step.
+    pub after: Option<String>,
+}
+
 #[derive(uniffi::Object)]
 pub struct SyncServiceHandle {
     pub(super) root: Arc<NativeClientHandle>,
@@ -387,6 +397,40 @@ impl SyncServiceHandle {
                     .foreground_sync_once(&session, &mut engine, catch_up_limit),
             )
             .map_err(map_client_error)
+    }
+
+    /// One step of putting the day of older photos into their own record: at most one page.
+    ///
+    /// Call it once after each start, when the list is up to date and nothing the person asked for
+    /// is waiting, with `after` as `None`. Then go on with the `after` of the last answer: 5 seconds
+    /// after "more", 60 after "waits", and stop at "done". Stop also at a lock, a sign-out or when
+    /// the app closes. Nothing has to be kept for the next start: the server's list holds only
+    /// what is left. The list of files changes through sync, which can run beside this.
+    pub fn move_photo_dates(
+        &self,
+        store: Arc<StoreHandle>,
+        after: Option<String>,
+    ) -> Result<DatesStepData, ServiceError> {
+        let session = self.root.session()?;
+        let mut after = after;
+        let step = self
+            .root
+            .runtime
+            .block_on(
+                self.root
+                    .client
+                    .move_photo_dates_step(&session, &store.store, &mut after),
+            )
+            .map_err(map_client_error)?;
+        let state = match step {
+            DatesStep::Done => "done",
+            DatesStep::More => "more",
+            DatesStep::Waits => "waits",
+        };
+        Ok(DatesStepData {
+            state: state.to_owned(),
+            after,
+        })
     }
 }
 
