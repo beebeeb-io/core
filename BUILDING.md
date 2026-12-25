@@ -22,6 +22,7 @@ desktop), to WebAssembly (web), and to native mobile bindings (iOS, Android).
 | `beebeeb-api` | I/O-free typed API descriptors, bounded answers, and account-flow types. |
 | `beebeeb-client` | Native transport, sessions, and authentication, file, sync, transfer, sharing, local-data, backup, and platform services. |
 | `beebeeb-store` | Native SQLite state, transfer queues, and cache metadata. |
+| `beebeeb-records` | Small encrypted records that stay the same on every device: sealing and a sync engine without network or storage. |
 | `beebeeb-transfer` | Transport-independent upload and download drivers. |
 | `beebeeb-sync` | Legacy desktop sync prototype; do not use it for a new product. |
 | `beebeeb-upload` | Legacy token-based upload client retained for compatibility. |
@@ -98,10 +99,10 @@ generated header for the expected symbols before shipping.
 
 `beebeeb-client` currently selects reqwest's `native-tls` transport. Apple
 targets use Security.framework and are expected to cross-compile with Xcode.
-Android's native-tls backend requires OpenSSL built for every selected ABI (and
-the corresponding OpenSSL environment variables); `cargo-ndk` alone does not
-supply it. If the Android build does not already provide those OpenSSL artifacts,
-switching the client transport to rustls is the simpler portable option.
+Android has no OpenSSL to link, so `beebeeb-uniffi` builds it from source for
+every selected ABI (the `vendored` feature of the `openssl` crate, for Android
+targets only). That needs `perl` and `make` on the build machine. To link an
+OpenSSL of your own, set `OPENSSL_NO_VENDOR=1` and the usual OpenSSL variables.
 
 ## Live client/server contract test
 

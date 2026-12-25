@@ -18,9 +18,9 @@ use super::auth_flow::{out, resp, to_js};
 use crate::password_evaluation_js;
 
 fn err(e: SignupError) -> JsError {
-    match e {
-        SignupError::RateLimited { retry_after_secs } => JsError::new(&format!("rate_limited:{retry_after_secs}")),
-        other => JsError::new(other.code()),
+    match e.retry_after_secs() {
+        Some(secs) => JsError::new(&format!("{}:{secs}", e.code())),
+        None => JsError::new(e.code()),
     }
 }
 
@@ -203,6 +203,8 @@ impl SignupFlowJs {
             .inner
             .on_register_finish(&resp(status, body, retry_after_secs))
             .map_err(err)?;
+        // This class gives no key entry draft: nothing is kept for one.
+        self.inner.skip_key_entry();
         let key = created.master_key.to_bytes();
         signed_in(created.session_token.as_str(), Some(&created.user_id), &key)
     }
@@ -232,16 +234,26 @@ fn signed_in(session_token: &str, user_id: Option<&str>, master_key: &[u8; 32]) 
 /// `new PhraseRecovery(policyStatus, policyBody, email, phrase)`; `start()` then
 /// `onStartResponse`, `evaluate`, `breachRequest` / `onBreachResponse`, `setPassword` (a request),
 /// `onRegisterResponse` (a request), `onFinalizeResponse` (`{kind: "signed_in", sessionToken,
-/// masterKey}` or `{kind: "sign_in_required"}`).
+/// masterKey}` or `{kind: "sign_in_required"}`). A caller that sends the `capabilities` of that request
+/// as `X-Beebeeb-Capabilities` also gets `{kind: "second_factor"}` for an account with two-factor on, and
+/// goes on with `verifyRequest(code)` / `onVerifyResponse`.
 #[wasm_bindgen(js_name = PhraseRecovery)]
 pub struct PhraseRecoveryJs {
-    inner: Option<PhraseRecovery>,
+    inner: PhraseRecovery,
     first: Option<HttpRequest>,
 }
 
-impl PhraseRecoveryJs {
-    fn flow(&mut self) -> Result<&mut PhraseRecovery, JsError> {
-        self.inner.as_mut().ok_or_else(wrong_state)
+fn recovered(r: Recovered) -> Result<JsValue, JsError> {
+    match r {
+        Recovered::SignedIn {
+            session_token,
+            master_key,
+        } => {
+            let key = master_key.to_bytes();
+            signed_in(session_token.as_str(), None, &key)
+        }
+        Recovered::SecondFactor => to_js(&serde_json::json!({ "kind": "second_factor" })),
+        Recovered::SignInRequired => to_js(&serde_json::json!({ "kind": "sign_in_required" })),
     }
 }
 
@@ -257,7 +269,7 @@ impl PhraseRecoveryJs {
         let phrase = Zeroizing::new(phrase);
         let (flow, first) = PhraseRecovery::start(policy(policy_status, policy_body)?, email, &phrase).map_err(err)?;
         Ok(Self {
-            inner: Some(flow),
+            inner: flow,
             first: Some(first),
         })
     }
@@ -268,26 +280,26 @@ impl PhraseRecoveryJs {
 
     #[wasm_bindgen(js_name = onStartResponse)]
     pub fn on_start_response(&mut self, status: u16, body: &str, retry_after_secs: Option<u32>) -> Result<(), JsError> {
-        self.flow()?
+        self.inner
             .on_start_response(&resp(status, body, retry_after_secs))
             .map_err(err)
     }
 
     pub fn evaluate(&mut self, password: String) -> Result<JsValue, JsError> {
         let password = Zeroizing::new(password);
-        to_js(&password_evaluation_js(&self.flow()?.evaluate(&password)))
+        to_js(&password_evaluation_js(&self.inner.evaluate(&password)))
     }
 
     #[wasm_bindgen(js_name = breachRequest)]
     pub fn breach_request(&mut self, password: String) -> Result<JsValue, JsError> {
         let password = Zeroizing::new(password);
-        opt_out(self.flow()?.breach_request(&password))
+        opt_out(self.inner.breach_request(&password))
     }
 
     #[wasm_bindgen(js_name = onBreachResponse)]
     pub fn on_breach_response(&mut self, status: Option<u16>, body: &str) -> Result<JsValue, JsError> {
         Ok(self
-            .flow()?
+            .inner
             .on_breach_response(status, body)
             .map_or(JsValue::NULL, verdict))
     }
@@ -295,7 +307,7 @@ impl PhraseRecoveryJs {
     #[wasm_bindgen(js_name = setPassword)]
     pub fn set_password(&mut self, password: String, confirmation: String) -> Result<JsValue, JsError> {
         let (password, confirmation) = (Zeroizing::new(password), Zeroizing::new(confirmation));
-        out(self.flow()?.set_password(&password, &confirmation).map_err(err)?)
+        out(self.inner.set_password(&password, &confirmation).map_err(err)?)
     }
 
     #[wasm_bindgen(js_name = onRegisterResponse)]
@@ -306,12 +318,12 @@ impl PhraseRecoveryJs {
         retry_after_secs: Option<u32>,
     ) -> Result<JsValue, JsError> {
         out(self
-            .flow()?
+            .inner
             .on_register_response(&resp(status, body, retry_after_secs))
             .map_err(err)?)
     }
 
-    /// The last step; the object is spent afterwards.
+    /// The object is spent after `signed_in` and `sign_in_required`.
     #[wasm_bindgen(js_name = onFinalizeResponse)]
     pub fn on_finalize_response(
         &mut self,
@@ -319,19 +331,33 @@ impl PhraseRecoveryJs {
         body: &str,
         retry_after_secs: Option<u32>,
     ) -> Result<JsValue, JsError> {
-        let flow = self.inner.take().ok_or_else(wrong_state)?;
-        match flow
-            .on_finalize_response(&resp(status, body, retry_after_secs))
-            .map_err(err)?
-        {
-            Recovered::SignedIn {
-                session_token,
-                master_key,
-            } => {
-                let key = master_key.to_bytes();
-                signed_in(session_token.as_str(), None, &key)
-            }
-            Recovered::SignInRequired => to_js(&serde_json::json!({ "kind": "sign_in_required" })),
-        }
+        recovered(
+            self.inner
+                .on_finalize_response(&resp(status, body, retry_after_secs))
+                .map_err(err)?,
+        )
+    }
+
+    /// The request for a 6-digit authenticator or 8-digit backup code.
+    #[wasm_bindgen(js_name = verifyRequest)]
+    pub fn verify_request(&self, code: String) -> Result<JsValue, JsError> {
+        let code = Zeroizing::new(code);
+        out(self.inner.verify_request(&code).map_err(err)?)
+    }
+
+    /// `{kind: "signed_in", sessionToken, masterKey}`; throws `wrong_code` and stays ready for the next
+    /// code. `partial_token_expired` and `account_deleted` end the recovery.
+    #[wasm_bindgen(js_name = onVerifyResponse)]
+    pub fn on_verify_response(
+        &mut self,
+        status: u16,
+        body: &str,
+        retry_after_secs: Option<u32>,
+    ) -> Result<JsValue, JsError> {
+        recovered(
+            self.inner
+                .on_verify_response(resp(status, body, retry_after_secs))
+                .map_err(err)?,
+        )
     }
 }

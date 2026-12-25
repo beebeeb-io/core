@@ -2,19 +2,25 @@
 // TypeScript consumer sees of `WasmDownloadPlanner.poll()`; each `@ts-expect-error` fails the check if the line
 // beneath it stops being an error (for instance if the link of a fetch step became a plain string again).
 import {
+  RecordsRun,
   WasmDirectHealth,
   WasmDownloadPlanner,
   WasmSignedUrl,
   checkStorageBody,
   checkStorageGet,
+  deriveProductKey,
+  deriveRecordsKey,
   maxInFlightBytes,
   pacedUntilMs,
   pairsAllowed,
+  recordsStartOver,
   resumeTransport,
   storageGetTotalMs,
   storagePutTotalMs,
   type DirectPoll,
   type DirectVerdict,
+  type RecordsCommit,
+  type RecordsMerge,
 } from "./PKG/beebeeb_wasm"
 
 declare const planner: WasmDownloadPlanner
@@ -117,3 +123,29 @@ maxInFlightBytes("desktop") // any string is typed; the export refuses an unknow
 const allowed: boolean = pairsAllowed({ download: [], upload: [] }, "download", [])
 const chunkLen: number | null = planner.chunkLength(0)
 void [may, mayFile, lastGaveUp, lastIsANumber, action, putMs, getMs, gaveUpStorage, stored, counted, until, untilIsANumber, cap, allowed, chunkLen]
+
+// Records: the steps narrow by kind, and a merge function that gives something else than bytes does not type-check.
+declare const newer: RecordsMerge
+const records = new RecordsRun("account", "example", "device", new Uint8Array(32), newer, null)
+const recordsStep = records.next()
+if (recordsStep.kind === "send") {
+  const recordsBody: string | undefined = recordsStep.request.body
+  void recordsBody
+} else if (recordsStep.kind === "done" && recordsStep.report.outcome.kind === "readOnly") {
+  const why: string = recordsStep.report.outcome.code
+  void why
+}
+records.answer(200, "{}")
+records.answer(429, "", 30)
+const recordsCommit: RecordsCommit = records.commit(null, [{ id: "id", body: null, sync: new Uint8Array(0) }])
+// @ts-expect-error a row always says whether it has a body
+recordsStartOver([{ id: "id", sync: new Uint8Array(0) }])
+// @ts-expect-error a merge gives bytes or null
+new RecordsRun("account", "example", "device", new Uint8Array(32), () => "text")
+void recordsCommit
+
+// The keys of a product are bytes, and only the slug says of which product.
+const productKeys: Uint8Array[] = [deriveProductKey(new Uint8Array(32), "example"), deriveRecordsKey(new Uint8Array(32), "example")]
+// @ts-expect-error the slug is not optional
+deriveProductKey(new Uint8Array(32))
+void productKeys

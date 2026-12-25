@@ -1,5 +1,7 @@
 use beebeeb_api::routes::files::{self as api, FileEntry, ListResponse};
 use beebeeb_core::backup::{Mutation, Protected};
+use beebeeb_core::encrypt::decrypt_name_metadata;
+use beebeeb_core::kdf::MasterKey;
 use beebeeb_core::system_folders::{SYSTEM_FOLDER_MANAGED_CODE, SYSTEM_FOLDER_MANAGED_MESSAGE};
 #[cfg(feature = "store")]
 use beebeeb_core::{
@@ -14,7 +16,14 @@ use std::sync::Mutex;
 use crate::{
     Client, ClientError, Session,
     backup_guard::{GuardError, Rule},
+    owner_keys::Leaving,
+    row_keys::{RowKeyError, ends_every_read},
 };
+
+#[cfg(all(feature = "store", feature = "shares", feature = "contacts"))]
+mod shared_folder;
+#[cfg(all(feature = "store", feature = "shares", feature = "contacts"))]
+pub use shared_folder::{SharedFolderKey, SharedFolderPage};
 
 pub const FILE_LIST_PAGE_CAP: u16 = 500;
 
@@ -29,6 +38,9 @@ pub struct FileRecord {
     pub size_bytes: u64,
     pub managed_by: Option<String>,
     pub storage_country: Option<String>,
+    /// For an item somebody else shares with this account: what they shared, that item itself or
+    /// the folder it is in. Such an item is read-only here. `None` for the account's own.
+    pub shared_root_id: Option<String>,
     wire: FileEntry,
 }
 
@@ -36,6 +48,267 @@ pub struct FileRecord {
 pub struct FileRecordPage {
     pub files: Vec<FileRecord>,
     pub next_cursor: Option<String>,
+}
+
+/// A server timestamp (RFC 3339) as milliseconds since 1970.
+pub fn timestamp_ms(text: &str) -> Option<i64> {
+    chrono::DateTime::parse_from_rfc3339(text)
+        .ok()
+        .map(|value| value.timestamp_millis())
+}
+
+/// Items one "empty Trash" call deletes: the server's batch limit.
+const TRASH_BATCH: u16 = 500;
+
+/// Rows one local page reads at most, so a search never holds the store for long.
+#[cfg(feature = "store")]
+const LOCAL_PAGE_READS: usize = 5000;
+
+/// The names a folder of the local store holds, without the item `except`.
+#[cfg(feature = "store")]
+pub fn local_child_names(
+    client: &Client,
+    store: &Mutex<beebeeb_store::Store>,
+    parent_id: Option<&str>,
+    except: Option<&str>,
+) -> Result<Vec<String>, FileServiceError> {
+    client.person_call(crate::LockedAction::ViewFiles)?;
+    store
+        .lock()
+        .map_err(|_| FileServiceError::InvalidRecord)?
+        .child_names(parent_id, except)
+        .map_err(|_| FileServiceError::InvalidRecord)
+}
+
+/// One page of the local store's tree ([`beebeeb_store::Store::node_page`]),
+/// in the shape a server listing has. The store holds no chunk facts: ask
+/// [`Client::get_file_record`] for those. Share count and managing service are
+/// what [`local_remember_listed`] was last told. `cursor` is the last page's
+/// `next_cursor`.
+#[cfg(feature = "store")]
+pub fn local_file_page(
+    client: &Client,
+    store: &Mutex<beebeeb_store::Store>,
+    scope: beebeeb_store::NodeScope<'_>,
+    sort: beebeeb_store::NodeSort,
+    cursor: Option<&str>,
+    limit: u16,
+    keep: impl Fn(&beebeeb_store::Node) -> bool,
+) -> Result<FileRecordPage, FileServiceError> {
+    client.person_call(crate::LockedAction::ViewFiles)?;
+    if limit == 0 || limit > FILE_LIST_PAGE_CAP {
+        return Err(FileServiceError::ListingTooLarge);
+    }
+    let (nodes, next_cursor) = store
+        .lock()
+        .map_err(|_| FileServiceError::InvalidRecord)?
+        .node_page(scope, sort, cursor, usize::from(limit), LOCAL_PAGE_READS, keep)
+        .map_err(|_| FileServiceError::InvalidRecord)?;
+    stored_page(nodes, next_cursor)
+}
+
+#[cfg(feature = "store")]
+fn stored_page(
+    nodes: Vec<beebeeb_store::Node>,
+    next_cursor: Option<String>,
+) -> Result<FileRecordPage, FileServiceError> {
+    let files = nodes.iter().map(stored_record).collect::<Result<Vec<_>, _>>()?;
+    Ok(FileRecordPage { files, next_cursor })
+}
+
+/// The local store for a person's view.
+#[cfg(feature = "store")]
+fn viewing<'a>(
+    client: &Client,
+    store: &'a Mutex<beebeeb_store::Store>,
+) -> Result<std::sync::MutexGuard<'a, beebeeb_store::Store>, FileServiceError> {
+    client.person_call(crate::LockedAction::ViewFiles)?;
+    store.lock().map_err(|_| FileServiceError::InvalidRecord)
+}
+
+/// One page of photos and videos by creation date ([`beebeeb_store::Store::media_page`]).
+#[cfg(feature = "store")]
+pub fn local_media_page(
+    client: &Client,
+    store: &Mutex<beebeeb_store::Store>,
+    folders: &[String],
+    from_ms: Option<i64>,
+    until_ms: Option<i64>,
+    cursor: Option<&str>,
+    limit: u16,
+) -> Result<FileRecordPage, FileServiceError> {
+    let store = viewing(client, store)?;
+    if limit == 0 || limit > FILE_LIST_PAGE_CAP {
+        return Err(FileServiceError::ListingTooLarge);
+    }
+    let (nodes, next_cursor) = store
+        .media_page(folders, from_ms, until_ms, cursor, usize::from(limit))
+        .map_err(|_| FileServiceError::InvalidRecord)?;
+    stored_page(nodes, next_cursor)
+}
+
+/// The days that have photos or videos ([`beebeeb_store::Store::media_days`]).
+#[cfg(feature = "store")]
+pub fn local_media_days(
+    client: &Client,
+    store: &Mutex<beebeeb_store::Store>,
+    folders: &[String],
+) -> Result<Vec<beebeeb_store::MediaDay>, FileServiceError> {
+    viewing(client, store)?
+        .media_days(folders)
+        .map_err(|_| FileServiceError::InvalidRecord)
+}
+
+/// Storage by kind ([`beebeeb_store::Store::kind_totals`]).
+#[cfg(feature = "store")]
+pub fn local_kind_totals(
+    client: &Client,
+    store: &Mutex<beebeeb_store::Store>,
+) -> Result<beebeeb_store::KindTotals, FileServiceError> {
+    viewing(client, store)?
+        .kind_totals()
+        .map_err(|_| FileServiceError::InvalidRecord)
+}
+
+/// Keeps what a server listing says and the sync answers do not (share count, managing service),
+/// for the rows the store holds.
+#[cfg(feature = "store")]
+pub fn local_remember_listed(
+    client: &Client,
+    store: &Mutex<beebeeb_store::Store>,
+    records: &[FileRecord],
+) -> Result<(), FileServiceError> {
+    let listed: Vec<_> = records
+        .iter()
+        .map(|record| {
+            let extra = &record.wire.extra;
+            let text = |key: &str| extra.get(key).and_then(Value::as_str).map(str::to_owned);
+            beebeeb_store::ListedFacts {
+                id: record.id.clone(),
+                share_count: extra.get("share_count").and_then(Value::as_u64),
+                managed_by: record.managed_by.clone(),
+                created_at: text("created_at"),
+                system_role: text("system_role"),
+                has_preview: extra.get("has_preview").and_then(Value::as_bool),
+                preview_format: text("preview_format"),
+                preview_px: extra
+                    .get("preview_px")
+                    .and_then(Value::as_i64)
+                    .and_then(|px| i32::try_from(px).ok()),
+                preview_sealed: text("preview_sealed"),
+            }
+        })
+        .collect();
+    viewing(client, store)?
+        .remember_listed(&listed)
+        .map_err(|_| FileServiceError::InvalidRecord)
+}
+
+#[cfg(feature = "store")]
+fn stored_record(row: &beebeeb_store::Node) -> Result<FileRecord, FileServiceError> {
+    let node: beebeeb_core::sync::TreeNode =
+        serde_json::from_slice(&row.payload).map_err(|_| FileServiceError::InvalidRecord)?;
+    let id = node.id.to_string();
+    let parent_id = node.parent_id.map(|parent| parent.to_string());
+    let size_bytes = u64::try_from(node.size_bytes).unwrap_or(0);
+    let extra = [
+        ("updated_at", Value::from(node.updated_at.to_rfc3339())),
+        ("version_number", Value::from(node.version_number)),
+        ("has_thumbnail", Value::from(node.has_thumbnail)),
+        ("is_starred", Value::from(node.is_starred)),
+        ("created_at", Value::from(node.created_at.map(|date| date.to_rfc3339()))),
+        ("system_role", Value::from(node.system_role)),
+        ("share_count", Value::from(row.share_count)),
+        ("has_preview", Value::from(node.has_preview)),
+        ("preview_format", Value::from(node.preview_format)),
+        ("preview_px", Value::from(node.preview_px)),
+        ("preview_sealed", Value::from(node.preview_sealed)),
+    ];
+    Ok(FileRecord {
+        wire: FileEntry {
+            id: id.clone(),
+            parent_id: parent_id.clone(),
+            name_encrypted: Some(node.name_encrypted),
+            is_folder: node.is_folder,
+            is_trashed: node.is_trashed,
+            size_bytes,
+            extra: extra.into_iter().map(|(key, value)| (key.to_owned(), value)).collect(),
+        },
+        id,
+        parent_id,
+        name: node.name,
+        mime_type: node.mime_type,
+        is_folder: node.is_folder,
+        is_trashed: node.is_trashed,
+        size_bytes,
+        managed_by: row.managed_by.clone(),
+        storage_country: None,
+        shared_root_id: None,
+    })
+}
+
+/// "Delete forever" with the step-up or device-owner token the server asks for.
+/// One token pays for one call.
+pub async fn delete_forever_confirmed(
+    client: &Client,
+    entries: &[FileEntry],
+    confirmation: &str,
+) -> Result<BulkFileResult, FileServiceError> {
+    client.person_call(crate::LockedAction::MutateFiles)?;
+    client.delete_forever_inner(entries, Some(confirmation)).await
+}
+
+/// Deletes the first batch of the Trash for good. `true`: more is left, so ask
+/// for a new token and call again. What may not be deleted (a service's folder,
+/// a row of the Backups tree) stays, does not stop the rest and is named in
+/// `refused` by the last call.
+pub async fn empty_trash(client: &Client, confirmation: &str) -> Result<(BulkFileResult, bool), FileServiceError> {
+    client.person_call(crate::LockedAction::MutateFiles)?;
+    let mut cursor: Option<String> = None;
+    let mut left_out = Vec::new();
+    loop {
+        let listing: ListResponse = client
+            .execute(&api::list_page(None, true, cursor.as_deref(), Some(TRASH_BATCH)), &())
+            .await?;
+        let mut known = listing
+            .files
+            .iter()
+            .map(|entry| (entry.id.clone(), entry.clone()))
+            .collect();
+        let mut entries = Vec::new();
+        for entry in listing.files {
+            if refuse_managed(&entry).is_err() {
+                left_out.push(entry.id);
+                continue;
+            }
+            match client
+                .check_backup_row_in(Rule::App, &entry, Mutation::DeletePermanently, &mut known)
+                .await
+            {
+                Ok(()) => entries.push(entry),
+                Err(GuardError::Refused(_)) => left_out.push(entry.id),
+                Err(error) => return Err(error.into()),
+            }
+        }
+        if !entries.is_empty() {
+            let mut result = client.send_delete_forever(&entries, Some(confirmation)).await?;
+            let more = listing.next_cursor.is_some() && !result.completed.is_empty();
+            // The last call met all of them; an earlier one would name them twice.
+            if !more {
+                result.refused.extend(left_out);
+            }
+            return Ok((result, more));
+        }
+        // A page with nothing to delete must not hide the pages after it.
+        match listing.next_cursor {
+            Some(next) if cursor.as_ref() != Some(&next) => cursor = Some(next),
+            _ => {
+                let mut result = bulk_result(&Value::Null, "", "", "");
+                result.refused = left_out;
+                return Ok((result, false));
+            }
+        }
+    }
 }
 
 impl FileRecord {
@@ -64,6 +337,7 @@ impl FileRecord {
             size_bytes: 0,
             managed_by: None,
             storage_country: None,
+            shared_root_id: None,
             wire,
         }
     }
@@ -83,10 +357,26 @@ pub enum FileServiceError {
     Protected(Protected),
     #[error("the server returned an invalid file record")]
     InvalidRecord,
-    #[error("the server returned a different id for a newly-created folder")]
+    #[error("the server returned a different item than the one asked for")]
     ItemIdMismatch,
     #[error("the folder listing exceeded its item limit")]
     ListingTooLarge,
+    /// The item came through a file request or a shared folder and the key it was sealed with
+    /// cannot be read. No other key is tried.
+    #[error("the key of this item is not available")]
+    KeyUnavailable,
+    #[error("the folder is not shared with this account any more")]
+    ShareEnded,
+    #[error("the folder is not in the shared folder any more")]
+    SharedFolderGone,
+    /// The app could not record that it saw a shared folder's custody record, so nothing opened
+    /// with the folder's key was handed out.
+    #[error("the folder's custody could not be recorded on this device")]
+    CustodyNotRecorded,
+    /// The person who shares the item has another key than the one this device remembers, so it is
+    /// not opened. The person can accept the new key (`Client::accept_sender_key`).
+    #[error("the key of the person who shares this item changed")]
+    SenderKeyChanged,
     #[cfg(all(feature = "store", feature = "downloads", feature = "uploads"))]
     #[error("the source file requires handoff to a less constrained context")]
     HandOff { frame_size: u64, context_limit: u64 },
@@ -121,6 +411,9 @@ pub struct DuplicateResult {
 
 /// Duplicate by opening authenticated plaintext and queuing a fresh upload.
 /// Ciphertext is never copied because v2 authenticates the original file id.
+/// The upload reads the opened file in the preview cache: the caller keeps that
+/// file (no `clear_cache`, no newer version opened) until the upload has
+/// succeeded, or copies it and queues that copy itself.
 #[cfg(all(feature = "store", feature = "downloads", feature = "uploads"))]
 pub async fn duplicate_file(
     downloads: &crate::downloads::DownloadService,
@@ -160,10 +453,44 @@ pub async fn duplicate_file(
     })
 }
 
+/// Writes the folder that was listed in its rows: the server leaves it out of a list.
+fn name_parent(rows: &mut [FileEntry], parent_id: Option<&str>, trashed: bool) {
+    let Some(parent_id) = parent_id.filter(|_| !trashed) else {
+        return;
+    };
+    for row in rows {
+        row.parent_id.get_or_insert_with(|| parent_id.to_owned());
+    }
+}
+
+/// Without a store and uploads no key ever waits.
+#[cfg(not(all(feature = "store", feature = "uploads")))]
+impl Client {
+    fn shown_item(&self, _: &str, _: bool) -> Result<Option<()>, ClientError> {
+        Ok(None)
+    }
+
+    fn shown_way(&self, _: Option<&str>, _: Option<&str>) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn queue_folder_key(&self, _: &str, _: Option<&str>, _: Option<&str>, _: Vec<String>) {}
+
+    fn queue_moved_keys(&self, _: Option<&()>, _: Option<&str>, _: Option<&str>, _: Vec<String>) {}
+
+    fn drop_trashed_keys(&self, _: Option<&()>) {}
+}
+
 impl Client {
     pub async fn list_files(&self, parent_id: Option<&str>, trashed: bool) -> Result<ListResponse, ClientError> {
         self.person_call(crate::LockedAction::ViewFiles)?;
-        self.execute(&api::list(parent_id, trashed), &()).await
+        let generation = self.generation();
+        let mut answer: ListResponse = self.execute(&api::list(parent_id, trashed), &()).await?;
+        name_parent(&mut answer.files, parent_id, trashed);
+        for row in &answer.files {
+            self.remember_row(generation, row);
+        }
+        Ok(answer)
     }
 
     pub async fn list_file_records_page(
@@ -178,17 +505,26 @@ impl Client {
         if limit == 0 || limit > FILE_LIST_PAGE_CAP {
             return Err(FileServiceError::ListingTooLarge);
         }
-        let response: ListResponse = self
+        let generation = self.generation();
+        let mut response: ListResponse = self
             .execute(&api::list_page(parent_id, trashed, cursor, Some(limit)), &())
             .await?;
         if response.files.len() > usize::from(limit) {
             return Err(FileServiceError::ListingTooLarge);
         }
-        let files = response
-            .files
-            .into_iter()
-            .map(|entry| open_record(session, entry))
-            .collect::<Result<Vec<_>, _>>()?;
+        name_parent(&mut response.files, parent_id, trashed);
+        for row in &response.files {
+            self.remember_row(generation, row);
+        }
+        let mut files = Vec::with_capacity(response.files.len());
+        for entry in response.files {
+            files.push(match self.open_record(session, entry.clone()).await {
+                Ok(record) => record,
+                Err(FileServiceError::Client(error)) if ends_every_read(&error) => return Err(error.into()),
+                // One item that does not open is shown as such, beside the rest.
+                Err(_) => unopened_record(entry),
+            });
+        }
         Ok(FileRecordPage {
             files,
             next_cursor: response.next_cursor,
@@ -201,22 +537,60 @@ impl Client {
     }
 
     pub(crate) async fn get_file_inner(&self, id: &str) -> Result<FileEntry, ClientError> {
-        self.execute(&api::get(id), &()).await
+        self.read_file_row(self.generation(), id).await
     }
 
     pub async fn get_file_record(&self, session: &Session, id: &str) -> Result<FileRecord, FileServiceError> {
         self.person_call(crate::LockedAction::ViewFiles)?;
-        open_record(session, self.get_file_inner(id).await?)
+        let row = self.get_file_inner(id).await?;
+        self.open_record(session, row).await
     }
 
+    /// The record of an item the person opens from what others share with this account, itself or in
+    /// a shared folder. [`Self::get_file_record`] never opens one. `contacts` holds the keys this
+    /// device remembers of people: a sender with another one is
+    /// [`FileServiceError::SenderKeyChanged`].
+    #[cfg(all(feature = "store", feature = "shares", feature = "contacts"))]
+    pub async fn shared_file_record(
+        &self,
+        session: &Session,
+        contacts: &Mutex<beebeeb_store::Store>,
+        id: &str,
+    ) -> Result<FileRecord, FileServiceError> {
+        self.person_call(crate::LockedAction::ViewFiles)?;
+        let row = self.get_file_inner(id).await?;
+        let encrypted = row.name_encrypted.as_deref().ok_or(FileServiceError::InvalidRecord)?;
+        let master = session.master_key();
+        let material = self.shared_material(master, contacts, id, encrypted).await?;
+        let metadata = crate::row_keys::open(master, id, encrypted, &material)?.metadata;
+        Ok(FileRecord {
+            shared_root_id: material.shared_id().map(str::to_owned),
+            ..file_record(row, metadata.name, metadata.mime_type)
+        })
+    }
+
+    /// The record of a row, its name opened with the key the row has.
+    async fn open_record(&self, session: &Session, entry: FileEntry) -> Result<FileRecord, FileServiceError> {
+        let encrypted = entry.name_encrypted.as_deref().ok_or(FileServiceError::InvalidRecord)?;
+        let metadata = match self.open_special_name(session, &entry.id, encrypted).await? {
+            Some(metadata) => metadata,
+            None => session.open_name(&entry.id, encrypted)?,
+        };
+        Ok(file_record(entry, metadata.name, metadata.mime_type))
+    }
+
+    /// `shared_folder_id` is the shared folder the person was shown: `parent_id` itself or a folder
+    /// above it. The new folder's key goes to its members only when this says so.
     pub async fn create_folder(
         &self,
         session: &Session,
         name: &str,
         parent_id: Option<String>,
+        shared_folder_id: Option<&str>,
     ) -> Result<FileRecord, FileServiceError> {
         self.person_call(crate::LockedAction::MutateFiles)?;
-        self.create_folder_inner(session, name, parent_id).await
+        self.create_folder_inner(session, name, parent_id, shared_folder_id)
+            .await
     }
 
     pub(crate) async fn create_folder_inner(
@@ -224,7 +598,9 @@ impl Client {
         session: &Session,
         name: &str,
         parent_id: Option<String>,
+        shared_folder_id: Option<&str>,
     ) -> Result<FileRecord, FileServiceError> {
+        let way = self.shown_way(parent_id.as_deref(), shared_folder_id);
         self.check_backup_create_in(parent_id.as_deref()).await?;
         let (item, name_encrypted) = session.seal_new_folder(name)?;
         let request = api::CreateFolder {
@@ -232,11 +608,14 @@ impl Client {
             parent_id,
             folder_id: item.as_str().to_string(),
         };
-        let entry: FileEntry = self.execute(&api::create_folder(), &request).await?;
+        let entry: FileEntry = self
+            .execute_for_generation(&api::create_folder(), &request, self.generation_of(session)?)
+            .await?;
         if entry.id != item.as_str() {
             return Err(FileServiceError::ItemIdMismatch);
         }
-        open_record(session, entry)
+        self.queue_folder_key(item.as_str(), request.parent_id.as_deref(), shared_folder_id, way);
+        self.open_record(session, entry).await
     }
 
     pub async fn rename_entry(
@@ -259,28 +638,46 @@ impl Client {
         refuse_managed(entry)?;
         self.check_backup_mutation(rule, &entry.id, Mutation::Rename).await?;
         let current = entry.name_encrypted.as_deref().ok_or(FileServiceError::InvalidRecord)?;
-        let name_encrypted = session.seal_rename(&entry.id, current, new_name)?;
+        let name_encrypted = match self.seal_special_rename(session, &entry.id, current, new_name).await? {
+            Some(sealed) => sealed,
+            None => session.seal_rename(&entry.id, current, new_name)?,
+        };
         let updated = self
-            .execute(
+            .execute_for_generation(
                 &api::update(&entry.id),
                 &api::UpdateFile {
                     name_encrypted: Some(name_encrypted),
                     parent_id: None,
                 },
+                self.generation_of(session)?,
             )
             .await
             .map_err(map_client_error)?;
-        open_record(session, updated)
+        same_item(entry, &updated)?;
+        self.open_record(session, updated).await
     }
 
+    /// `shared_folder_id` is the shared folder the person was shown as the destination: `parent_id`
+    /// itself or a folder above it. The keys of what moved go to its members only when this says
+    /// so. An item somebody else shares with this account is not moved (`KeyUnavailable`).
     pub async fn move_entry(
         &self,
         session: &Session,
         entry: &FileEntry,
         parent_id: Option<String>,
+        shared_folder_id: Option<&str>,
     ) -> Result<FileRecord, FileServiceError> {
         self.person_call(crate::LockedAction::MutateFiles)?;
-        self.move_entry_under(Rule::App, session, entry, parent_id).await
+        self.move_entry_under(Rule::App, session, entry, parent_id, shared_folder_id)
+            .await
+    }
+
+    /// Refuses a change of an item somebody else shares with this account: those are read-only.
+    async fn refuse_shared_with_me(&self, entry: &FileEntry) -> Result<(), FileServiceError> {
+        if self.is_shared_with_me(entry).await? {
+            return Err(FileServiceError::KeyUnavailable);
+        }
+        Ok(())
     }
 
     /// A move is checked twice: the row that moves, and its destination as a
@@ -291,51 +688,77 @@ impl Client {
         session: &Session,
         entry: &FileEntry,
         parent_id: Option<String>,
+        shared_folder_id: Option<&str>,
     ) -> Result<FileRecord, FileServiceError> {
+        // What goes along is what the person sees in it now, whatever the server says later.
+        let shown = self.shown_item(&entry.id, entry.is_folder)?;
+        let way = self.shown_way(parent_id.as_deref(), shared_folder_id);
         refuse_managed(entry)?;
         self.check_backup_mutation(rule, &entry.id, Mutation::Move).await?;
         self.check_backup_create_in(parent_id.as_deref()).await?;
+        self.refuse_shared_with_me(entry).await?;
+        self.keep_keys_before_leaving(entry, Leaving::Move(parent_id.as_deref()))
+            .await?;
         let updated = self
             .execute(
                 &api::update(&entry.id),
                 &api::UpdateFile {
                     name_encrypted: None,
-                    parent_id: Some(parent_id),
+                    parent_id: Some(parent_id.clone()),
                 },
             )
             .await
             .map_err(map_client_error)?;
-        open_record(session, updated)
+        self.queue_moved_keys(shown.as_ref(), parent_id.as_deref(), shared_folder_id, way);
+        same_item(entry, &updated)?;
+        self.open_record(session, updated).await
     }
 
     pub async fn trash_file(&self, id: &str) -> Result<(), ClientError> {
         self.person_call(crate::LockedAction::MutateFiles)?;
-        self.execute(&api::trash(id), &()).await.map(|_| ())
+        let shown = self.shown_item(id, false)?;
+        self.execute(&api::trash(id), &()).await?;
+        self.drop_trashed_keys(shown.as_ref());
+        Ok(())
     }
 
+    /// An item somebody else shares with this account is not trashed (`KeyUnavailable`).
     pub async fn trash_entry(&self, entry: &FileEntry) -> Result<(), FileServiceError> {
         self.person_call(crate::LockedAction::MutateFiles)?;
         self.trash_entry_under(Rule::App, entry).await
     }
 
     pub(crate) async fn trash_entry_under(&self, rule: Rule, entry: &FileEntry) -> Result<(), FileServiceError> {
+        let shown = self.shown_item(&entry.id, entry.is_folder)?;
         refuse_managed(entry)?;
         self.check_backup_mutation(rule, &entry.id, Mutation::Trash).await?;
+        self.refuse_shared_with_me(entry).await?;
+        self.keep_keys_before_leaving(entry, Leaving::Trash).await?;
         self.execute(&api::trash(&entry.id), &())
             .await
-            .map(|_| ())
             .map_err(map_client_error)?;
+        self.drop_trashed_keys(shown.as_ref());
         Ok(())
     }
 
     pub async fn trash_entries(&self, entries: &[FileEntry]) -> Result<BulkFileResult, FileServiceError> {
         self.person_call(crate::LockedAction::MutateFiles)?;
+        let shown = entries
+            .iter()
+            .map(|entry| self.shown_item(&entry.id, entry.is_folder))
+            .collect::<Result<Vec<_>, _>>()?;
         for entry in entries {
             refuse_managed(entry)?;
         }
         for entry in entries {
             self.check_backup_mutation(Rule::App, &entry.id, Mutation::Trash)
                 .await?;
+        }
+        for entry in entries {
+            self.refuse_shared_with_me(entry).await?;
+        }
+        for entry in entries {
+            self.keep_keys_before_leaving(entry, Leaving::Trash).await?;
         }
         let value: Value = self
             .execute(
@@ -346,7 +769,13 @@ impl Client {
             )
             .await
             .map_err(map_client_error)?;
-        Ok(bulk_result(&value, "trashed", "already_trashed", "refused"))
+        let result = bulk_result(&value, "trashed", "already_trashed", "refused");
+        for (entry, shown) in entries.iter().zip(&shown) {
+            if !result.refused.contains(&entry.id) {
+                self.drop_trashed_keys(shown.as_ref());
+            }
+        }
+        Ok(result)
     }
 
     pub async fn restore_file(&self, id: &str) -> Result<(), ClientError> {
@@ -365,9 +794,16 @@ impl Client {
     /// "Back up again" finds a restored device folder (Amendment 12). A copy
     /// the pass recorded as trashed stays recorded so; it is never uploaded
     /// twice.
+    ///
+    /// An item somebody else added to a shared folder, or a folder that holds
+    /// one, is refused with [`FileServiceError::KeyUnavailable`] when it would
+    /// come back outside that shared folder and the owner has no copy of its
+    /// key: there it would not open. Restoring the shared folder first brings
+    /// it back.
     pub async fn restore_entry(&self, entry: &FileEntry) -> Result<(), FileServiceError> {
         self.person_call(crate::LockedAction::MutateFiles)?;
         refuse_managed(entry)?;
+        self.keep_keys_before_restore(entry).await?;
         self.execute(&api::restore(&entry.id), &())
             .await
             .map(|_| ())
@@ -394,6 +830,14 @@ impl Client {
 
     pub async fn delete_entries_forever(&self, entries: &[FileEntry]) -> Result<BulkFileResult, FileServiceError> {
         self.person_call(crate::LockedAction::MutateFiles)?;
+        self.delete_forever_inner(entries, None).await
+    }
+
+    async fn delete_forever_inner(
+        &self,
+        entries: &[FileEntry],
+        confirmation: Option<&str>,
+    ) -> Result<BulkFileResult, FileServiceError> {
         for entry in entries {
             refuse_managed(entry)?;
         }
@@ -401,15 +845,24 @@ impl Client {
             self.check_backup_mutation(Rule::App, &entry.id, Mutation::DeletePermanently)
                 .await?;
         }
-        let value: Value = self
-            .execute(
-                &api::permanent_delete_many(),
-                &api::Ids {
-                    ids: entries.iter().map(|entry| entry.id.clone()).collect(),
-                },
-            )
-            .await
-            .map_err(map_client_error)?;
+        self.send_delete_forever(entries, confirmation).await
+    }
+
+    /// The bulk delete itself, for entries already checked.
+    async fn send_delete_forever(
+        &self,
+        entries: &[FileEntry],
+        confirmation: Option<&str>,
+    ) -> Result<BulkFileResult, FileServiceError> {
+        let endpoint = api::permanent_delete_many();
+        let ids = api::Ids {
+            ids: entries.iter().map(|entry| entry.id.clone()).collect(),
+        };
+        let value: Value = match confirmation {
+            Some(token) => self.execute_confirmed(&endpoint, &ids, token).await,
+            None => self.execute(&endpoint, &ids).await,
+        }
+        .map_err(map_client_error)?;
         Ok(bulk_result(&value, "deleted", "skipped_not_trashed", "refused"))
     }
 
@@ -420,7 +873,10 @@ impl Client {
 
     /// Restore historical content while publishing fresh authenticated current
     /// metadata. The restored chunks keep their original frame-zero version id,
-    /// while the counter advances beyond every version this device can see.
+    /// while the counter advances beyond every version this device can see. An
+    /// earlier version whose metadata does not open is left out of that count:
+    /// the current version and the highest one this device remembers always
+    /// count, so the counter never goes below either.
     #[cfg(feature = "store")]
     pub async fn restore_version(
         &self,
@@ -469,7 +925,9 @@ impl Client {
             .iter()
             .filter_map(|version| version.version_metadata_encrypted.as_deref())
         {
-            if let Some(commitment) = decrypt_file_metadata(session.master_key(), file_id, encrypted)?.version {
+            if let Ok(metadata) = decrypt_file_metadata(session.master_key(), file_id, encrypted)
+                && let Some(commitment) = metadata.version
+            {
                 highest = Some(highest.map_or(commitment.counter, |value| value.max(commitment.counter)));
             }
         }
@@ -523,9 +981,18 @@ impl Client {
     }
 }
 
-fn open_record(session: &Session, entry: FileEntry) -> Result<FileRecord, FileServiceError> {
+pub(crate) fn open_record_with(key: &MasterKey, entry: FileEntry) -> Result<FileRecord, FileServiceError> {
     let encrypted = entry.name_encrypted.as_deref().ok_or(FileServiceError::InvalidRecord)?;
-    let metadata = session.open_name(&entry.id, encrypted)?;
+    let metadata = decrypt_name_metadata(key, &entry.id, encrypted)?;
+    Ok(file_record(entry, metadata.name, metadata.mime_type))
+}
+
+fn unopened_record(entry: FileEntry) -> FileRecord {
+    let kind = if entry.is_folder { "folder" } else { "file" };
+    file_record(entry, format!("Encrypted {kind}"), None)
+}
+
+fn file_record(entry: FileEntry, name: String, mime_type: Option<String>) -> FileRecord {
     let managed_by = entry.extra.get("managed_by").and_then(Value::as_str).map(str::to_owned);
     let storage_country = entry
         .extra
@@ -534,21 +1001,31 @@ fn open_record(session: &Session, entry: FileEntry) -> Result<FileRecord, FileSe
         .and_then(|location| location.get("country"))
         .and_then(Value::as_str)
         .map(str::to_owned);
-    Ok(FileRecord {
+    FileRecord {
         id: entry.id.clone(),
         parent_id: entry.parent_id.clone(),
-        name: metadata.name,
-        mime_type: metadata.mime_type,
+        name,
+        mime_type,
         is_folder: entry.is_folder,
         is_trashed: entry.is_trashed,
         size_bytes: entry.size_bytes,
         managed_by,
         storage_country,
+        shared_root_id: None,
         wire: entry,
-    })
+    }
 }
 
-fn refuse_managed(entry: &FileEntry) -> Result<(), FileServiceError> {
+/// Refuses the server's answer to a change of `entry` when it is about another item.
+fn same_item(entry: &FileEntry, answer: &FileEntry) -> Result<(), FileServiceError> {
+    if answer.id.eq_ignore_ascii_case(&entry.id) {
+        Ok(())
+    } else {
+        Err(FileServiceError::ItemIdMismatch)
+    }
+}
+
+pub(crate) fn refuse_managed(entry: &FileEntry) -> Result<(), FileServiceError> {
     if entry.extra.get("managed_by").is_some_and(|value| !value.is_null()) {
         return Err(FileServiceError::ManagedByService {
             code: SYSTEM_FOLDER_MANAGED_CODE,
@@ -558,18 +1035,29 @@ fn refuse_managed(entry: &FileEntry) -> Result<(), FileServiceError> {
     Ok(())
 }
 
+impl From<RowKeyError> for FileServiceError {
+    fn from(error: RowKeyError) -> Self {
+        match error {
+            RowKeyError::Unavailable => Self::KeyUnavailable,
+            RowKeyError::SenderKeyChanged => Self::SenderKeyChanged,
+            RowKeyError::Client(error) => Self::Client(error),
+        }
+    }
+}
+
 impl From<GuardError> for FileServiceError {
     fn from(error: GuardError) -> Self {
         match error {
             GuardError::Refused(protected) => Self::Protected(protected),
             // A parent loop or an over-deep tree is a broken server answer.
             GuardError::Unknown => Self::InvalidRecord,
+            GuardError::SharedWithMe => Self::KeyUnavailable,
             GuardError::Client(error) => map_client_error(error),
         }
     }
 }
 
-fn map_client_error(error: ClientError) -> FileServiceError {
+pub(crate) fn map_client_error(error: ClientError) -> FileServiceError {
     if matches!(
         &error,
         ClientError::Api(beebeeb_api::ApiError::Server(server))

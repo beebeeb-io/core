@@ -264,6 +264,7 @@ impl Client {
             }
         };
         let master_key = signup.ceremony.account_created()?;
+        signup.ceremony.skip_key_entry();
         Ok(CreatedAccount {
             sign_in: PasswordAccepted {
                 session_token: Zeroizing::new(answer.session_token),

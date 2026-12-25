@@ -20,14 +20,15 @@ const DELETE_REFUSALS: &[&str] = &[
     "second_factor_required",
     "invalid_totp_code",
     "managed_by_apple",
+    "managed_by_google",
     "delete_subscription_active",
     "delete_request_rate_limited",
     "delete_already_scheduled",
     "delete_email_failed",
 ];
 
-/// The known refusal code in `error` or `code` of the body; a store-billed subscription reads as
-/// `managed_by_apple`.
+/// The known refusal code in `error` or `code` of the body; a store-billed subscription without the
+/// name of its store reads as `managed_by_apple`.
 fn refusal(body: &str) -> Option<&'static str> {
     let v: serde_json::Value = serde_json::from_str(body).ok()?;
     let store = v.get("store_subscription_active").and_then(|b| b.as_bool()) == Some(true);
@@ -58,7 +59,7 @@ pub struct DeleteOptions<'a> {
 pub struct DeleteRefused {
     /// The refusal by the server's code, or the failure.
     pub error: AccountError,
-    /// Only with `managed_by_apple`: the same request with [`DeleteOptions::store_renewal_known`] gets
+    /// Only with `managed_by_apple` or `managed_by_google`: the same request with [`DeleteOptions::store_renewal_known`] gets
     /// past this refusal. Its step-up token was not used and still works until it expires. The server asks
     /// this first, so other refusals can follow (a missing second factor, a plan paid on the web, a
     /// deletion already scheduled, a link sent a moment ago): the try after such a one needs a new step-up
@@ -102,9 +103,14 @@ async fn post<H: AccountHttp>(http: &H, token: &str, options: DeleteOptions<'_>)
     if (200..300).contains(&status) {
         return Ok(text);
     }
-    if ServerError::parse_body(status, &text).is_store_renewal_unconfirmed() {
+    let refused = ServerError::parse_body(status, &text);
+    if refused.is_store_renewal_unconfirmed() {
+        let code = match refused.managing_store() {
+            Some("google_play") => "managed_by_google",
+            _ => "managed_by_apple",
+        };
         return Err(DeleteRefused {
-            error: AccountError::Auth("managed_by_apple".into()),
+            error: AccountError::Auth(code.into()),
             can_continue: true,
         });
     }

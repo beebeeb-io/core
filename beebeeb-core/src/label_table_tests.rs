@@ -22,9 +22,9 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use crate::{
-    backup, chunk_stream, cli_auth, client_meta, device_link, encrypt, file_request, folder_digest, folder_key,
-    item_id, kdf, key_proof, local_seal, pair_kdf, passkey, passkey_seal, password_wrap, product_keys, recovery,
-    screen_lock, transfer,
+    app_pin, backup, chunk_stream, cli_auth, client_meta, device_link, device_seal, encrypt, file_request,
+    folder_digest, folder_key, item_id, kdf, key_entry, key_proof, local_seal, pair_kdf, passkey, passkey_seal,
+    password_wrap, photo_preview, product_keys, recovery, screen_lock, transfer,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,6 +34,9 @@ enum Slot {
     InfoWithId,
     /// HKDF-SHA256 `info` = exactly the label.
     Info,
+    /// HKDF-SHA256 `info` = label || product slug || `/v1`. Only a label that is this pattern written out for one slug
+    /// may begin with it (`a_slug_makes_no_label_but_its_own_products`).
+    InfoOfSlug,
     /// AES-256-GCM associated data = label || fields, under a key derived
     /// elsewhere (never an HKDF `info`).
     Aad,
@@ -170,6 +173,24 @@ const LABELS: &[Label] = &[
         Slot::Info,
         "master key",
     ),
+    label(
+        "product_keys::PRODUCT_KEY_INFO",
+        product_keys::PRODUCT_KEY_INFO,
+        Slot::InfoOfSlug,
+        "master key; || product slug || /v1",
+    ),
+    label(
+        "product_keys::RECORDS_KEY_INFO",
+        product_keys::RECORDS_KEY_INFO,
+        Slot::InfoWithId,
+        "master key; || product slug",
+    ),
+    label(
+        "product_keys::RECORDS_AAD_DOMAIN",
+        product_keys::RECORDS_AAD_DOMAIN,
+        Slot::Aad,
+        "XChaCha20-Poly1305 AAD under the records key; || 0x00 || slug || 0x00 || record id || version",
+    ),
     // encrypt
     label(
         "encrypt::NAME_KEY_INFO",
@@ -188,6 +209,13 @@ const LABELS: &[Label] = &[
         encrypt::NOTE_KEY_INFO,
         Slot::Info,
         "per-file key",
+    ),
+    // photo_preview
+    label(
+        "photo_preview::PREVIEW_AAD_DOMAIN",
+        photo_preview::PREVIEW_AAD_DOMAIN,
+        Slot::Aad,
+        "AAD under the thumbnail subkey; || 16-byte file id",
     ),
     // chunk_stream
     label(
@@ -253,6 +281,26 @@ const LABELS: &[Label] = &[
         passkey_seal::PASSKEY_SEAL_AAD_DOMAIN,
         Slot::Aad,
         "AAD under the passkey-derived wrapping key",
+    ),
+    // master key sealed for one device
+    label(
+        "device_seal::DEVICE_SEAL_KEY_INFO",
+        device_seal::DEVICE_SEAL_KEY_INFO,
+        Slot::Info,
+        "the random device secret",
+    ),
+    label(
+        "device_seal::DEVICE_SEAL_AAD_DOMAIN",
+        device_seal::DEVICE_SEAL_AAD_DOMAIN,
+        Slot::Aad,
+        "AAD under the device-seal key; || version || account id",
+    ),
+    // app PIN record
+    label(
+        "app_pin::APP_PIN_LABEL",
+        app_pin::APP_PIN_LABEL,
+        Slot::Salt,
+        "Argon2id associated data over the digits of an app PIN",
     ),
     // password copy of the master key
     label(
@@ -358,6 +406,25 @@ const LABELS: &[Label] = &[
         device_link::PAKE_AAD_DOMAIN,
         Slot::Aad,
         "AAD under the typed-code payload key; || session id || direction byte",
+    ),
+    label(
+        "device_link::SCAN_KEY_INFO",
+        device_link::scan::SCAN_KEY_INFO,
+        Slot::Info,
+        "X25519 shared secret || the v3 QR's scan secret",
+    ),
+    label(
+        "device_link::SCAN_AAD_DOMAIN",
+        device_link::scan::SCAN_AAD_DOMAIN,
+        Slot::Aad,
+        "AAD under the v3 scan-seal key; || handoff id || device key || approver key",
+    ),
+    // account sign-in
+    label(
+        "account_signin::suspend::SUSPEND_AAD",
+        crate::auth_flow::account_signin::suspend::SUSPEND_AAD,
+        Slot::Aad,
+        "AAD under the host-kept 32-byte key that seals a suspended redirect sign-in (random nonce)",
     ),
     // key proof
     label(
@@ -500,6 +567,55 @@ const LABELS: &[Label] = &[
         Slot::Info,
         "pair key, connection-nonce salt -> app-to-extension channel key",
     ),
+    // Pass key entry: the ids of new things, and Pass's own envelope labels
+    label(
+        "key_entry::VAULT_ID_LABEL",
+        key_entry::VAULT_ID_LABEL,
+        Slot::Info,
+        "Pass product key (no salt) -> first vault id",
+    ),
+    label(
+        "key_entry::ITEM_ID_LABEL",
+        key_entry::ITEM_ID_LABEL,
+        Slot::Info,
+        "Pass product key -> key entry item id",
+    ),
+    label(
+        "key_entry::FIELD_ID_LABEL",
+        key_entry::FIELD_ID_LABEL,
+        Slot::InfoWithId,
+        "Pass product key; || field name",
+    ),
+    label(
+        "key_entry::AAD_ITEM_V1",
+        key_entry::AAD_ITEM_V1,
+        Slot::Aad,
+        "Pass envelope v1 AAD; || vault id || item id",
+    ),
+    label(
+        "key_entry::AAD_ITEM_V2",
+        key_entry::AAD_ITEM_V2,
+        Slot::Aad,
+        "Pass envelope v2 AAD under the item key; || vault id || item id",
+    ),
+    label(
+        "key_entry::AAD_ITEM_KEY_V1",
+        key_entry::AAD_ITEM_KEY_V1,
+        Slot::Aad,
+        "Pass item-key wrap AAD under the vault key; || vault id || item id",
+    ),
+    label(
+        "key_entry::AAD_VAULT_META_V1",
+        key_entry::AAD_VAULT_META_V1,
+        Slot::Aad,
+        "Pass vault name AAD under the vault key; || vault id",
+    ),
+    label(
+        "key_entry::AAD_VAULT_KEY_V1",
+        key_entry::AAD_VAULT_KEY_V1,
+        Slot::Aad,
+        "Pass vault-key wrap AAD under the Pass product key; || vault id",
+    ),
     // folder digest: BLAKE3 `derive_key` contexts (str consts, not `b"..."` literals)
     label(
         "folder_digest::DIGEST_CONTEXT",
@@ -522,6 +638,22 @@ const STR_CONTEXT_LABELS: &[&str] = &["folder_digest::DIGEST_CONTEXT", "folder_d
 /// Every pair where one label is a prefix of another, with why it is not a
 /// confusion. `every_prefix_pair_is_documented` requires this list to be exact.
 const CROSS_SLOT_PREFIX_PAIRS: &[(&str, &str, &str)] = &[
+    (
+        "product_keys::PRODUCT_KEY_INFO",
+        "product_keys::PASS_KEY_INFO",
+        "the longer label is the pattern written out for one slug: the same key of the same product, on purpose",
+    ),
+    (
+        "product_keys::PRODUCT_KEY_INFO",
+        "product_keys::CHAT_KEY_INFO",
+        "the longer label is the pattern written out for one slug: the same key of the same product, on purpose",
+    ),
+    (
+        "product_keys::RECORDS_AAD_DOMAIN",
+        "product_keys::RECORDS_KEY_INFO",
+        "the domain is XChaCha20-Poly1305 associated data under the records key; the longer label is only the HKDF \
+         info that derives that key from the master key",
+    ),
     (
         "folder_digest::DIGEST_CONTEXT",
         "folder_digest::NAME_HASH_CONTEXT",
@@ -553,10 +685,22 @@ const CROSS_SLOT_PREFIX_PAIRS: &[(&str, &str, &str)] = &[
          that derives that subkey from an ephemeral X25519 secret",
     ),
     (
+        "device_link::SCAN_AAD_DOMAIN",
+        "device_link::SCAN_KEY_INFO",
+        "the domain is AES-GCM associated data under the v3 scan-seal key; the longer label is only the HKDF info \
+         that derives that key from the X25519 secret and the scan secret",
+    ),
+    (
         "passkey_seal::PASSKEY_SEAL_AAD_DOMAIN",
         "passkey_seal::PASSKEY_SEAL_KEY_INFO",
         "the domain is AES-GCM associated data under the passkey wrapping key; the longer label is only the HKDF \
          info that derives that key from passkey PRF output",
+    ),
+    (
+        "device_seal::DEVICE_SEAL_AAD_DOMAIN",
+        "device_seal::DEVICE_SEAL_KEY_INFO",
+        "the domain is AES-GCM associated data under the device-seal key; the longer label is only the HKDF info \
+         that derives that key from the device secret",
     ),
     (
         "password_wrap::PASSWORD_WRAP_AAD_DOMAIN",
@@ -603,7 +747,7 @@ const NOT_LABELS: &[(&[u8], &str)] = &[(
 )];
 
 fn is_hkdf_info(slot: Slot) -> bool {
-    matches!(slot, Slot::InfoWithId | Slot::Info)
+    matches!(slot, Slot::InfoWithId | Slot::Info | Slot::InfoOfSlug)
 }
 
 fn find(name: &str) -> &'static Label {
@@ -615,7 +759,7 @@ fn find(name: &str) -> &'static Label {
 
 #[test]
 fn every_label_is_distinct_and_no_id_carrying_info_is_a_prefix_of_another_info() {
-    assert_eq!(LABELS.len(), 71, "a label was added or removed: review the slot rules");
+    assert_eq!(LABELS.len(), 89, "a label was added or removed: review the slot rules");
     for (i, a) in LABELS.iter().enumerate() {
         assert!(!a.with.is_empty());
         for b in &LABELS[i + 1..] {
@@ -632,6 +776,31 @@ fn every_label_is_distinct_and_no_id_carrying_info_is_a_prefix_of_another_info()
             }
         }
     }
+}
+
+/// `beebeeb/product/<slug>/v1` is the label of that product and of nothing else, whatever the slug: no other label begins
+/// with the pattern. That no label with an id can grow into it is the rule of the first test.
+#[test]
+fn a_slug_makes_no_label_but_its_own_products() {
+    let pattern = product_keys::PRODUCT_KEY_INFO;
+    let mut fixed = Vec::new();
+    for l in LABELS.iter().filter(|l| l.slot != Slot::InfoOfSlug) {
+        let Some(rest) = l.bytes.strip_prefix(pattern) else {
+            continue;
+        };
+        let slug = rest
+            .strip_suffix(product_keys::PRODUCT_KEY_INFO_END)
+            .and_then(|slug| std::str::from_utf8(slug).ok())
+            .filter(|slug| product_keys::is_product_slug(slug))
+            .unwrap_or_else(|| panic!("{} begins like the label of a product and is none", l.name));
+        assert_eq!(l.slot, Slot::Info, "{}", l.name);
+        fixed.push(slug);
+    }
+    assert_eq!(
+        fixed,
+        ["pass", "chat"],
+        "a product with a fixed label: compare its key in product_keys.rs"
+    );
 }
 
 #[test]

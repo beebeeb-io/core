@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use beebeeb_account::recovery::{recover_finish, recover_start};
+use beebeeb_account::recovery::{recover_finish, recover_start, recover_verify};
 use beebeeb_account::signup::{Created, SignUp, create_with_words};
 use beebeeb_account::{AccountError, AccountHttp};
 use beebeeb_core::auth_flow::step_up::{StepUp, StepUpPurpose, StepUpStep};
@@ -73,6 +73,8 @@ struct Server {
     breach_prefixes: Vec<String>,
     /// Finalize answers without a session (a two-step account).
     finalize_without_session: bool,
+    /// The transport sends the capabilities; a two-step account then gets a second step.
+    declares: bool,
 }
 
 #[derive(Clone)]
@@ -93,6 +95,7 @@ impl Fake {
                 calls: vec![],
                 breach_prefixes: vec![],
                 finalize_without_session: false,
+                declares: false,
             })),
         }
     }
@@ -102,6 +105,26 @@ impl Fake {
 }
 
 impl AccountHttp for Fake {
+    fn declares_capabilities(&self) -> bool {
+        self.s.borrow().declares
+    }
+
+    async fn request_with_headers(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<String>,
+        headers: &[(&str, &str)],
+    ) -> Result<(u16, String), AccountError> {
+        assert_eq!(path, "/v1/auth/recover-with-phrase-finalize");
+        assert_eq!(headers, [("X-Beebeeb-Capabilities", "reset-2fa")]);
+        let (status, _) = self.request(method, path, body).await?;
+        Ok((
+            status,
+            json!({ "requires_2fa": true, "partial_token": "pt" }).to_string(),
+        ))
+    }
+
     async fn request(&self, method: &str, path: &str, body: Option<String>) -> Result<(u16, String), AccountError> {
         let mut s = self.s.borrow_mut();
         s.calls.push(path.to_string());
@@ -174,6 +197,14 @@ impl AccountHttp for Fake {
                 }
                 s.token = Some("sess-2".into());
                 ok(json!({ "session_token": "sess-2" }))
+            }
+            "/v1/auth/2fa/verify" => {
+                assert_eq!(b["partial_token"], "pt");
+                if b["code"] == "123456" {
+                    ok(json!({ "session_token": "sess-3" }))
+                } else {
+                    no(401, "unauthorized")
+                }
             }
             "/v1/auth/confirm-opaque-start" => {
                 let file = s.password_file.clone().unwrap();
@@ -515,5 +546,27 @@ fn a_two_step_account_is_told_to_sign_in() {
         let e = recover_finish(&fake, "another fresh password 9").await.unwrap_err();
         assert_eq!(e.to_string(), "auth: sign_in_required");
         assert!(fake.s.borrow().token.is_none());
+    });
+}
+
+#[test]
+fn a_transport_that_declares_goes_on_to_the_second_step() {
+    block_on(async {
+        let fake = Fake::new();
+        let (_created, words) = signed_up(&fake).await;
+        {
+            let mut s = fake.s.borrow_mut();
+            s.token = None;
+            s.finalize_without_session = true;
+            s.declares = true;
+        }
+        recover_start(&fake, EMAIL, &words.join(" ")).await.unwrap();
+        let e = recover_finish(&fake, "another fresh password 9").await.unwrap_err();
+        assert_eq!(e.to_string(), "auth: second_factor_required");
+        let e = recover_verify(&fake, "000000").await.unwrap_err();
+        assert_eq!(e.to_string(), "auth: wrong_code");
+        recover_verify(&fake, "123 456").await.unwrap();
+        assert_eq!(fake.s.borrow().token.as_deref(), Some("sess-3"));
+        assert!(recover_verify(&fake, "123456").await.is_err());
     });
 }

@@ -172,3 +172,52 @@ async fn a_completion_answer_for_another_file_is_never_taken_as_done() {
         beebeeb_store::TransferState::Succeeded
     );
 }
+
+#[tokio::test]
+async fn progress_counts_the_bytes_the_server_has() {
+    let root = tempdir().unwrap();
+    let source = root.path().join("notes.txt");
+    std::fs::write(&source, b"0123456789").unwrap();
+    let transport = ScriptedTransport::json(200, token_answer());
+    let uploads = service(&transport, root.path());
+    let id = uploads
+        .enqueue(UploadRequest::new(&source, "notes.txt", None, None), 1)
+        .unwrap();
+    assert_eq!(uploads.upload_progress(id), Some((0, 10)), "waiting");
+    assert_eq!(uploads.upload_progress(id + 1), None, "not an upload");
+    let file_id = uploads.list().unwrap()[0].file_id.clone();
+    transport.respond_next_json(
+        200,
+        json_bytes(
+            json!({"upload_session_id": "session", "file_id": file_id, "chunk_size_bytes": 4, "chunk_count": 3}),
+        ),
+    );
+    transport.push_json(200, json_bytes(json!({"id": file_id, "status": "completed"})));
+
+    let (_, requests) = uploads.next_transfers(8, NetworkKind::WiFi, 2).await.unwrap().unwrap();
+    assert_eq!(requests.len(), 3);
+    assert_eq!(uploads.upload_progress(id), Some((0, 10)), "encrypted is not sent");
+
+    for (request, sent) in requests.iter().zip([4, 8, 10]) {
+        uploads
+            .transfer_finished(id, &request.ticket, 200, None, None, &[], 3)
+            .await
+            .unwrap();
+        assert_eq!(uploads.upload_progress(id), Some((sent, 10)));
+    }
+
+    let other = root.path().join("other.txt");
+    std::fs::write(&other, b"other").unwrap();
+    uploads
+        .enqueue(UploadRequest::new(&other, "other.txt", None, None), 4)
+        .unwrap();
+    let again = uploads
+        .list()
+        .unwrap()
+        .into_iter()
+        .find(|upload| upload.id != id)
+        .unwrap()
+        .id;
+    uploads.cancel(again, 5).unwrap();
+    assert_eq!(uploads.upload_progress(again), None, "cancelled");
+}

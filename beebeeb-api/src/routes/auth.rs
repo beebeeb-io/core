@@ -27,6 +27,18 @@ pub struct PublicKey {
     pub user_id: String,
     pub public_key: String,
 }
+/// The body of [`logout_keeping_installs`].
+#[derive(Debug, Clone, Serialize)]
+pub struct LogoutKeepingInstalls {
+    keep_installs: bool,
+}
+
+impl Default for LogoutKeepingInstalls {
+    fn default() -> Self {
+        Self { keep_installs: true }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct LogoutResponse {
     pub message: String,
@@ -140,8 +152,14 @@ pub fn opaque_finish() -> Endpoint<OpaqueFinishRequest, OpaqueFinishResponse> {
 pub fn complete_two_factor() -> Endpoint<TwoFactorRequest, TwoFactorResponse> {
     Endpoint::new(Method::Post, "/api/v1/auth/2fa/verify", true).public()
 }
+/// A sign-out: what the server keeps for this install of the app goes with the session.
 pub fn logout() -> Endpoint<(), LogoutResponse> {
     Endpoint::new(Method::Post, "/api/v1/auth/logout", false)
+}
+/// Ends a session that the person will replace by signing in again on this device: the install of the app stays, as when
+/// a session runs out. A server that does not know the field ends the session as [`logout`] does.
+pub fn logout_keeping_installs() -> Endpoint<LogoutKeepingInstalls, LogoutResponse> {
+    Endpoint::new(Method::Post, "/api/v1/auth/logout", true)
 }
 pub fn me() -> Endpoint<(), User> {
     Endpoint::new(Method::Get, "/api/v1/auth/me", false)

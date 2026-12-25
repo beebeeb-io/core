@@ -30,7 +30,9 @@ named there by a pointer line. This is the crypto and wire-format reference: rea
 
 **Resumed uploads:** `resume_policy(stored, writing)` → `SessionResume::ContinueSession` ONLY for `(Some(V1Legacy), V1Legacy)`; everything else (including a record that doesn't name its format) is `RestartWithFreshSession` — never PUT into the old session again; upload from chunk 0 into a new session. A client told to restart MUST first `POST /api/v1/files/{id}/upload/abandon` (or wait out the lease, default 3600 s) and only then init again; a 409 from that init means retry abandon/wait — never fall back to the old session. Clients persist `ChunkEncryptor::format()` next to the session id.
 
-**The one v2 continuation:** `beebeeb_transfer::background` (OS background uploads) continues its OWN v2 session: the same upload session, `version_id` and counter, from the next unstaged chunk, through `BackgroundUploadPlanner::resume_encryptor[_with_file_key]` → `ChunkEncryptor::resume_v2_from_reader_with_file_key`. It is not a writer adopting an unrelated old session, so `resume_policy` is not asked. The planner continues only when the restored state carries the whole commitment (`format` 2, `version_id`, counter), the source identity matches the file on disk and `staged_plaintext_matches` (the chained plaintext hash of every staged chunk) holds; otherwise `restore` returns `AbandonAndRestart` and the client abandons and starts again from chunk 0. A staged frame is handed to the OS (`next_transfers`) only after `to_bytes` persisted the state naming it; `restore` deletes unrecorded frame files and re-stages those indices, which therefore never reached the server, so no index ever has two valid frames there.
+**The one v2 continuation:** `beebeeb_transfer::background` (OS background uploads) continues its OWN v2 session: the same upload session, `version_id` and counter, from the next unstaged chunk, through `BackgroundUploadPlanner::resume_encryptor[_with_file_key]` → `ChunkEncryptor::resume_v2_from_reader_with_file_key`. It is not a writer adopting an unrelated old session, so `resume_policy` is not asked. The planner continues only when the restored state carries the whole commitment (`format` 2, `version_id`, counter), the source identity matches the file on disk and `staged_plaintext_matches` (the chained plaintext hash of every staged chunk) holds; otherwise `restore` returns `AbandonAndRestart` and the client abandons and starts again from chunk 0. A staged frame is handed to the OS (`next_transfers`) only after `to_bytes` persisted the state naming it; `restore` deletes unrecorded frame files and re-stages those indices, which therefore never reached the server, so no index ever has two valid frames there. Pieces that the process sends itself (`UploadRecord::in_process`) go back to ready when their sender is gone (`BackgroundUploadPlanner::sender_gone`): the same staged frame under a new ticket, never a new seal. Never do that for pieces in the queue of an operating system, and never give a ticket out twice: tickets carry the attempt, how often the piece was sent again, and how often the upload began again. A committed chunk's file is deleted (`delete_committed`) only after the state without it was persisted.
+
+**A session the server lost or refuses to finish** (`UploadService`, `restart_later`): a 404 on a chunk or `complete` more than an hour after the last sign of life records a restart and one counted try; a 404 within that hour, or a 409 "abandoned", fails as `ended_elsewhere` (a file deleted meanwhile never comes back by itself; a person's retry starts over). A 400, a `file_changed_during_upload` or a non-quota 413 on `complete`, or a 409 on a chunk of a run, records an uncounted restart, and the second such refusal fails. Any other 409 on `complete` keeps the finished upload. After a recorded restart the next run ends the old session, drops the saved completion and uploads from chunk 0 in a fresh session. A new file that `abandon` answers `not_uploading` after a completion was sent is already published: it is done, never sent again. `abandon` names the file, not the session: for a replacement ask the session's heartbeat first, or it can end another device's upload.
 
 ## Chunk format v2 — position binding (task 1908)
 
@@ -52,6 +54,7 @@ AAD = "beebeeb/chunk/v2"         16 bytes: domain tag + version
 - **No v2 without a commitment** (Guus's ruling of 2026-11-07, "refuse v2 without commitment"): a v2 frame 0 opens only against the version commitment of the same record (`StreamOpener` rule 6, `RangeOpener`). Without one, a `V2` pin opens nothing and an `Unrecorded` pin opens v1 only; the refusal is `CoreError::InvalidInput`. No released core ever wrote v2, so only development and test files lack one. The commitment-less constructors (`for_push`, `from_reader`, `for_push_with_file_key`) therefore read legacy v1 only. `kdf::owner_file_key_for_content` probes keys with `frame0_authenticates`, which releases no plaintext.
 - **Writers record the format** with `encrypt_name_with_chunk_format` (`recorded_for(enc.format())`); rename/replace carry forward the decrypted value — never record `chunk_format: 2` on a file id with v1 history (its new versions are v2 under the kept unrecorded pin and MUST carry the version commitment), never drop a recorded 2; unknown recorded values are errors, never fallback to detection.
 - **Metadata sealing (names, thumbnails, notes):** name/thumb/note subkeys (`beebeeb/name/v1`, `beebeeb/thumb/v1`, `beebeeb/note/v1`) replace raw-key sealing; readers try the subkey then the legacy raw key; clients must NOT open names/thumbnails via `decrypt_metadata`/`decrypt_chunk`. ONE rule for content, names, thumbnails: `chunk_stream::chunk_format_for_pin(pin)` then `encrypt::metadata_seal_for(format)`. Deviation from the round-3 ruling is recorded in task 1908; both switches flip in ONE gated release. Thumbnails only via `encrypt_thumbnail[_for]`; notes only via `encrypt_note[_for]`/`decrypt_note`.
+- **Photo preview (`photo_preview.rs`):** the BlurHash sealed under the thumbnail subkey with AAD `"beebeeb/preview/v1" || file id (16 bytes)`, padded to 65 bytes: `preview_sealed` is always 124 base64url characters. No legacy form, no raw-key fallback, and it is not sealed again on a rename, move or new version. `is_preview_sealed` is the shape check a server can do without a key.
 - **Decrypt rules (`StreamOpener`):** frame i opens only at index i and (v2) under frame 0's version id; nothing may follow the last frame; `finish()`/EOF fails unless a v2 stream saw its last frame; zero frames is an error. Trial opens are safe (tag checked before keystream).
 - **Random access:** `open_recorded_chunk(file_key, file_id, metadata, index, is_last, frame)` (and `open_version_chunk`) apply the record's commitment; the bindings' `decrypt_chunk_frame` takes the record. `open_chunk(file_key, file_id, version_id, index, is_last, format, frame)` is the primitive under them: the `version_id` must be the commitment's, never chunk 0's first 12 bytes (they could name an older complete upload).
 - Generic no-AAD (`encrypt_chunk`/`decrypt_chunk`/`*_raw`, WASM `decrypt_chunks`) stays for key wrap, search shards, v1 content — never to SEAL a name/thumbnail/note under a per-file key.
@@ -186,11 +189,13 @@ A signed-in device (the approver) gives a new device the account key. Two paths,
   ADa is in the transcript, not the SPAKE2 identities, because the approver must start before it knows `r`. A wrong code, a relay that rewrote the device name, another session or a replayed message all fail at the approver's `confirm` (`CoreError::Decryption`, client `DeviceError::ConfirmationFailed`, WASM `confirmation_failed`, UniFFI `Authentication`); the client then denies the link (best effort), so the new device sees it end, and nothing is sealed. Malformed or small-order peer elements are refused before the exchange (`InvalidInput` / `malformed_answer`).
 - **Device name:** `canonical_device_name` strips control characters, the actor-name strip table, ZWNJ and ZWJ, trims, and keeps at most 64 scalars and 160 bytes; an empty result is refused; it is idempotent. The new device sends its canonical name and the approver refuses a relayed name that is not canonical, so both sides hash the same bytes.
 - **Residuals:** spake2 0.4 copies the code into its own `Password` and keeps its scalars without zeroizing them; sha2, hmac and dalek temporaries are not wiped either. Core's own copies (the code, `r`, the HKDF output, the seeds) are `Zeroizing`. The window is one single-use link of five minutes, and both ends hold the account key anyway. The randomness is drawn with `try_fill_bytes` (`PreDrawnSeed` feeds spake2's `Scalar::random` 64 pre-drawn bytes), so an RNG failure is an error, not a panic.
+- **Scan path, v3** (`device_link/scan.rs`; WASM `WasmNewDeviceLink.qrPayloadV3` / `openScanned`, `WasmScannedLink`): the QR is `beebeeb-link:v3:` + base64url(handoff id (16) ‖ fingerprint (32) ‖ scan secret (32) ‖ canonical name). `ScannedLink::parse` takes only scanned text (or the text after `#` of a same-device redirect); `seal_scanned` refuses a relayed name or key that differs from the scan; key = HKDF-SHA256(X25519 ‖ scan secret, info `beebeeb/device-link/scan-seal/v3/key`), AES-256-GCM over the master key, AAD `beebeeb/device-link/scan-seal/v3` ‖ handoff id ‖ device key ‖ approver key; wire `approver_key` 32, `nonce` 12, `ciphertext` 48. No code is typed after a scan: the 32-byte secret replaces it, so a key swap is useless even offline. **The scan secret is never in anything sent to the relay** (`publicFields`, the lookup, the approval); never log the v3 text. The name is checked against the scan before anything is sealed. Vectors: `test-vectors/device_link_v3.json` from `make_device_link_v3_vectors.py` (independent Python), with seals the device must refuse. The typed path and the v2 QR are unchanged.
 - **Changing it:** every label above is in `label_table_tests.rs`; a change is a new `v3` label set and a coordinated release with the server relay, never an edit in place.
+- **`WasmAccountKey`** (`beebeeb-wasm/src/account_key.rs`): the master key as an opaque handle for the account page (`fromPasswordCopy`, `fromPhrase`, `fromPasskey`, `toPasswordCopy`, `answerApprovalKeyProof`, `answerSessionKeyProof`, `free`); it seals through `WasmScannedLink.seal` and `WasmTypedApproval.sealWithAccountKey`. No byte getter. Ten minutes after it was opened its first use wipes it and throws `account_key_expired`.
 
 ## Key proof (`key_proof.rs`)
 
-`answer_challenge` is a hashed-DH oracle on the account X25519 key, by design: the server picks `server_public` and learns `HMAC(HKDF(X25519(account_private, server_public), KEY_INFO), transcript)` for a point of its choice. That is safe only while the shared secret never leaves through any other derivation: never use the account X25519 key with `KEY_INFO` elsewhere, and never return a raw DH output from it. Non-contributory (small-order) points are refused. The challenge side's private key is `Zeroizing` from the RNG to `challenge_from_parts` and in `import_state`.
+`answer_challenge` is a hashed-DH oracle on the account X25519 key, by design: the server picks `server_public` and learns `HMAC(HKDF(X25519(account_private, server_public), KEY_INFO), transcript)` for a point of its choice. That is safe only while the shared secret never leaves through any other derivation: never use the account X25519 key with `KEY_INFO` elsewhere, and never return a raw DH output from it. Non-contributory (small-order) points are refused. Bindings: `Session`, `Recovery`, and `Approval { request_id, account_id }` (the approver of one sign-in request holds the key; purpose bytes `approval`, length-prefixed fields; vectors in `device_link_v3.json`). The challenge side's private key is `Zeroizing` from the RNG to `challenge_from_parts` and in `import_state`.
 
 ## Secrets in `Debug`, headers, the local store
 
@@ -202,7 +207,7 @@ A signed-in device (the approver) gives a new device the account key. Two paths,
 
 ## Account flows (`auth_flow/`)
 
-Sans-IO: each flow returns an `HttpRequest` and takes the `HttpResponse`; the platform owns the transport. `sign_in` (OPAQUE login + `2fa/verify`), `step_up` (`confirm-opaque-*`, purpose + `cli_code` binding; 409 `opaque_unavailable` is an error, no plaintext fallback), `device` (requester socket frames; approver `cli-pubkey` → step-up → `cli-session` with `X-Confirm-Token` → `cli-authorize`). Payload `{session_token, master_key_b64}`, the same JSON web and `bb login` use. Tests: `auth_flow::tests` drives core's OPAQUE server half (one Argon2id registration per suite run). The approver can deny (`PendingApproval::deny` → `POST /auth/cli-deny`); the requester maps the `{"error":"denied"}` frame to `Denied`. The approval payload is serialized from a borrowed struct into one pre-sized `Zeroizing` buffer (no `serde_json::Value` copy of the token or key). `StepUpPurpose::from_parts` refuses a `cli_code` with any purpose but `cli_device_approval`.
+Sans-IO: each flow returns an `HttpRequest` and takes the `HttpResponse`; the platform owns the transport. `sign_in` (OPAQUE login + `2fa/verify`), `step_up` (`confirm-opaque-*`, purpose + `cli_code` binding; 409 `opaque_unavailable` is an error, no plaintext fallback), `passkey_step_up` (`confirm-passkey-*`, the same token; the answer has no `user_id`, the relying party check is the sign-in's), `device` (requester socket frames; approver `cli-pubkey` → step-up → `cli-session` with `X-Confirm-Token` → `cli-authorize`). Payload `{session_token, master_key_b64}`, the same JSON web and `bb login` use. Tests: `auth_flow::tests` drives core's OPAQUE server half (one Argon2id registration per suite run). The approver can deny (`PendingApproval::deny` → `POST /auth/cli-deny`); `Approver` holds one request: a failed try before the claim goes back to the review without a copy of the master key, and once the claim was sent it never does (`result_unknown` without an answer); the requester maps the `{"error":"denied"}` frame to `Denied`. The approval payload is serialized from a borrowed struct into one pre-sized `Zeroizing` buffer (no `serde_json::Value` copy of the token or key). `StepUpPurpose::from_parts` refuses a `cli_code` with any purpose but `cli_device_approval`.
 
 **JSON-body limit (account and auth flows).** Bodies are built and parsed as `serde_json::Value`; its strings (OPAQUE messages, TOTP codes, mailed tokens, a session token in a reply) are not wiped. What core hands a host is wiped (`HostStep`, `HostOutcome`, `Zeroizing` fields), the intermediate `Value` is not; the device-approval payload avoids `Value` entirely. `account_flows::change_password` takes the server's `SignupPolicy` and a `BreachCheck` and runs `signup_flow::password_gate`, the same gate as sign-up and phrase recovery.
 
@@ -210,7 +215,7 @@ Sans-IO: each flow returns an `HttpRequest` and takes the `HttpResponse`; the pl
 
 **Open (not in v0.2.8):** binding the device-approval requester key to the shown code (task 2432, a protocol change across server, web and cli) and a server step-up before TOTP disable and passkey removal (task 2433); core's passkey removal already sends a fresh step-up token.
 
-**Passkeys.** The parse functions take the host's `ExpectedRp`; a server RP id other than the expected one is `passkey_rp_mismatch`, and `localhost` is accepted only in a debug build or with `ExpectedRp::development`. The local PRF probe asks for the creation's `user_verification` (hmac-secret differs with and without UV). `add_passkey` / `remove_passkey` take the password and run the step-up inside; no host holds a confirm token.
+**Passkeys.** The parse functions take the host's `ExpectedRp`; a server RP id other than the expected one is `passkey_rp_mismatch`, and `localhost` is accepted only in a debug build or with `ExpectedRp::development`. The local PRF probe asks for the creation's `user_verification` (hmac-secret differs with and without UV). `add_passkey` / `remove_passkey` take the password and run the step-up inside. The confirm token of a step-up a host runs itself (`StepUp`, `PasskeyStepUp`) goes onto one request or out once as the header value (`ConfirmToken::into_header_value`), and is used up by either. `passkey::web_json` reads and writes the JSON of the web standard; the PRF output in a response is read only to open the escrow and never put in a request body. `password_locked` comes only from the server's codes `password_locked` and `account_locked`; a locked account without a code stays `invalid_credentials`.
 
 ## Share flows (`share_flow/`) — desktop v2 B05b
 
@@ -527,7 +532,8 @@ check record and wrong-try rule `beebeeb_core::screen_lock`, and the service on 
 - **An ended session.** A 401 to the session's credentials drops the key in the same call when the app
   held it (`Open`, `ScreenLocked` become `VaultClosed`; generation advances; `WorkStopped`, then
   `SessionExpired`). `Client::session_ended(store)` records it: the record and the count are deleted
-  and the closed mark is written. A host that installs sessions itself with `set_session` and never
+  and the closed mark is written. `Client::session_revoked` is true when the server's code was
+  `device_revoked`, until the next session is installed. A host that installs sessions itself with `set_session` and never
   runs a sign-in or the lock start through core stays `SignedOut` and keeps the old behaviour.
 - **`Session::load_for_user` is a restore path** and answers `SecretError::VaultClosed` while the mark
   is set or cannot be read; `Client::set_session` is refused while the vault is closed. Core's own
@@ -565,7 +571,9 @@ check record and wrong-try rule `beebeeb_core::screen_lock`, and the service on 
   (`Session::stored_token_for_app`, the key entry is not read) and needs no proof.
 - **The replaced session.** `lock_vault` ends its session at the server, best effort, with that
   session's own token; `unlock_known_device` ends the stored session it replaced after the new one is
-  installed.
+  installed. Both say `keep_installs` (`end_replaced_session`): the install of the app at the server
+  stays, without a session, and the app registers it again after the unlock with the same `install_id`.
+  A sign-out never says it (`end_retired_session`, `execute_retired_logout`): it ends the install.
 - **The password path is one switch,** `ClientConfig::lock_password_path`, default off. Off: no stretch
   at sign-in, no record, no proof request, and `unlock_screen_with_password` and
   `set_ask_password_at_start` answer `PasswordCheckUnavailable` (a setting that could be turned on but
@@ -602,6 +610,10 @@ check record and wrong-try rule `beebeeb_core::screen_lock`, and the service on 
   fails, and a session that really is gone is refused again by the next request. When a vault lock or
   a sign-out wins against the change, the session the server just made for it is ended there
   (`end_retired_session`), so the winner leaves no live session behind.
+- **A session the host keeps itself** (`client/adopted.rs`): `adopt_session` installs as `set_session` does, but with the account
+  and key that are there already it only swaps the token, in the same generation. So a request is remembered by generation and
+  renewal (`SentOn`), and a 401 to a token that was renewed since is not reported and closes nothing (`session_expired`,
+  `session_refused`). Send a new kind of request with `session_headers`, or take `Authentication::sent_on` where the token is read.
 - **`Client::set_session`** reads the lock and installs in one hold too, and a lock that cannot be read
   refuses it (`ClientError::State`).
 - **A recovery install** is for the account generation it starts at, not the one its recovery was
@@ -634,13 +646,13 @@ never starts the lock through core: nothing is refused there.
 |---|---|---|---|
 | The lock's own | `lock_screen`, `lock_after_away`, `app_lock`, `unlock_screen_platform_verified`, `unlock_screen_with_password`, `lock_vault`, `session_ended`, `refresh_lock_from_server`, `lock_state`, `check_call` | run | run (each by its own rule) |
 | Sign-out | `sign_out_this_app`, `sign_out_whole_device`, `ServiceCoordinator::sign_out_app` / `sign_out_device` / `prepare_account_replacement`, `UploadService::sign_out` | run; a device sign-out removes **this device only** (the listed entry that carries this device's stored hardware id), any other id is refused, and so is every id when this device has no stored id (an empty one is none) or its entry carries none: such a device leaves with `sign_out_this_app` | run, with the same this-device rule |
-| Sign-in and strong proofs, not gated | `sign_in*`, `submit_two_factor`, the email-code steps, `unlock_known_device`, `install_new_device*`, the recovery steps made with the recovery's own secret, signup, `open_with_passkey`, `start_device_link_for_sign_in`, `prove_session_key` | run: a proof stronger than the screen lock; setting its credentials closes the vault | run |
+| Sign-in and strong proofs, not gated | `sign_in*`, `submit_two_factor`, the email-code steps, `unlock_known_device`, `install_new_device*`, the recovery steps made with the recovery's own secret, signup, `open_with_passkey`, `start_device_link_for_sign_in`, `prove_session_key`, `account_signin_start` / `_poll` / `_finish_redirect` / `_install` | run: a proof stronger than the screen lock; setting its credentials closes the vault | run |
 | A device link as the new device, and a recovery cancelled by id | `start_device_link`, `poll_device_link`, `poll_typed_device_link`, `acknowledge_device_link`, `send_device_link_pake`, `get_device_link_pake`, `cancel_recovery` | refused: on a locked screen a key is held, and the poll would hand opened account key material to its caller | run |
-| A person, files | `session_key`; `list_files`, `list_file_records_page`, `get_file`, `get_file_record`, `file_versions`, `storage_usage`, `create_folder`, `rename_entry`, `move_entry`, `trash_*`, `restore_*`, `delete_*_forever`, `restore_version`, `files::duplicate_file`; `DownloadService::open` / `save_to` / `video_range` / `read_range` / `range_reader` / `read_with`; `ThumbnailService::get`; `ArchiveService::open` / `preview` / `extract` / `open_entry`; `UploadService::list` / `enqueue` / `pause` / `resume` / `cancel` | refused | refused |
-| A person, sharing | every call of `shares.rs` and the client calls of `contacts.rs` | refused | refused |
-| A person, account | `setup_authenticator`, `enable_authenticator`, `remove_authenticator`, `request_account_deletion`, `change_password`, `change_email`, `create_passkey_copy`, the settings calls of `settings.rs`, `pending_device_links`, `approve_device_link`, `begin_typed_device_approval`, `approve_typed_device_link`, `deny_device_link`, `list_devices`, `remove_device`, `list_account_sessions`, `revoke_account_session`, `BackupService::configure` / `back_up_again`; `set_ask_password_at_start` and `set_app_lock` need `Open` | refused | refused |
-| Work | the five sync calls of `sync.rs`; `UploadService::enqueue_work` (a host's sync of a local change) / `cancel_work` (the work's cancel of an upload it queued) / `next_transfers`; `ThumbnailService::run_next`; `BackupService::next_batch` / `configure_saved` (a start putting the saved choice back); `FileProviderService::fetch_contents` / `create_folder` / `create_file` / `modify` / `delete` / `delete_local` | run | refused |
-| Not gated | constructors, event subscriptions, cache clears, a download's cancel, the queue's and the backup's bookkeeping of what the work finished, `UploadService::cancel_sources_matching` (the archive service's clean-up of its own staged files), `DownloadService::share_view_download` (account-free) | run | run |
+| A person, files | `session_key`; `list_files`, `list_file_records_page`, `get_file`, `get_file_record`, `shared_file_record`, `shared_folder_page`, `file_versions`, `storage_usage`, `create_folder`, `rename_entry`, `move_entry`, `trash_*`, `restore_*`, `delete_*_forever`, `restore_version`, `files::duplicate_file`; `DownloadService::open` / `save_to` / `video_range` / `read_range` / `range_reader` / `read_with` / `prepare_row`; `ThumbnailService::get`; `ArchiveService::open` / `preview` / `extract` / `open_entry`; `UploadService::list` / `upload_progress` (no answer instead of an error) / `enqueue` / `pause` / `resume` / `cancel` | refused | refused |
+| A person, sharing | every call of `shares.rs`, the client calls of `contacts.rs`, `shared_with_me`, `shared_item_names` | refused | refused |
+| A person, account | `setup_authenticator`, `enable_authenticator`, `remove_authenticator`, `request_account_deletion`, `change_password`, `change_email`, `create_passkey_copy`, the settings calls of `settings.rs`, `pending_device_links`, `approve_device_link`, `begin_typed_device_approval`, `approve_typed_device_link`, `deny_device_link`, every `account_approval_*` call, `list_devices`, `remove_device`, `list_account_sessions`, `revoke_account_session`, `BackupService::configure` / `back_up_again`; `set_ask_password_at_start` and `set_app_lock` need `Open` | refused | refused |
+| Work | the five sync calls of `sync.rs`; `UploadService::enqueue_work` (a host's sync of a local change) / `cancel_work` (the work's cancel of an upload it queued) / `abandon` (ends the unfinished upload of a file here and at the server) / `next_transfers` / `begin_run` / `publish_pending`; `ThumbnailService::run_next`; `BackupService::next_batch` / `configure_saved` (a start putting the saved choice back); `FileProviderService::fetch_contents` / `create_folder` / `create_file` / `modify` / `delete` / `delete_local`; the products: `product_request` / `product_request_for` / `product_live` / `product_live_for` (work that belongs to one account, as everything in the background does, takes the `_for` call and names it); `send_transfer` / `send_transfer_for` (one request of `next_transfers`, on the token of that upload); every call of `WorkFiles` (`new`, `record`, `list_page`, `open`, `read`, `put`, `replace`, `trash`: one folder, one session) | run | refused |
+| Not gated | constructors, event subscriptions, cache clears, a download's cancel, the queue's and the backup's bookkeeping of what the work finished, `UploadService::cancel_sources_matching` (the archive service's clean-up of its own staged files), `DownloadService::share_view_download` (account-free), `device_revoked`, `leave_revoked_device` (clears this device and sends nothing), `adopt_session` (refused on a closed vault, as `set_session` is) and `drop_adopted_session` | run | run |
 
 Who drives a work call is the host's word. Core cannot tell a synced change from a person's: a host
 that sends a person's upload through `enqueue_work` or a person's cancel through `cancel_work` (the first takes any source path and parent, and a
@@ -648,8 +660,19 @@ that sends a person's upload through `enqueue_work` or a person's cancel through
 through the file provider's `fetch_contents` / `create_file` / `modify` / `delete`, or reads the
 thumbnail path `ThumbnailService::run_next` returns for a job it queued, is not stopped by core. Those
 calls are for sync, backup and the operating system's file provider, never for the window.
+While the screen is locked `ThumbnailService` stores no readable thumbnail: `run_next` still makes and
+sends those of the device's own uploads and fetches none.
 `enqueue_work` is not bound to a sync root: core holds no list of roots, and one supplied by the host
 would be the same word.
+
+`WorkFiles` (`work_files.rs`) is, next to the file provider's calls, the only way of the work to read a
+record, a listing or a range, and to trash a file. It is for the Rust crate of a product and is **never exported** over UniFFI or WASM: a
+window could then read on a locked screen. It is bound to the client, the account generation and one
+folder, asks the server for a file's parent before it opens anything of it, looks again every minute of
+a read, right before a trash, and when a queued replacement begins and before its first `complete`
+(`UploadRecord::only_in_folder`; never after it, the server may have published it), and gives out no key and
+no `Session`. A `Session` holds the account key: outside this workspace it comes only from
+`NativeClientHandle::person_session`, gated as `session_key` is (`LockedAction::UseKey`).
 
 Core cannot see either, and the host still refuses while the screen is locked (it may ask
 `Client::check_call`): anything it reads from the local store or renders from memory
@@ -660,3 +683,57 @@ reaches the sync folder on a locked screen by design (contract section 3).
 ## The password copy (`password_wrap`, `account_flows_wrap.rs`)
 - `password_wrap::wrap_master_key` / `open_master_key` seal the master key under the account password: Argon2id at core's canonical cost with its own associated data, HKDF to the key, AES-256-GCM with the version byte and salt in the AAD, bound to the account id. Version 1 is 93 bytes and the cost is not a field: another version or length is refused. A wrong password, another account and an edited blob are all `CoreError::Decryption`. Same pattern as `screen_lock`; vectors from `test-vectors/tools/make_password_wrap_vectors.py`.
 - `AccountFlow::change_password_wrapped` seals under the NEW password only when the finish leg is built, after the current password passed its step-up: a wrong current password runs no Argon2id and sends no copy. The wire builders and parsers (`password_wrap_get_request`, `parse_password_wrap_response`, `password_wrap_put_request`, `parse_password_wrap_put`) live in the same child file.
+
+## Keys on one device (`device_seal`, `app_pin`)
+- `device_seal::seal_master_key` / `open_master_key` seal the master key under 32 random bytes the app keeps in the system's own key store: HKDF to the key, AES-256-GCM with the version byte and the account id in the AAD, 61 bytes. A secret of another length or of only zeros is refused; every refusal to open is `CoreError::Decryption`. New apps store this blob, never `export_for_keychain`.
+- `app_pin::hash` / `matches` keep the PIN of an app's own lock (4 to 12 ASCII digits) as a 65-byte Argon2id record; version 1 fixes the cost (64 MiB, 3 passes, no parallelism). No key comes from a PIN. The waits are `screen_lock::wait_after_ms`. Vectors of both: `test-vectors/tools/make_device_keys_vectors.py`.
+
+## Account sign-in flow (`auth_flow/account_signin`)
+
+The one sign-in and approval flow every client calls, without network code. New device: `SignIn::start(ClientInfo)` →
+`on_started` (`Shown`: v3 QR text, 12-character code, authorize address) → `poll`/`on_token` or `finish_redirect(callback)`.
+Approver: `Approval::from_scan` / `from_typed` / `from_authorize_url` → `on_response` → `Review` → `approve(&MasterKey, account_id)`
+(key proof, then seal) or `approve_without_key(confirm_token, name)` (Station) or `deny`. WASM: `WasmSignIn`, `WasmApproval`
+(`beebeeb-wasm/src/account_signin.rs`); the master key crosses only as a `WasmAccountKey`.
+
+Wire conventions the server must match:
+- Binary fields (`handoff_id`, `handoff_key`, `pake_message`, `message`, `approver_key`, `nonce`, `ciphertext`, `proof`,
+  `server_public_key`) are sent as unpadded base64url; any base64 alphabet, padded or not, is read back.
+- `/oauth/device_authorization` and `/oauth/token` bodies are forms (`is_form_request`, `form_body`); the approver routes are JSON.
+- Typed code shown = `user_code` (4, from the server) + `-` + the device link's 8-character code. Only the 4 reach a request.
+  A Station code is 8 characters of `BCDFGHJKLMNPQRSTVWXZ23456789`, all sent as `XXXX-XXXX`; 8 with any other character are
+  refused before a request. Both groups of the 8-character code hold at least one of `A`, `E`, `U`, `Y` (`generate_signin_code`),
+  so any two groups of the 12 are refused too.
+- SPAKE2 relay: approver `POST …/{id}/pake {message}`; the device gets it as `pake_message` on a pending token answer and sends its
+  answer as `pake_message` on EVERY later poll (keep the first, accept repeats); approver `GET …/{id}/pake` → `{message}` (the
+  device's answer, or null). A failed confirmation sends `POST …/{id}/deny {reason: "wrong_code"}` at once. The server takes the
+  same approver message again and ends the request on another one, so `Approval::poll` repeats it until it is stored.
+- Key proof: `KeyProofBinding::Approval { request_id, account_id }` over the UTF-8 bytes of the request id string the lookup returned
+  and of the account id string.
+- `POST …/{id}/approve` body: `{via, proof, approver_key?, nonce, ciphertext}` (key) or `{via: "none", name?}` + `X-Confirm-Token`.
+- Redirect: the approve answer's `redirect_to` is `<redirect_uri>?code=<code>&state=<handoff_id>`, the deny answer's
+  `<redirect_uri>?error=access_denied&state=<handoff_id>`, as does the 403 `product_off` to an approve.
+  The approver passes one on (`ApprovalStep::Approved`, `Approval::denied_redirect_to`, WASM `redirectTo`) only when it runs
+  on the new device itself (`from_authorize_url`) and the address is one an app registers, with this request's `state`; the page opens nothing else.
+- The page: `SignIn::on_started` puts the QR text after `#` of the answer's `authorization_uri` only when that is `/authorize` on
+  `ClientInfo::account_origin` (none: `ACCOUNT_PAGE_ORIGIN`), an app setting that never comes from the server. The answer's
+  `verification_uri`, where the person types the code, has to be exactly `/device` there, with or without a redirect. The addresses are
+  compared as text (`account_signin/page.rs`), so the server sends the origin exactly as the app has it: lower case, no default
+  port. A development server on another page needs its origin in the app.
+- The callback: any app can open a return address. A callback whose address or `state` is not this sign-in's, a repeated
+  field, or a second one during the exchange is `InvalidInput` and changes nothing. `error=access_denied` gives the ordinary
+  poll: only the server's `access_denied` ends the sign-in.
+- Token answer `handoff.mode` is `scan`, `redirect` or `typed`; a `redirect` seal handed to a poll is refused by the client too.
+- Ends on the device: `access_denied` + `reason` `refused` (or none) → Denied, `wrong_code` → WrongCode,
+  `product_off` (the account does not have the app's product) → ProductOff, other reasons → Failed;
+  `expired_token` → Expired; `slow_down` adds 5 s (a longer `Retry-After` wins); 429 and 5xx keep waiting; any other error → Failed.
+- Approver statuses: lookup 404 → `RequestNotFound`; 404/410 later → Ended(Expired); 409 → `AlreadyHandled`; approve 403
+  `product_off` → Ended(ProductOff), any other 403 → Ended(Failed). A deny ends on 2xx, 404, 409 and 410; any other answer is
+  an error and `deny` can be called again. Any answer but 2xx, 404, 409 and 410 to the approver's `pake` requests is an error after
+  which `poll` goes on, and to `proof/start` one that drops the key and brings the review back.
+- `Approval` holds a copy of the master key between `approve` and the answer to `proof/start`. `cancel` drops it and goes back to
+  the review; the host calls it when no answer came, and on leave, hide or lock. `WasmApproval` also drops it once the
+  `WasmAccountKey` it came from is past its ten minutes (`account_key_expired`).
+- `beebeeb-client` (`auth/account_signin.rs`): a refused session is `Client::device_revoked` as on every other call, and
+  `AccountSigninError::DeviceRevoked` says the same thing. The app then calls `leave_revoked_device`. The new device's
+  requests carry no session, so no answer to them says that a device was signed out.

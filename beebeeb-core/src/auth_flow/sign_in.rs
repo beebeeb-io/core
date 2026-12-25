@@ -12,7 +12,8 @@
 //!
 //! `ksf_version` always comes from the server's login-start answer. A 401 or 404 on either leg,
 //! and an OPAQUE finish that fails locally (wrong password), are all
-//! [`AuthFlowError::InvalidCredentials`]: the client never learns which.
+//! [`AuthFlowError::InvalidCredentials`]: the client never learns which. Only a refusal that carries
+//! the code `password_locked` or `account_locked` is [`AuthFlowError::PasswordLocked`].
 use base64::Engine;
 use serde_json::json;
 use zeroize::Zeroizing;
@@ -101,11 +102,11 @@ impl SignIn {
     pub fn on_response(&mut self, resp: HttpResponse) -> Result<SignInStep, AuthFlowError> {
         match std::mem::replace(&mut self.stage, Stage::Done) {
             Stage::AwaitStart { client_state } => {
-                if resp.status == 401 || resp.status == 404 {
-                    return Err(AuthFlowError::InvalidCredentials);
-                }
                 if !resp.ok() {
-                    return Err(AuthFlowError::from_status(&resp));
+                    return Err(match AuthFlowError::from_status(&resp) {
+                        AuthFlowError::Server { status: 404 } => AuthFlowError::InvalidCredentials,
+                        refused => refused,
+                    });
                 }
                 let server_message = b64_decode(resp.str_field("server_message")?)?;
                 let server_state = resp.str_field("server_state")?.to_owned();
@@ -133,9 +134,6 @@ impl SignIn {
                 )))
             }
             Stage::AwaitFinish => {
-                if resp.status == 401 {
-                    return Err(AuthFlowError::InvalidCredentials);
-                }
                 if !resp.ok() {
                     return Err(AuthFlowError::from_status(&resp));
                 }
@@ -162,6 +160,11 @@ pub struct PendingSecondFactor {
 }
 
 impl PendingSecondFactor {
+    /// For the other ways to a second factor (a recovery that set a new password).
+    pub(crate) fn new(email: String, partial_token: Zeroizing<String>) -> Self {
+        Self { email, partial_token }
+    }
+
     pub fn email(&self) -> &str {
         &self.email
     }
@@ -177,13 +180,21 @@ impl PendingSecondFactor {
     }
 
     /// The answer to [`Self::verify`]: the session token, or [`AuthFlowError::WrongCode`]
-    /// (the pending state stays usable for the next code).
+    /// (the pending state stays usable for the next code). After
+    /// [`AuthFlowError::PartialTokenExpired`] no code is accepted any more: drop this and begin with
+    /// the password.
     pub fn on_verify_response(&self, resp: HttpResponse) -> Result<Zeroizing<String>, AuthFlowError> {
-        if resp.status == 401 || resp.status == 400 {
-            return Err(AuthFlowError::WrongCode);
-        }
         if !resp.ok() {
-            return Err(AuthFlowError::from_status(&resp));
+            if matches!(
+                resp.error_code(),
+                Some("second_factor_expired" | "partial_token_expired")
+            ) {
+                return Err(AuthFlowError::PartialTokenExpired);
+            }
+            return Err(match AuthFlowError::from_status(&resp) {
+                AuthFlowError::InvalidCredentials | AuthFlowError::Server { status: 400 } => AuthFlowError::WrongCode,
+                refused => refused,
+            });
         }
         Ok(Zeroizing::new(resp.str_field("session_token")?.to_owned()))
     }

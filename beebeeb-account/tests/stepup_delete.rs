@@ -122,6 +122,10 @@ fn a_store_plan_refusal_says_when_going_on_is_possible() {
     .unwrap_err();
     assert_eq!(e.error, AccountError::Auth("managed_by_apple".into()));
     assert!(e.can_continue);
+    let google = STORE_RENEWS.replace("managed_by_apple", "managed_by_google");
+    let e = block_on(request_delete(&Mock::new(409, &google), "t", DeleteOptions::default())).unwrap_err();
+    assert_eq!(e.error, AccountError::Auth("managed_by_google".into()));
+    assert!(e.can_continue);
     let e = block_on(delete_account(&Mock::new(409, STORE_RENEWS), "t")).unwrap_err();
     assert_eq!(e, AccountError::Auth("managed_by_apple".into()));
 

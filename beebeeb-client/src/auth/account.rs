@@ -239,7 +239,15 @@ impl Client {
                 lock::replace_screen_check(store, None);
                 // The session the server just made is not used by anything: it is ended
                 // there, so the lock or sign-out that won leaves no live session behind.
-                let _ = self.end_retired_session(&changed.session_token, &changed.user_id).await;
+                // After a vault lock the app goes on later, so its install stays; the server moved
+                // it to this session.
+                if self.lock_state() == beebeeb_api::flows::LockState::VaultClosed {
+                    let _ = self
+                        .end_replaced_session(&changed.session_token, &changed.user_id)
+                        .await;
+                } else {
+                    let _ = self.end_retired_session(&changed.session_token, &changed.user_id).await;
+                }
                 return Err(error.into());
             }
         };

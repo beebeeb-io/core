@@ -13,6 +13,9 @@ pub enum AccountError {
     Network(String),
     #[error("format: {0}")]
     Format(String),
+    /// [`crate::key_entry`]: `words_do_not_match`, `pass_not_enabled`, `offline`, `busy`, `failed`.
+    #[error("key entry: {0}")]
+    KeyEntry(&'static str),
 }
 
 impl AccountError {
@@ -23,6 +26,7 @@ impl AccountError {
             AccountError::Http { .. } => "http",
             AccountError::Network(_) => "network",
             AccountError::Format(_) => "format",
+            AccountError::KeyEntry(code) => code,
         }
     }
 }

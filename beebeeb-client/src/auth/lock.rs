@@ -59,6 +59,9 @@ impl Client {
     /// cannot be read starts screen-locked. When the start setting is on, the mark is set, or either
     /// cannot be read, it starts `VaultClosed` whatever app lock says, and the key entry is
     /// not read at all.
+    ///
+    /// Read [`Client::device_revoked`] right after it: when the app stopped before it had cleared
+    /// a device that was signed out, it is true again, and the app never starts with the key.
     pub fn start_from_store(&self, store: &dyn SecretStore) -> Result<LockState, AuthError> {
         if self.lock_state() != LockState::SignedOut || self.authenticated_owner().is_ok() {
             return Err(AuthError::InvalidTransition {
@@ -67,15 +70,19 @@ impl Client {
             });
         }
         let owner = Session::stored_owner_for_app(store, self.app_id())?;
+        // Without an owner too: a clean-up that was cut short may have deleted that first.
+        let revoked = Session::is_device_revoked(store, self.app_id());
+        let closed_mark = read_lock_flag(store, LOCK_VAULT_CLOSED);
         let facts = StartFacts {
             session_stored: owner.is_some(),
             ask_password_at_start: read_lock_flag(store, LOCK_ASK_AT_START),
-            vault_closed: read_lock_flag(store, LOCK_VAULT_CLOSED),
+            vault_closed: if revoked { Some(true) } else { closed_mark },
             app_lock: self.stored_app_lock(store),
         };
         let mut flow = LockFlow::at_start(facts);
-        if flow.state() == LockState::VaultClosed && facts.vault_closed != Some(true) {
-            // Closed by the start setting (or by an entry that cannot be read): mark it, so
+        if flow.state() == LockState::VaultClosed && closed_mark != Some(true) {
+            // Closed by the start setting (or by an entry that cannot be read, or because the
+            // device was signed out): mark it, so
             // every restore path stays closed until the strong unlock, which clears the mark.
             // A mark that cannot be written leaves this process closed all the same.
             let _ = write_lock_flag(store, LOCK_VAULT_CLOSED, true);
@@ -90,6 +97,9 @@ impl Client {
         }
         let state = flow.state();
         self.with_lock_flow(|current| *current = flow)?;
+        if revoked {
+            self.remember_device_revoked();
+        }
         Ok(state)
     }
 
@@ -105,6 +115,12 @@ impl Client {
     /// with the lock ([`Client::ask_screen_lock`]), so it cannot fall between the two.
     pub fn lock_screen(&self) -> Result<(), AuthError> {
         self.ask_screen_lock()?.map_err(|error| refused("screen lock", error))
+    }
+
+    /// [`Self::lock_screen`] for a session the host keeps itself and never started the lock for: the first call opens it.
+    pub fn lock_screen_of_adopted_session(&self) -> Result<(), AuthError> {
+        self.ask_screen_lock_of_adopted()?
+            .map_err(|error| refused("screen lock", error))
     }
 
     /// The automatic lock. The host calls it when the person was away for the delay they
@@ -142,9 +158,17 @@ impl Client {
     /// Opens the screen lock on the host's statement that the operating system verified the
     /// current user. Call it only after the OS prompt returned success: a cancelled or
     /// unavailable prompt calls nothing. It never opens a closed vault.
-    pub fn unlock_screen_platform_verified(&self, store: &dyn SecretStore) -> Result<(), AuthError> {
+    ///
+    /// For an app that keeps its session itself: no [`SecretStore`] is asked, not even for
+    /// the wrong-try count, which [`Self::unlock_screen_platform_verified`] clears.
+    pub fn unlock_screen_platform_verified_without_store(&self) -> Result<(), AuthError> {
         self.with_lock_flow(LockFlow::platform_verified)?
-            .map_err(|error| refused("platform unlock", error))?;
+            .map_err(|error| refused("platform unlock", error))
+    }
+
+    /// [`Self::unlock_screen_platform_verified_without_store`] and the wrong-try count cleared.
+    pub fn unlock_screen_platform_verified(&self, store: &dyn SecretStore) -> Result<(), AuthError> {
+        self.unlock_screen_platform_verified_without_store()?;
         // Any successful unlock resets the wrong-try count. A count that cannot be removed
         // stays, which only makes the next wait longer.
         let _ = store.delete(LOCK_ATTEMPTS);
@@ -155,7 +179,8 @@ impl Client {
     /// this process, the lock closes and the account generation advances in one step, so
     /// every key copy handed out is refused as stale and wiped when its holder drops it, and
     /// an install that was on its way installs nothing; work stops (`WorkStopped`); the
-    /// session is ended at the server, best effort. The stored session and key stay in the
+    /// session is ended at the server, best effort, and this app's install stays there for the
+    /// session of the next unlock. The stored session and key stay in the
     /// secret store. If the mark cannot be written the vault is still closed in this process
     /// and [`VaultLocked::survives_restart`] is `false`.
     pub async fn lock_vault(&self, store: &dyn SecretStore) -> Result<VaultLocked, AuthError> {
@@ -172,7 +197,8 @@ impl Client {
             mark_stored = write_lock_flag(store, LOCK_VAULT_CLOSED, true).is_ok();
         }
         if let Some(retired) = retired {
-            self.end_session_best_effort(&retired.token, &retired.owner).await;
+            self.end_replaced_session_best_effort(&retired.token, &retired.owner)
+                .await;
         }
         Ok(VaultLocked {
             generation,
@@ -183,16 +209,24 @@ impl Client {
     /// Records that the server ended the session (the host heard `SessionExpired`, or core
     /// saw the refusal itself): the key is dropped if it was still held, the check record and
     /// the wrong-try count are deleted, and the closed mark is written, so the next start
-    /// does not load the key for a session the server no longer accepts.
+    /// does not load the key for a session the server no longer accepts. When somebody signed
+    /// the device out ([`Client::device_revoked`]), that is stored too.
     pub fn session_ended(&self, store: &dyn SecretStore) -> Result<LockState, AuthError> {
         if matches!(self.lock_state(), LockState::Open | LockState::ScreenLocked) {
             self.clear_authentication()?;
         }
         let state = self.lock_state();
         if state == LockState::VaultClosed {
+            // First: once the closed mark is there, no request asks the server again.
+            let revoked = if self.device_revoked() {
+                Session::mark_device_revoked(store, self.app_id())
+            } else {
+                Ok(())
+            };
             let record = store.delete(LOCK_SCREEN_CHECK);
             let attempts = store.delete(LOCK_ATTEMPTS);
             let mark = write_lock_flag(store, LOCK_VAULT_CLOSED, true);
+            revoked?;
             record?;
             attempts?;
             mark?;
@@ -219,9 +253,10 @@ impl Client {
         }
     }
 
-    pub(super) async fn end_session_best_effort(&self, token: &str, owner: &str) {
+    /// For a session that this device goes on after, never for a sign-out.
+    pub(super) async fn end_replaced_session_best_effort(&self, token: &str, owner: &str) {
         // The answer does not matter: a session that is already gone is the goal.
-        let _ = self.end_retired_session(token, owner).await;
+        let _ = self.end_replaced_session(token, owner).await;
     }
 
     /// Seals the sign-in's stretched password for the account that was just accepted, with
@@ -274,6 +309,7 @@ impl Client {
             session.save(store, self.app_id())?;
         }
         save_identity()?;
+        Session::forget_device_revoked(store, self.app_id())?;
         store.delete(LOCK_VAULT_CLOSED)?;
         replace_screen_check(store, record);
         let _ = store.delete(LOCK_ATTEMPTS);

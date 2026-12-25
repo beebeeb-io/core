@@ -28,7 +28,13 @@ pub(crate) async fn send<H: AccountHttp>(http: &H, req: &HttpRequest) -> Result<
     };
     let path = req.path.strip_prefix("/api").unwrap_or(&req.path);
     let body = req.body.as_ref().map(|b| b.to_string());
-    let (status, text) = http.request(method, path, body).await?;
+    let (status, text) = match req.capabilities_header() {
+        Some(declared) if http.declares_capabilities() => {
+            http.request_with_headers(method, path, body, &[("X-Beebeeb-Capabilities", declared)])
+                .await?
+        }
+        _ => http.request(method, path, body).await?,
+    };
     Ok(HttpResponse::from_text(status, &text, None))
 }
 

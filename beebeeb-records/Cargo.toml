@@ -1,0 +1,20 @@
+[package]
+name = "beebeeb-records"
+description = "Encrypted records that stay the same on every device: sealing and a sync engine without network or storage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+beebeeb-core = { path = "../beebeeb-core", default-features = false }
+base64 = "0.23"
+# The extended nonce (24 random bytes) is what makes a random nonce safe under one key that seals every record of an
+# account for years. RustCrypto, on the `aead` 0.5 that aes-gcm already locks.
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
+rand = "0.8"
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = "0.10"
+thiserror = { workspace = true }
+uuid = { version = "1", features = ["v4", "serde"] }
+zeroize = { version = "1", features = ["derive"] }

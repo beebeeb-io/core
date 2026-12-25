@@ -11,12 +11,15 @@ mod zeroing_alloc;
 #[global_allocator]
 static GLOBAL_ALLOCATOR: zeroing_alloc::ZeroingAllocator = zeroing_alloc::ZeroingAllocator;
 
+mod account_key;
+mod account_signin;
 mod chunk_decryptor;
 mod device_security;
 mod exports;
 mod passkey_exports;
 mod request_row_exports;
 mod version_seal_exports;
+mod web_keys;
 
 pub use chunk_decryptor::*;
 pub use device_security::*;
@@ -1609,7 +1612,9 @@ impl WasmSignupCeremony {
 
     /// The server accepted `register-finish`. Returns the 32-byte master key as
     /// `Uint8Array`; the caller owns it and must wipe it when done (the same
-    /// contract as `generate_recovery_phrase`). The ceremony wipes the rest.
+    /// contract as `generate_recovery_phrase`). The ceremony wipes the password and keeps the
+    /// confirmed words, unreadable, for `keyEntryDraft`: until that is called, or `abandon` or
+    /// `free`. A page that makes no key entry calls `abandon` right after this.
     /// The only Rust-side copy of the key is a `Zeroizing` temporary that is
     /// wiped as soon as the bytes have been copied into the JS array.
     #[wasm_bindgen(js_name = accountCreated)]
@@ -1617,6 +1622,27 @@ impl WasmSignupCeremony {
         let key = self.inner.account_created().map_err(ceremony_error)?;
         let bytes = key.to_bytes();
         Ok(js_sys::Uint8Array::from(&bytes[..]))
+    }
+
+    /// The new account's key entry, sealed, for `KeyEntryFlow.storeDraft`. Given once, after
+    /// `accountCreated`; `undefined` before that and on every later call. It holds no readable
+    /// word. `nowMs` is `Date.now()`.
+    #[wasm_bindgen(js_name = keyEntryDraft)]
+    pub fn key_entry_draft(
+        &mut self,
+        email: &str,
+        api_base: &str,
+        user_id: &str,
+        now_ms: f64,
+    ) -> Result<Option<Vec<u8>>, JsValue> {
+        let account = beebeeb_core::signup_flow::KeyEntryAccount {
+            email,
+            api_base,
+            user_id,
+            now_ms: now_ms as i64,
+        };
+        let draft = self.inner.key_entry_draft(&account).map_err(ceremony_error)?;
+        Ok(draft.map(|d| d.to_bytes()))
     }
 }
 

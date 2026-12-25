@@ -62,7 +62,7 @@ pub struct TransferRequest {
 impl fmt::Debug for TransferRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TransferRequest")
-            .field("ticket", &self.ticket)
+            .field("ticket", &"<redacted>")
             .field("url", &"<redacted>")
             .field(
                 "header_names",
@@ -154,6 +154,7 @@ pub struct BackgroundRestartPlan {
 
 /// Result of restoring persisted background-upload state.
 #[derive(Debug)]
+#[allow(clippy::large_enum_variant)]
 pub enum BackgroundRestore {
     Resumed(BackgroundUploadPlanner),
     AbandonAndRestart(BackgroundRestartPlan),
@@ -193,7 +194,14 @@ struct StagedChunk {
     commit_path: Option<String>,
     requires_upload_token: bool,
     attempts: u32,
+    /// How often its sender was gone without an answer. Part of the ticket, and no failed attempt.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    resent: u32,
     phase: Phase,
+}
+
+fn is_zero(value: &u32) -> bool {
+    *value == 0
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -235,6 +243,9 @@ pub struct BackgroundUploadPlanner {
     /// Runtime only, never serialized: chunks below this index were staged
     /// before the last `to_bytes` snapshot.
     persisted_through: u32,
+    /// Runtime only, never serialized: committed piece files, deleted by the
+    /// caller once the new plan is written.
+    deferred_deletes: Vec<PathBuf>,
 }
 
 impl fmt::Debug for BackgroundUploadPlanner {
@@ -296,6 +307,7 @@ impl BackgroundUploadPlanner {
                 failed: None,
             },
             persisted_through: 0,
+            deferred_deletes: Vec::new(),
         })
     }
 
@@ -373,8 +385,20 @@ impl BackgroundUploadPlanner {
             }
             previous = Some(chunk.index);
             total = total.checked_add(chunk.len).ok_or(BackgroundError::InvalidState)?;
-            let metadata = fs::symlink_metadata(state.directory.join(&chunk.file_name))
-                .map_err(|_| BackgroundError::InvalidState)?;
+            let metadata = match fs::symlink_metadata(state.directory.join(&chunk.file_name)) {
+                Ok(metadata) => metadata,
+                Err(error)
+                    if error.kind() == io::ErrorKind::NotFound && matches!(&chunk.phase, Phase::InFlight { .. }) =>
+                {
+                    let cleanup = cleanup_plan(&state);
+                    return Ok(BackgroundRestore::AbandonAndRestart(BackgroundRestartPlan {
+                        file_id: state.file_id.clone(),
+                        upload_session_id: state.upload_session_id.clone(),
+                        cleanup,
+                    }));
+                }
+                Err(_) => return Err(BackgroundError::InvalidState),
+            };
             if !metadata.file_type().is_file() || metadata.len() != chunk.len {
                 return Err(BackgroundError::InvalidState);
             }
@@ -410,6 +434,7 @@ impl BackgroundUploadPlanner {
         Ok(BackgroundRestore::Resumed(Self {
             persisted_through: state.next_encrypt_index,
             state,
+            deferred_deletes: Vec::new(),
         }))
     }
 
@@ -421,6 +446,16 @@ impl BackgroundUploadPlanner {
         let bytes = serde_json::to_vec(&self.state).map_err(|_| BackgroundError::InvalidState)?;
         self.persisted_through = self.state.next_encrypt_index;
         Ok(bytes)
+    }
+
+    /// Deletes the ciphertext of the chunks committed so far. Only once the
+    /// state from [`Self::to_bytes`] is stored: the state before it still names
+    /// these files, and a restore refuses a state with a missing file. Without
+    /// this call the next restore deletes them.
+    pub fn delete_committed(&mut self) {
+        for path in self.take_deferred_deletes() {
+            let _ = fs::remove_file(path);
+        }
     }
 
     /// Extend the persisted hash chain through every plaintext chunk staged so
@@ -617,6 +652,7 @@ impl BackgroundUploadPlanner {
                 commit_path: grant.commit_path.clone(),
                 requires_upload_token: grant.requires_upload_token,
                 attempts: 0,
+                resent: 0,
                 phase: Phase::Ready,
             });
             if index == 0 {
@@ -671,6 +707,47 @@ impl BackgroundUploadPlanner {
         self.state.chunks.len()
     }
 
+    /// Whether [`Self::next_transfers`] would give anything now. When it would not, no token is needed either.
+    pub fn has_ready_transfers(&self, now_ms: u64) -> bool {
+        self.state.failed.is_none()
+            && self
+                .state
+                .chunks
+                .iter()
+                .any(|chunk| chunk.index < self.persisted_through && is_ready(&chunk.phase, now_ms))
+    }
+
+    /// Whether an answer to `ticket` is still waited for.
+    pub fn awaits(&self, ticket: &str) -> bool {
+        self.position_of(ticket).is_some()
+    }
+
+    /// The sender of the pieces that were handed out is gone, and nobody will answer for them: they are ready again, as
+    /// the same sealed frames, under a new ticket. All but those `still_out` (the file and the ticket) says are on their
+    /// way. Never for pieces that the queue of an operating system sends: it answers after a restart too.
+    pub fn sender_gone(&mut self, still_out: impl Fn(&Path, &str) -> bool) -> usize {
+        let mut back = 0;
+        for chunk in &mut self.state.chunks {
+            let Phase::InFlight { ticket } = &chunk.phase else {
+                continue;
+            };
+            if still_out(&self.state.directory.join(&chunk.file_name), ticket) {
+                continue;
+            }
+            chunk.phase = Phase::Ready;
+            chunk.attempts = chunk.attempts.saturating_sub(1);
+            chunk.resent = chunk.resent.saturating_add(1);
+            back += 1;
+        }
+        back
+    }
+
+    /// How many chunks the server has.
+    pub fn committed_chunks(&self) -> u32 {
+        let waiting = u32::try_from(self.state.chunks.len()).unwrap_or(u32::MAX);
+        self.state.next_encrypt_index.saturating_sub(waiting)
+    }
+
     /// Dequeue ready work. The token is deliberately absent from serialized
     /// state and is copied only into API-route requests that ask for it.
     /// Frames staged after the last [`Self::to_bytes`] are held back until the
@@ -684,13 +761,14 @@ impl BackgroundUploadPlanner {
             if requests.len() >= limit || chunk.index >= self.persisted_through {
                 break;
             }
-            let ready = matches!(chunk.phase, Phase::Ready)
-                || matches!(chunk.phase, Phase::RetryAt { at_ms } if at_ms <= now_ms);
-            if !ready {
+            if !is_ready(&chunk.phase, now_ms) {
                 continue;
             }
             chunk.attempts = chunk.attempts.saturating_add(1);
-            let ticket = format!("{}:{}:{}", self.state.upload_id, chunk.index, chunk.attempts);
+            let mut ticket = format!("{}:{}:{}", self.state.upload_id, chunk.index, chunk.attempts);
+            if chunk.resent > 0 {
+                ticket = format!("{ticket}:{}", chunk.resent);
+            }
             chunk.phase = Phase::InFlight { ticket: ticket.clone() };
             let mut headers = chunk.headers.clone();
             headers.retain(|(name, _)| !name.eq_ignore_ascii_case(crate::V2_CAPABILITIES_HEADER));
@@ -711,6 +789,30 @@ impl BackgroundUploadPlanner {
         requests
     }
 
+    /// Makes the chunks that were handed out and never reported back ready again. Only for a
+    /// caller that knows nothing is still sending them. Each gets a new ticket when it is handed
+    /// out, so a late report of the old one is ignored.
+    pub fn take_back_unreported(&mut self) {
+        for chunk in &mut self.state.chunks {
+            if matches!(chunk.phase, Phase::InFlight { .. }) {
+                chunk.phase = Phase::Ready;
+            }
+        }
+    }
+
+    /// Makes one handed-out chunk ready again after an attempt that says nothing about the chunk
+    /// (no network, a busy server): the retry limit is not asked. Its index, or `None` for a
+    /// ticket that is not in flight.
+    pub fn take_back(&mut self, ticket: &str) -> Option<u32> {
+        let chunk = self
+            .state
+            .chunks
+            .iter_mut()
+            .find(|chunk| matches!(&chunk.phase, Phase::InFlight { ticket: current } if current == ticket))?;
+        chunk.phase = Phase::Ready;
+        Some(chunk.index)
+    }
+
     /// Report a PUT, or report the direct commit using the same ticket. Late
     /// and duplicate tickets are ignored without disturbing current work.
     pub fn transfer_finished(
@@ -722,10 +824,7 @@ impl BackgroundUploadPlanner {
         body: &[u8],
         now_ms: u64,
     ) -> TransferFinished {
-        let Some(position) = self.state.chunks.iter().position(|chunk| match &chunk.phase {
-            Phase::InFlight { ticket: current } | Phase::AwaitingCommit { ticket: current, .. } => current == ticket,
-            _ => false,
-        }) else {
+        let Some(position) = self.position_of(ticket) else {
             return TransferFinished::Ignored;
         };
         let awaiting_commit = matches!(self.state.chunks[position].phase, Phase::AwaitingCommit { .. });
@@ -758,6 +857,13 @@ impl BackgroundUploadPlanner {
             return self.mark_committed(position);
         }
         self.failed_attempt(position, status, retry_after, now_ms)
+    }
+
+    fn position_of(&self, ticket: &str) -> Option<usize> {
+        self.state.chunks.iter().position(|chunk| match &chunk.phase {
+            Phase::InFlight { ticket: current } | Phase::AwaitingCommit { ticket: current, .. } => current == ticket,
+            _ => false,
+        })
     }
 
     pub fn sign_out(&mut self) -> SignOutPlan {
@@ -902,10 +1008,15 @@ impl BackgroundUploadPlanner {
         }
     }
 
+    /// The committed piece files to delete now that the new plan is written.
+    pub fn take_deferred_deletes(&mut self) -> Vec<PathBuf> {
+        std::mem::take(&mut self.deferred_deletes)
+    }
+
     fn mark_committed(&mut self, position: usize) -> TransferFinished {
         let chunk = self.state.chunks.remove(position);
         self.state.disk_used = self.state.disk_used.saturating_sub(chunk.len);
-        let _ = fs::remove_file(self.state.directory.join(chunk.file_name));
+        self.deferred_deletes.push(self.state.directory.join(chunk.file_name));
         TransferFinished::Committed { index: chunk.index }
     }
 
@@ -917,6 +1028,14 @@ impl BackgroundUploadPlanner {
         }
         self.state.disk_used = 0;
         TransferFinished::Failed { index, reason }
+    }
+}
+
+fn is_ready(phase: &Phase, now_ms: u64) -> bool {
+    match phase {
+        Phase::Ready => true,
+        Phase::RetryAt { at_ms } => *at_ms <= now_ms,
+        Phase::InFlight { .. } | Phase::AwaitingCommit { .. } => false,
     }
 }
 

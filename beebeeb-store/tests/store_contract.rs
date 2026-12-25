@@ -18,6 +18,8 @@ fn node(id: &str, parent_id: Option<&str>, name: &str) -> Node {
         created_at: Some("2026-11-03T00:00:00Z".into()),
         updated_at: Some("2026-11-03T00:00:00Z".into()),
         payload: vec![1, 2, 3],
+        share_count: 0,
+        managed_by: None,
     }
 }
 
@@ -120,6 +122,31 @@ fn expired_transfer_lease_is_resumed_after_process_loss() {
 }
 
 #[test]
+fn a_claim_can_pass_a_transfer_that_only_waits() {
+    let mut store = Store::open_in_memory().unwrap();
+    let waits = store.enqueue_transfer("upload", b"first", 3, 1).unwrap();
+    store.enqueue_transfer("download", b"other", 3, 1).unwrap();
+    let next = store.enqueue_transfer("upload", b"second", 3, 1).unwrap();
+
+    let claimed = store
+        .claim_transfer_kind_after("upload", waits, 2, 20)
+        .unwrap()
+        .unwrap();
+    assert_eq!(claimed.id, next);
+    assert!(
+        store
+            .claim_transfer_kind_after("upload", next, 2, 20)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        store.claim_transfer_kind("upload", 2, 20).unwrap().unwrap().id,
+        waits,
+        "the one that was passed is still there"
+    );
+}
+
+#[test]
 fn bounded_indexes_evict_oldest_or_stop_at_first_sync_limit() {
     let mut store = Store::open_in_memory().unwrap();
     store.set_asset_limit(AssetClass::Thumbnail, 10).unwrap();
@@ -203,6 +230,12 @@ fn sync_store_applies_only_the_changed_node_in_a_large_tree() {
                 is_trashed: false,
                 is_starred: false,
                 updated_at: Utc::now(),
+                created_at: None,
+                system_role: None,
+                has_preview: false,
+                preview_format: None,
+                preview_px: None,
+                preview_sealed: None,
             },
         );
     }

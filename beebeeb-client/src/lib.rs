@@ -5,17 +5,31 @@ mod backup_guard;
 mod chunk_transport;
 mod client;
 mod events;
+#[cfg(feature = "native-transport")]
+mod live;
+#[cfg(feature = "files")]
+mod owner_keys;
+mod products;
+#[cfg(any(feature = "files", feature = "store"))]
+mod row_keys;
 mod runtime;
 mod secrets;
 mod session;
+#[cfg(feature = "uploads")]
+mod transfers;
 mod transport;
 
 pub use chunk_transport::*;
 pub use client::*;
 pub use events::*;
+#[cfg(feature = "native-transport")]
+pub use live::*;
+pub use products::*;
 pub use runtime::*;
 pub use secrets::*;
 pub use session::*;
+#[cfg(feature = "uploads")]
+pub use transfers::*;
 pub use transport::*;
 
 #[cfg(all(feature = "store", feature = "uploads", feature = "downloads", feature = "files"))]
@@ -65,6 +79,8 @@ pub mod uploads;
 #[cfg(all(feature = "uploads", not(feature = "store")))]
 #[path = "uploads_minimal.rs"]
 pub mod uploads;
+#[cfg(all(feature = "store", feature = "uploads", feature = "downloads", feature = "files"))]
+pub mod work_files;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
@@ -83,13 +99,21 @@ mod tests_svc_backup_gate;
 mod tests_svc_backups;
 #[cfg(test)]
 mod tests_svc_data;
+#[cfg(all(test, feature = "native-transport"))]
+mod tests_svc_live;
 #[cfg(test)]
 mod tests_svc_platform;
+#[cfg(test)]
+mod tests_svc_products;
+#[cfg(test)]
+mod tests_svc_send_transfer;
 #[cfg(test)]
 mod tests_svc_shares;
 #[cfg(test)]
 mod tests_svc_sync_names;
 #[cfg(test)]
 mod tests_svc_transfer;
+#[cfg(test)]
+mod tests_svc_upload_sender;
 #[cfg(test)]
 mod tests_svc_upload_source;

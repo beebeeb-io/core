@@ -87,13 +87,14 @@ cargo build -p beebeeb-uniffi --features "$GENERATOR_FEATURES"
 echo ""
 echo "Generating Kotlin bindings..."
 mkdir -p bindings/kotlin
+HOST_LIB_DIR="${CARGO_TARGET_DIR:-target}/debug"
 
 cargo run -p beebeeb-uniffi --bin uniffi-bindgen --features "$GENERATOR_FEATURES" -- generate \
-    --library target/debug/libbeebeeb_uniffi.dylib \
+    --library "$HOST_LIB_DIR/libbeebeeb_uniffi.dylib" \
     --language kotlin \
     --out-dir bindings/kotlin/ 2>/dev/null || \
 cargo run -p beebeeb-uniffi --bin uniffi-bindgen --features "$GENERATOR_FEATURES" -- generate \
-    --library target/debug/libbeebeeb_uniffi.so \
+    --library "$HOST_LIB_DIR/libbeebeeb_uniffi.so" \
     --language kotlin \
     --out-dir bindings/kotlin/
 

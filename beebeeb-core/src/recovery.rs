@@ -97,6 +97,12 @@ pub fn split_phrase(input: &str) -> Vec<Zeroizing<String>> {
         .collect()
 }
 
+/// Whether the text is one whole word of the list the 12 words come from, read as
+/// [`normalize_phrase`] reads it.
+pub fn is_phrase_word(input: &str) -> bool {
+    bip39::Language::English.find_word(&normalize_phrase(input)).is_some()
+}
+
 /// Count the whitespace-separated runs directly, without materialising the
 /// normalised phrase (lowercasing and collapsing never changes word counts).
 fn count_words(input: &str) -> usize {
@@ -196,6 +202,16 @@ mod tests {
         let mk1 = recover_from_phrase(phrase).unwrap();
         let mk2 = recover_from_phrase(phrase).unwrap();
         assert_eq!(mk1.as_bytes(), mk2.as_bytes());
+    }
+
+    #[test]
+    fn a_phrase_word_is_one_whole_word_of_the_list() {
+        for word in ["abandon", " Abandon\n", "ZOO", "\u{a0}about\u{3000}"] {
+            assert!(is_phrase_word(word), "{word:?}");
+        }
+        for word in ["", " ", "aband", "abandonn", "abandon about", "beebeeb"] {
+            assert!(!is_phrase_word(word), "{word:?}");
+        }
     }
 
     #[test]

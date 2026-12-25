@@ -35,6 +35,9 @@ pub struct Snapshot {
     pub user_seq: i64,
     #[serde(default)]
     pub complete: Option<bool>,
+    /// The paged form only: `None` on the last page.
+    #[serde(default)]
+    pub next_cursor: Option<String>,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct Submit {
@@ -76,6 +79,16 @@ crate::redacted_debug!(StreamToken; show: [expires_at]; hide: [token]);
 
 pub fn snapshot() -> Endpoint<(), Snapshot> {
     Endpoint::new(Method::Get, "/api/v1/sync/snapshot", false).limits(0, 32 * 1024 * 1024)
+}
+/// One page of [`snapshot`]; `cursor` is the last page's `next_cursor`. Every page answers the first
+/// page's heads, and only the last page has no `next_cursor`.
+pub fn snapshot_page(limit: u16, cursor: Option<&str>) -> Endpoint<(), Snapshot> {
+    let mut path = format!("/api/v1/sync/snapshot?limit={limit}");
+    if let Some(cursor) = cursor {
+        path.push_str("&cursor=");
+        path.push_str(&crate::request::component(cursor));
+    }
+    Endpoint::new(Method::Get, path, false).limits(0, 32 * 1024 * 1024)
 }
 pub fn ops(since: i64, limit: u16) -> Endpoint<(), Ops> {
     Endpoint::new(

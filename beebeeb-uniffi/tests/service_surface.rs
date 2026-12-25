@@ -94,6 +94,22 @@ fn method_source<'a>(source: &'a str, name: &str) -> &'a str {
     &source[start..end]
 }
 
+/// An account package with a store of its own puts its session in and takes it out, and core's store is not in between.
+#[test]
+fn a_session_the_app_keeps_itself_goes_in_and_out_without_a_store() {
+    let client = include_str!("../src/services/client.rs");
+    for method in ["adopt_session", "drop_adopted_session"] {
+        let body = method_source(client, method);
+        let body = body.split("\n    }\n").next().unwrap();
+        assert!(!body.contains("secret_store"), "{method} uses the store of core");
+        assert!(!body.contains("secret_access."), "{method} asks for the store of core");
+        assert!(
+            body.contains("-> Result<u64, ServiceError>"),
+            "{method} gives the generation"
+        );
+    }
+}
+
 #[test]
 fn signed_in_account_changes_map_their_errors_by_the_session_rules() {
     let account = include_str!("../src/account_services.rs");

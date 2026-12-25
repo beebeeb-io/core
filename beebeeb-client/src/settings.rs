@@ -85,11 +85,12 @@ impl Client {
     ) -> Result<(), SettingsError> {
         self.person_call(crate::LockedAction::ChangeSettings)?;
         let envelope = save_local_settings(store, session, device_id, product, settings)?;
-        self.execute(
+        self.execute_for_generation(
             &api::set_preference(&format!("client_meta.settings.{device_id}.{product}")),
             &api::SetPreference {
                 value: Value::String(envelope),
             },
+            self.generation_of(session)?,
         )
         .await?;
         Ok(())

@@ -1,6 +1,12 @@
 use std::{future::Future, pin::Pin, time::Duration};
 
 use beebeeb_api::{Answer, Header, Method, Request};
+use zeroize::Zeroize;
+
+#[cfg(feature = "uploads")]
+use crate::TransferCall;
+#[cfg(feature = "native-transport")]
+use crate::live::{LIVE_OPEN_WAIT, LiveOpening, LiveOpeningFuture, WebSocketLive, websocket_key, websocket_was_opened};
 
 pub(crate) fn validate_api_base(api_base: &str) -> Result<url::Url, TransportError> {
     let base = url::Url::parse(api_base).map_err(|_| TransportError::Configuration)?;
@@ -11,6 +17,17 @@ pub(crate) fn validate_api_base(api_base: &str) -> Result<url::Url, TransportErr
     } else {
         Err(TransportError::Configuration)
     }
+}
+
+/// Whether `path` stays under `/api/v1/` exactly as written: nothing a URL parser would rewrite
+/// (dot segments, also percent-encoded, backslashes, tabs) and no fragment.
+pub(crate) fn is_api_path(path: &str) -> bool {
+    let route = path.split_once('?').map_or(path, |(route, _)| route);
+    route.starts_with("/api/v1/")
+        && !path.contains('#')
+        && url::Url::parse("https://localhost")
+            .and_then(|base| base.join(route))
+            .is_ok_and(|url| url.path() == route)
 }
 
 pub type TransportFuture<'a> = Pin<Box<dyn Future<Output = Result<Answer, TransportError>> + Send + 'a>>;
@@ -39,6 +56,85 @@ pub enum StreamResponse {
     Http(Answer),
 }
 
+/// A refusal says why in a few lines; no more of it is read, whatever the caller allows for an answer.
+pub(crate) const MAX_REFUSAL_BYTES: usize = 64 * 1024;
+/// The longest an answer may be silent between two pieces.
+#[cfg(feature = "native-transport")]
+const ANSWER_IDLE: Duration = Duration::from_secs(30);
+/// The slowest connection a body is given time for, in bytes per second.
+#[cfg(feature = "native-transport")]
+const SLOWEST_UPLOAD: u64 = 8 * 1024;
+
+/// A request outside the typed routes: one to a product ([`crate::ProductRequest`]) or the opening of the live socket.
+/// Core made it: the path and the headers are checked and the session is the client's own. A transport sends it as it
+/// is, to its own server, and follows no redirect with it. Wiped on drop; `Debug` shows neither the body nor the path.
+pub struct ProductCall {
+    method: Method,
+    path: String,
+    headers: Vec<Header>,
+    body: Vec<u8>,
+}
+
+impl ProductCall {
+    pub(crate) fn new(method: Method, path: String, headers: Vec<Header>, body: Vec<u8>) -> Self {
+        Self {
+            method,
+            path,
+            headers,
+            body,
+        }
+    }
+
+    pub(crate) fn add_headers(&mut self, headers: impl IntoIterator<Item = Header>) {
+        self.headers.extend(headers);
+    }
+
+    pub fn method(&self) -> Method {
+        self.method
+    }
+
+    /// The path with its query, as it goes to the server.
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    pub fn headers(&self) -> &[Header] {
+        &self.headers
+    }
+
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|header| header.name.eq_ignore_ascii_case(name))
+            .map(|header| header.value.as_str())
+    }
+
+    pub fn body(&self) -> &[u8] {
+        &self.body
+    }
+}
+
+impl Drop for ProductCall {
+    fn drop(&mut self) {
+        self.path.zeroize();
+        self.body.zeroize();
+        for header in &mut self.headers {
+            header.value.zeroize();
+        }
+    }
+}
+
+impl std::fmt::Debug for ProductCall {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProductCall")
+            .field("method", &self.method)
+            .field("path", &"[REDACTED]")
+            .field("headers", &self.headers)
+            .field("body", &format_args!("[REDACTED; {} bytes]", self.body.len()))
+            .finish()
+    }
+}
+
 pub trait Transport: Send + Sync {
     fn send<'a>(&'a self, request: Request, max_response_bytes: usize) -> TransportFuture<'a>;
 
@@ -61,6 +157,25 @@ pub trait Transport: Send + Sync {
             }
             decode_sse(&answer.body, limits).map(StreamResponse::Batch)
         })
+    }
+
+    /// One request to a product. Whatever the server answers is the answer, a redirect too; it is sent once. A
+    /// transport that does not carry products refuses.
+    fn send_product<'a>(&'a self, _call: ProductCall, _max_response_bytes: usize) -> TransportFuture<'a> {
+        Box::pin(async { Err(TransportError::Configuration) })
+    }
+
+    /// Sends one piece of an upload, a `PUT` whose body is read from its file while it goes out. Whatever is answered is
+    /// the answer, a redirect too; it is sent once. A transport that does not carry uploads refuses.
+    #[cfg(feature = "uploads")]
+    fn send_transfer<'a>(&'a self, _call: TransferCall, _max_response_bytes: usize) -> TransportFuture<'a> {
+        Box::pin(async { Err(TransportError::Configuration) })
+    }
+
+    /// Opens the live socket. An answer that is no socket is given back as it is. A transport that has none refuses.
+    #[cfg(feature = "native-transport")]
+    fn open_live<'a>(&'a self, _call: ProductCall, _max_frame_bytes: usize) -> LiveOpeningFuture<'a> {
+        Box::pin(async { Err(TransportError::Configuration) })
     }
 }
 
@@ -134,6 +249,8 @@ pub struct ReqwestTransport {
     base: reqwest::Url,
     client: reqwest::Client,
     progress_client: reqwest::Client,
+    /// Made at the first live socket: most apps never open one.
+    live_client: std::sync::OnceLock<reqwest::Client>,
 }
 
 #[cfg(feature = "native-transport")]
@@ -158,6 +275,7 @@ impl ReqwestTransport {
             base,
             client,
             progress_client,
+            live_client: std::sync::OnceLock::new(),
         })
     }
 
@@ -172,19 +290,122 @@ impl ReqwestTransport {
     ) -> Result<reqwest::RequestBuilder, TransportError> {
         let path = request.path().strip_prefix('/').ok_or(TransportError::Configuration)?;
         let url = self.base.join(path).map_err(|_| TransportError::Configuration)?;
-        let method = match request.method() {
-            Method::Get => reqwest::Method::GET,
-            Method::Post => reqwest::Method::POST,
-            Method::Put => reqwest::Method::PUT,
-            Method::Patch => reqwest::Method::PATCH,
-            Method::Delete => reqwest::Method::DELETE,
-        };
-        let mut outgoing = client.request(method, url);
+        let mut outgoing = client.request(http_method(request.method()), url);
         for header in request.headers() {
             outgoing = outgoing.header(&header.name, &header.value);
         }
         Ok(outgoing.body(request.body().to_vec()))
     }
+
+    fn outgoing_call(
+        &self,
+        client: &reqwest::Client,
+        call: &ProductCall,
+    ) -> Result<reqwest::RequestBuilder, TransportError> {
+        let path = call.path().strip_prefix('/').ok_or(TransportError::Configuration)?;
+        let url = self.base.join(path).map_err(|_| TransportError::Configuration)?;
+        // The path was checked when the call was made. This is the last look before the session leaves the device: the
+        // address is on our own server, and it is the path that was checked, letter for letter.
+        if url.origin() != self.base.origin() || &url[url::Position::BeforePath..] != call.path() {
+            return Err(TransportError::Configuration);
+        }
+        let mut outgoing = client.request(http_method(call.method()), url);
+        for header in call.headers() {
+            let mut value =
+                reqwest::header::HeaderValue::from_str(&header.value).map_err(|_| TransportError::Configuration)?;
+            value.set_sensitive(!header.value_is_printable());
+            outgoing = outgoing.header(header.name.as_str(), value);
+        }
+        Ok(outgoing)
+    }
+
+    #[cfg(feature = "uploads")]
+    fn outgoing_transfer(&self, call: &TransferCall) -> Result<reqwest::RequestBuilder, TransportError> {
+        let url = match call.url().strip_prefix('/') {
+            Some(path) => {
+                let url = self.base.join(path).map_err(|_| TransportError::Configuration)?;
+                // As in `outgoing_call`: the last look before the token of the upload leaves the device.
+                if url.origin() != self.base.origin() || &url[url::Position::BeforePath..] != call.url() {
+                    return Err(TransportError::Configuration);
+                }
+                url
+            }
+            None => validate_api_base(call.url())?,
+        };
+        let mut outgoing = self.progress_client.put(url);
+        for header in call.headers() {
+            let mut value =
+                reqwest::header::HeaderValue::from_str(&header.value).map_err(|_| TransportError::Configuration)?;
+            value.set_sensitive(!header.value_is_printable());
+            outgoing = outgoing.header(header.name.as_str(), value);
+        }
+        Ok(outgoing)
+    }
+
+    /// A socket is an upgrade of HTTP/1.1, so this client speaks nothing else, and it has no limit on the whole.
+    fn live_client(&self) -> Result<&reqwest::Client, TransportError> {
+        if let Some(client) = self.live_client.get() {
+            return Ok(client);
+        }
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(10))
+            .http1_only()
+            .build()
+            .map_err(|_| TransportError::Configuration)?;
+        Ok(self.live_client.get_or_init(|| client))
+    }
+}
+
+#[cfg(feature = "native-transport")]
+fn http_method(method: Method) -> reqwest::Method {
+    match method {
+        Method::Get => reqwest::Method::GET,
+        Method::Post => reqwest::Method::POST,
+        Method::Put => reqwest::Method::PUT,
+        Method::Patch => reqwest::Method::PATCH,
+        Method::Delete => reqwest::Method::DELETE,
+    }
+}
+
+/// The headers that are text. One that is not is left out: it is none that anybody reads here.
+#[cfg(feature = "native-transport")]
+pub(crate) fn text_headers(headers: &reqwest::header::HeaderMap) -> Vec<Header> {
+    headers
+        .iter()
+        .filter_map(|(name, value)| Some(Header::new(name.as_str(), value.to_str().ok()?)))
+        .collect()
+}
+
+#[cfg(feature = "native-transport")]
+pub(crate) async fn bounded_body(
+    response: &mut reqwest::Response,
+    max_bytes: usize,
+) -> Result<Vec<u8>, TransportError> {
+    let mut body = Vec::new();
+    loop {
+        let chunk = tokio::time::timeout(ANSWER_IDLE, response.chunk())
+            .await
+            .map_err(|_| TransportError::Network)?
+            .map_err(|_| TransportError::Network)?;
+        let Some(chunk) = chunk else { return Ok(body) };
+        let new_len = body
+            .len()
+            .checked_add(chunk.len())
+            .ok_or(TransportError::ResponseTooLarge)?;
+        if new_len > max_bytes {
+            return Err(TransportError::ResponseTooLarge);
+        }
+        body.extend_from_slice(&chunk);
+    }
+}
+
+/// How long a product may take until it begins to answer: half a minute, and time for the body to leave on a slow
+/// connection. A caller that wants less stops waiting itself.
+#[cfg(feature = "native-transport")]
+pub(crate) fn answer_wait(body_len: usize) -> Duration {
+    let leaving = u64::try_from(body_len).unwrap_or(u64::MAX) / SLOWEST_UPLOAD;
+    Duration::from_secs(leaving.saturating_add(30))
 }
 
 #[cfg(feature = "native-transport")]
@@ -324,6 +545,64 @@ impl Transport for ReqwestTransport {
                 return Err(TransportError::InvalidStream);
             }
             Ok(StreamResponse::Batch(StreamBatch { events, ended: true }))
+        })
+    }
+
+    fn send_product<'a>(&'a self, call: ProductCall, max_response_bytes: usize) -> TransportFuture<'a> {
+        Box::pin(async move {
+            let outgoing = self
+                .outgoing_call(&self.progress_client, &call)?
+                .body(call.body().to_vec());
+            let mut response = tokio::time::timeout(answer_wait(call.body().len()), outgoing.send())
+                .await
+                .map_err(|_| TransportError::Network)?
+                .map_err(|_| TransportError::Network)?;
+            let status = response.status().as_u16();
+            let headers = text_headers(response.headers());
+            let body = bounded_body(&mut response, max_response_bytes).await?;
+            Ok(Answer::new(status, headers, body))
+        })
+    }
+
+    #[cfg(feature = "uploads")]
+    fn send_transfer<'a>(&'a self, call: TransferCall, max_response_bytes: usize) -> TransportFuture<'a> {
+        Box::pin(async move {
+            crate::transfers::send_file(self.outgoing_transfer(&call)?, call.body_path(), max_response_bytes).await
+        })
+    }
+
+    /// The socket is the connection of this client, upgraded: the TLS, the certificates and the proxy rules are those of
+    /// every other request.
+    fn open_live<'a>(&'a self, call: ProductCall, max_frame_bytes: usize) -> LiveOpeningFuture<'a> {
+        Box::pin(async move {
+            let key = websocket_key();
+            let outgoing = self
+                .outgoing_call(self.live_client()?, &call)?
+                .header("Connection", "Upgrade")
+                .header("Upgrade", "websocket")
+                .header("Sec-WebSocket-Version", "13")
+                .header("Sec-WebSocket-Key", key.as_str());
+            let mut response = tokio::time::timeout(LIVE_OPEN_WAIT, outgoing.send())
+                .await
+                .map_err(|_| TransportError::Network)?
+                .map_err(|_| TransportError::Network)?;
+            if response.status() != reqwest::StatusCode::SWITCHING_PROTOCOLS {
+                let status = response.status().as_u16();
+                let headers = text_headers(response.headers());
+                // The status says enough when the text cannot be read.
+                let body = bounded_body(&mut response, MAX_REFUSAL_BYTES).await.unwrap_or_default();
+                return Ok(LiveOpening::Http(Answer::new(status, headers, body)));
+            }
+            if !websocket_was_opened(&text_headers(response.headers()), &key) {
+                return Err(TransportError::InvalidStream);
+            }
+            let connection = tokio::time::timeout(LIVE_OPEN_WAIT, response.upgrade())
+                .await
+                .map_err(|_| TransportError::Network)?
+                .map_err(|_| TransportError::Network)?;
+            Ok(LiveOpening::Open(Box::new(
+                WebSocketLive::over(connection, max_frame_bytes).await,
+            )))
         })
     }
 }

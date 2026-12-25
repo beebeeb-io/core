@@ -18,7 +18,9 @@ use beebeeb_store::{AssetClass, BoundedInsert, CacheEntry, Store};
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
-use crate::uploads::{NetworkKind, TransferRule};
+use crate::row_keys::RowKeyError;
+use crate::uploads::run::{FIRST_WAIT_MS, LONGEST_WAIT_MS, MOST_STUCK, later, passing, wait_ms};
+use crate::uploads::{NetworkKind, TransferRule, claim_on};
 use crate::{Client, ClientError};
 
 #[allow(deprecated)]
@@ -30,6 +32,7 @@ pub use beebeeb_core::encrypt::{
 pub use beebeeb_core::thumbnail::{ThumbnailConfig, ThumbnailVariant, resize_for_thumbnail};
 
 const THUMBNAIL_KIND: &str = "thumbnail-v1";
+const FETCH_KIND: &str = "thumbnail-fetch-v1";
 const MAX_ATTEMPTS: u32 = 4;
 const LEASE_MS: i64 = 5 * 60 * 1000;
 
@@ -59,6 +62,8 @@ pub struct ThumbnailJob {
     pub variant: ThumbnailVariant,
     pub created_at_ms: i64,
     pub wifi_only: bool,
+    /// The picture's sealed BlurHash; it goes with the medium variant only.
+    pub preview_sealed: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -98,6 +103,9 @@ pub enum ThumbnailServiceError {
     Authentication,
     #[error("the thumbnail is not available")]
     NotFound,
+    /// The thumbnails that are left were put off for a while ([`ThumbnailService::run_next_own`]).
+    #[error("the thumbnails that are left wait for {seconds} s")]
+    Waiting { seconds: u64 },
     #[error(transparent)]
     Client(#[from] ClientError),
 }
@@ -111,6 +119,18 @@ struct StoredJob {
     variant: String,
     created_at_ms: i64,
     wifi_only: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    preview_sealed: Option<String>,
+    /// How often in a row the job was put off.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    waits: u32,
+    /// How many of those waits were for a server that answered.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    busy: u32,
+}
+
+fn is_zero(value: &u32) -> bool {
+    *value == 0
 }
 
 pub struct ThumbnailService {
@@ -177,6 +197,9 @@ impl ThumbnailService {
             variant: job.variant.as_str().into(),
             created_at_ms: job.created_at_ms,
             wifi_only: job.wifi_only,
+            preview_sealed: job.preview_sealed,
+            waits: 0,
+            busy: 0,
         };
         let payload = serde_json::to_vec(&stored).map_err(|_| ThumbnailServiceError::State)?;
         let id = self
@@ -223,28 +246,129 @@ impl ThumbnailService {
                 variant: candidate.variant.as_str().into(),
                 created_at_ms: candidate.created_at_ms,
                 wifi_only: true,
+                preview_sealed: None,
+                waits: 0,
+                busy: 0,
             };
-            let payload = serde_json::to_vec(&stored).map_err(|_| ThumbnailServiceError::State)?;
-            let id = self
-                .store
-                .lock()
-                .map_err(|_| ThumbnailServiceError::State)?
-                .enqueue_transfer("thumbnail-fetch-v1", &payload, MAX_ATTEMPTS, now_ms)
-                .map_err(|_| ThumbnailServiceError::State)?;
-            ids.push(id);
+            ids.push(self.enqueue_fetch(&stored, now_ms)?);
         }
         Ok(ids)
     }
 
+    /// Queues a fetch once: one that still waits is the same, and only takes over that a person asked
+    /// for it.
+    fn enqueue_fetch(&self, job: &StoredJob, now_ms: i64) -> Result<i64, ThumbnailServiceError> {
+        let payload = serde_json::to_vec(job).map_err(|_| ThumbnailServiceError::State)?;
+        let mut store = self.store.lock().map_err(|_| ThumbnailServiceError::State)?;
+        let waiting = store
+            .open_transfer_of_file(FETCH_KIND, &job.file_id, &job.variant)
+            .map_err(|_| ThumbnailServiceError::State)?;
+        let Some(id) = waiting else {
+            return store
+                .enqueue_transfer(FETCH_KIND, &payload, MAX_ATTEMPTS, now_ms)
+                .map_err(|_| ThumbnailServiceError::State);
+        };
+        if !job.wifi_only {
+            store
+                .update_transfer_payload(id, &payload, now_ms)
+                .map_err(|_| ThumbnailServiceError::State)?;
+        }
+        Ok(id)
+    }
+
+    /// Runs the next job: the thumbnails of this device's own uploads before those it fetches. A
+    /// locked screen stores no readable thumbnail, so nothing is fetched then.
     pub async fn run_next(&self, network: NetworkKind, now_ms: i64) -> Result<Option<PathBuf>, ThumbnailServiceError> {
         self.client.work_call()?;
-        let lease = now_ms.checked_add(LEASE_MS).ok_or(ThumbnailServiceError::State)?;
-        let transfer = self
+        for kind in [THUMBNAIL_KIND, FETCH_KIND] {
+            if kind == FETCH_KIND && self.client.person_call(crate::LockedAction::ViewFiles).is_err() {
+                break;
+            }
+            if let Some(path) = self.run_next_of(kind, network, now_ms).await? {
+                return Ok(Some(path));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Runs the next thumbnail of this device's own uploads, never a fetch: for a host whose next
+    /// upload waits for it. `None` when none is left; when those left were put off, for a lost
+    /// network or a busy server, that is `Waiting`: the host keeps their sources and asks later.
+    pub async fn run_next_own(
+        &self,
+        network: NetworkKind,
+        now_ms: i64,
+    ) -> Result<Option<PathBuf>, ThumbnailServiceError> {
+        self.client.work_call()?;
+        if let Some(path) = self.run_next_of(THUMBNAIL_KIND, network, now_ms).await? {
+            return Ok(Some(path));
+        }
+        let waits_until = self
             .store
             .lock()
             .map_err(|_| ThumbnailServiceError::State)?
-            .claim_transfer_kinds(THUMBNAIL_KIND, "thumbnail-fetch-v1", now_ms, lease)
+            .transfers(Some(THUMBNAIL_KIND))
+            .map_err(|_| ThumbnailServiceError::State)?
+            .into_iter()
+            .filter(|transfer| transfer.state == beebeeb_store::TransferState::Queued)
+            .filter_map(|transfer| transfer.lease_until.filter(|until| *until > now_ms))
+            .min();
+        match waits_until {
+            Some(until) => Err(ThumbnailServiceError::Waiting {
+                seconds: until.abs_diff(now_ms).div_ceil(1000),
+            }),
+            None => Ok(None),
+        }
+    }
+
+    /// Puts the job off without counting a try when `error` passes on its own and says nothing
+    /// about it. The server's own trouble counts once it lasts; no answer never does. Whether it
+    /// was put off.
+    fn put_off(&self, id: i64, error: &ThumbnailServiceError, now_ms: i64) -> Result<bool, ThumbnailServiceError> {
+        let ThumbnailServiceError::Client(error) = error else {
+            return Ok(false);
+        };
+        let Some(seconds) = passing(error) else {
+            return Ok(false);
+        };
+        let answered = !matches!(error, ClientError::Transport(_));
+        let mut store = self.store.lock().map_err(|_| ThumbnailServiceError::State)?;
+        let transfer = store
+            .transfer(id)
+            .map_err(|_| ThumbnailServiceError::State)?
+            .ok_or(ThumbnailServiceError::State)?;
+        let mut job: StoredJob = serde_json::from_slice(&transfer.payload).map_err(|_| ThumbnailServiceError::State)?;
+        let lasted = answered && job.busy >= MOST_STUCK;
+        let after_ms = wait_ms(job.waits, seconds, FIRST_WAIT_MS, LONGEST_WAIT_MS);
+        if lasted {
+            (job.waits, job.busy) = (0, 0);
+        } else {
+            job.waits = job.waits.saturating_add(1);
+            job.busy = job.busy.saturating_add(u32::from(answered));
+        }
+        let payload = serde_json::to_vec(&job).map_err(|_| ThumbnailServiceError::State)?;
+        store
+            .update_transfer_payload(id, &payload, now_ms)
             .map_err(|_| ThumbnailServiceError::State)?;
+        if !lasted {
+            store
+                .postpone_transfer(id, later(now_ms, after_ms), now_ms)
+                .map_err(|_| ThumbnailServiceError::State)?;
+        }
+        Ok(!lasted)
+    }
+
+    async fn run_next_of(
+        &self,
+        kind: &str,
+        network: NetworkKind,
+        now_ms: i64,
+    ) -> Result<Option<PathBuf>, ThumbnailServiceError> {
+        let lease = now_ms.checked_add(LEASE_MS).ok_or(ThumbnailServiceError::State)?;
+        let transfer = {
+            let mut store = self.store.lock().map_err(|_| ThumbnailServiceError::State)?;
+            claim_on(&mut store, kind, network, now_ms, lease).map_err(|_| ThumbnailServiceError::State)?
+        };
         let Some(transfer) = transfer else {
             return Ok(None);
         };
@@ -262,17 +386,17 @@ impl ThumbnailService {
             return Ok(None);
         }
         let variant = parse_variant(&job.variant)?;
+        // What a person asked for makes room in a full cache; the fill of a first sync stops there.
+        let mode = if job.wifi_only {
+            BoundedInsert::StopAtLimit
+        } else {
+            BoundedInsert::EvictOldest
+        };
         let result = if transfer.kind == THUMBNAIL_KIND {
             self.generate_upload_and_cache(&job, variant, now_ms).await
         } else {
-            self.fetch_and_cache(
-                &job.file_id,
-                &job.name_encrypted,
-                variant,
-                BoundedInsert::StopAtLimit,
-                now_ms,
-            )
-            .await
+            self.fetch_and_cache(&job.file_id, &job.name_encrypted, variant, mode, now_ms)
+                .await
         };
         match result {
             Ok(path) => {
@@ -288,7 +412,23 @@ impl ThumbnailService {
                 });
                 Ok(Some(path))
             }
+            Err(error @ ThumbnailServiceError::Client(ClientError::ScreenLocked)) => {
+                // Locked before it was stored here: one of an own upload is at the server and done,
+                // one that was fetched is fetched again later.
+                let mut store = self.store.lock().map_err(|_| ThumbnailServiceError::State)?;
+                if transfer.kind == THUMBNAIL_KIND {
+                    store.mark_transfer_succeeded(transfer.id, now_ms)
+                } else {
+                    store.release_transfer(transfer.id, now_ms)
+                }
+                .map_err(|_| ThumbnailServiceError::State)?;
+                Err(error)
+            }
             Err(error) => {
+                if self.put_off(transfer.id, &error, now_ms)? {
+                    self.emit(ThumbnailEvent::Retry { id: transfer.id });
+                    return Err(error);
+                }
                 let updated = self
                     .store
                     .lock()
@@ -344,6 +484,7 @@ impl ThumbnailService {
                 .await
             {
                 Ok(path) => return Ok(path),
+                Err(error @ ThumbnailServiceError::Client(ClientError::ScreenLocked)) => return Err(error),
                 Err(error) => last_error = error,
             }
         }
@@ -357,21 +498,18 @@ impl ThumbnailService {
         variant: ThumbnailVariant,
         now_ms: i64,
     ) -> Result<(), ThumbnailServiceError> {
-        let payload = serde_json::to_vec(&StoredJob {
+        let job = StoredJob {
             file_id: file_id.to_owned(),
             name_encrypted: name_encrypted.to_owned(),
             source_path: PathBuf::new(),
             variant: variant.as_str().into(),
             created_at_ms: now_ms,
             wifi_only: false,
-        })
-        .map_err(|_| ThumbnailServiceError::State)?;
-        self.store
-            .lock()
-            .map_err(|_| ThumbnailServiceError::State)?
-            .enqueue_transfer("thumbnail-fetch-v1", &payload, MAX_ATTEMPTS, now_ms)
-            .map_err(|_| ThumbnailServiceError::State)?;
-        Ok(())
+            preview_sealed: None,
+            waits: 0,
+            busy: 0,
+        };
+        self.enqueue_fetch(&job, now_ms).map(|_| ())
     }
 
     pub fn clear(&self) -> Result<(), ThumbnailServiceError> {
@@ -394,7 +532,7 @@ impl ThumbnailService {
                 .transfers(None)
                 .map_err(|_| ThumbnailServiceError::State)?
                 .into_iter()
-                .filter(|transfer| matches!(transfer.kind.as_str(), THUMBNAIL_KIND | "thumbnail-fetch-v1"))
+                .filter(|transfer| matches!(transfer.kind.as_str(), THUMBNAIL_KIND | FETCH_KIND))
                 .map(|transfer| transfer.id)
                 .collect();
             for id in ids {
@@ -412,6 +550,10 @@ impl ThumbnailService {
         variant: ThumbnailVariant,
         now_ms: i64,
     ) -> Result<PathBuf, ThumbnailServiceError> {
+        // A preview of an item with a key of its own is its sender's to make: none is sealed here.
+        if self.client.row_is_special(&job.file_id) {
+            return Err(ThumbnailServiceError::Authentication);
+        }
         let session_key = self.client.held_key()?;
         let metadata = decrypt_file_metadata(session_key.master_key(), &job.file_id, &job.name_encrypted)
             .map_err(|_| ThumbnailServiceError::Authentication)?;
@@ -424,7 +566,11 @@ impl ThumbnailService {
             .map_err(|_| ThumbnailServiceError::Authentication)?;
         self.client
             .execute_raw_for_generation(
-                &beebeeb_api::routes::thumbnails::put(&job.file_id, api_variant(variant)),
+                &beebeeb_api::routes::thumbnails::put(
+                    &job.file_id,
+                    api_variant(variant),
+                    job.preview_sealed.as_deref(),
+                ),
                 &sealed,
                 session_key.generation(),
             )
@@ -444,8 +590,19 @@ impl ThumbnailService {
         now_ms: i64,
     ) -> Result<PathBuf, ThumbnailServiceError> {
         let session_key = self.client.held_key()?;
-        let metadata = decrypt_file_metadata(session_key.master_key(), file_id, name_encrypted)
-            .map_err(|_| ThumbnailServiceError::Authentication)?;
+        let master = session_key.master_key();
+        let (metadata, file_key) = match self.client.special_row(master, file_id, name_encrypted).await {
+            Ok(Some(row)) => (row.metadata, row.content_key),
+            Ok(None) => (
+                decrypt_file_metadata(master, file_id, name_encrypted)
+                    .map_err(|_| ThumbnailServiceError::Authentication)?,
+                derive_file_key(master, file_id.as_bytes()),
+            ),
+            Err(RowKeyError::Client(error)) => return Err(error.into()),
+            Err(RowKeyError::Unavailable | RowKeyError::SenderKeyChanged) => {
+                return Err(ThumbnailServiceError::Authentication);
+            }
+        };
         let sealed = self
             .client
             .execute_raw_for_generation(
@@ -457,12 +614,12 @@ impl ThumbnailService {
         if !session_key.is_current(&self.client) {
             return Err(ClientError::StaleAccount.into());
         }
-        let file_key = derive_file_key(session_key.master_key(), file_id.as_bytes());
         let plain = decrypt_thumbnail_for_metadata(&file_key, &sealed, &metadata)
             .map_err(|_| ThumbnailServiceError::Authentication)?;
         self.cache_plaintext(file_id, variant, &plain, mode, now_ms)
     }
 
+    /// Stores a readable thumbnail, unless the screen was locked since the call began.
     fn cache_plaintext(
         &self,
         file_id: &str,
@@ -471,6 +628,7 @@ impl ThumbnailService {
         mode: BoundedInsert,
         now_ms: i64,
     ) -> Result<PathBuf, ThumbnailServiceError> {
+        self.client.person_call(crate::LockedAction::ViewFiles)?;
         let directory = TrustedDirectory::open(&self.cache_root).map_err(|_| ThumbnailServiceError::State)?;
         let name = format!("{file_id}.{}.thumb", variant.as_str());
         directory

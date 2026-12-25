@@ -14,6 +14,9 @@ const GENERATION: &str = "account.generation";
 const HARDWARE_ID: &str = "device.hardware_id";
 const HARDWARE_IDENTITY_SECRET: &str = "device.hardware_identity_secret";
 const ACCOUNT_CHANGE: &str = "session.account_change";
+/// The mark that somebody signed this app's device out, until the app has cleared it. One per app, like the token: the
+/// apps of a device share this store, and each is signed out for itself.
+const REVOKED_PREFIX: &str = "session.device_revoked.";
 
 /// The screen-lock check record (`beebeeb_core::screen_lock`, 102 bytes).
 pub(crate) const LOCK_SCREEN_CHECK: &str = "lock.screen_check";
@@ -172,6 +175,12 @@ impl Session {
             master_key,
             generation,
         })
+    }
+
+    /// The same session, as the one of this account generation.
+    pub(crate) fn at_generation(mut self, generation: u64) -> Self {
+        self.generation = generation;
+        self
     }
 
     pub(crate) fn refresh(&self, token: String, generation: u64) -> Result<Self, SecretError> {
@@ -502,20 +511,54 @@ impl Session {
         }))
     }
 
+    /// Remembers across a restart that the device of this app was signed out ([`crate::Client::device_revoked`]).
+    #[cfg(feature = "auth")]
+    pub(crate) fn mark_device_revoked(store: &dyn SecretStore, app_id: &str) -> Result<(), SecretError> {
+        write_lock_flag(store, &revoked_name(app_id)?, true)
+    }
+
+    /// Whether [`Self::mark_device_revoked`] is still to be acted on. A mark that cannot be read says nothing: what
+    /// follows from it deletes.
+    #[cfg(feature = "auth")]
+    pub(crate) fn is_device_revoked(store: &dyn SecretStore, app_id: &str) -> bool {
+        revoked_name(app_id).is_ok_and(|name| read_lock_flag(store, &name) == Some(true))
+    }
+
+    #[cfg(feature = "auth")]
+    pub(crate) fn forget_device_revoked(store: &dyn SecretStore, app_id: &str) -> Result<(), SecretError> {
+        store.delete(&revoked_name(app_id)?)
+    }
+
+    /// Whether an app other than `app_id` has a session on this device.
+    #[cfg(feature = "auth")]
+    pub(crate) fn has_other_apps(store: &dyn SecretStore, app_id: &str) -> Result<bool, SecretError> {
+        Ok(stored_app_ids(store)?.iter().any(|value| value != app_id))
+    }
+
     pub fn sign_out_app(store: &dyn SecretStore, app_id: &str) -> Result<(), SecretError> {
         let token_name = token_name(app_id)?;
         store.delete(&token_name)?;
         let mut app_ids = stored_app_ids(store)?;
         app_ids.retain(|value| value != app_id);
         if app_ids.is_empty() {
-            store.delete(APP_IDS)
+            store.delete(APP_IDS)?;
         } else {
             let encoded = serde_json::to_vec(&app_ids).map_err(|_| SecretError::Corrupt)?;
-            store.set(APP_IDS, &encoded)
+            store.set(APP_IDS, &encoded)?;
         }
+        // Last: until the app is out, the mark tells the next start to do it again.
+        store.delete(&revoked_name(app_id)?)
     }
 
     pub fn sign_out_device(store: &dyn SecretStore) -> Result<u64, SecretError> {
+        Self::sign_out_device_with(store, None)
+    }
+
+    /// [`Self::sign_out_device`], with the token of `extra_app_id` also when the list of apps does not name it.
+    pub(crate) fn sign_out_device_with(
+        store: &dyn SecretStore,
+        extra_app_id: Option<&str>,
+    ) -> Result<u64, SecretError> {
         let current = store
             .get(GENERATION)?
             .map(|bytes| stored_string(&bytes)?.parse::<u64>().map_err(|_| SecretError::Corrupt))
@@ -523,7 +566,7 @@ impl Session {
             .unwrap_or(0);
         let next = current.checked_add(1).ok_or(SecretError::Corrupt)?;
         store.set(GENERATION, next.to_string().as_bytes())?;
-        purge_device_session(store, None)?;
+        purge_device_session(store, extra_app_id)?;
         Ok(next)
     }
 }
@@ -586,6 +629,12 @@ fn purge_device_session(store: &dyn SecretStore, extra_app_id: Option<&str>) -> 
     for name in session_entries.into_iter().chain(LOCK_ENTRIES) {
         failed |= store.delete(name).is_err();
     }
+    // Last, and only when nothing else is left: until then a mark tells the next start to do it again.
+    if !failed {
+        for app_id in app_ids.iter().map(String::as_str).chain(extra_app_id) {
+            failed |= store.delete(&revoked_name(app_id)?).is_err();
+        }
+    }
     if failed {
         Err(registry_error.unwrap_or(SecretError::Backend))
     } else {
@@ -598,6 +647,13 @@ fn token_name(app_id: &str) -> Result<String, SecretError> {
         return Err(SecretError::Corrupt);
     }
     Ok(format!("{TOKEN_PREFIX}{app_id}"))
+}
+
+fn revoked_name(app_id: &str) -> Result<String, SecretError> {
+    if !valid_app_id(app_id) {
+        return Err(SecretError::Corrupt);
+    }
+    Ok(format!("{REVOKED_PREFIX}{app_id}"))
 }
 
 pub(crate) fn valid_app_id(app_id: &str) -> bool {

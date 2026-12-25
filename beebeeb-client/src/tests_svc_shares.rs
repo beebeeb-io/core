@@ -48,6 +48,8 @@ fn signed_in_with(transport: Arc<dyn crate::Transport>) -> Client {
     let client = Client::new(ClientConfig::for_tests(), transport).unwrap();
     let session = Session::from_parts_for_test("https://api.example", "token", "user-1", OWNER_KEY, 1).unwrap();
     client.set_session(&session).unwrap();
+    // The app listed the file before it shares it.
+    client.remember_facts(client.generation(), FILE, None, false, None);
     client
 }
 
@@ -463,21 +465,32 @@ async fn an_approval_seals_the_file_key_for_the_listed_key_and_only_that_key() {
 }
 
 #[tokio::test]
-async fn a_foreign_item_is_refused_before_anything_is_sent() {
+async fn an_item_under_another_key_is_refused_before_anything_is_sent() {
+    for item in [FOREIGN, FILE] {
+        refuses_to_share(item).await;
+    }
+}
+
+async fn refuses_to_share(item: &str) {
     let transport = ScriptedTransport::json(201, json!({"id": SHARE}).to_string().into_bytes());
     let client = signed_in(&transport);
+    // A file of a file request carries its sealed content key, also after the owner renamed it.
+    let sealed = [("sender_ephemeral_pubkey", "cGs="), ("wrapped_content_key", "a2V5")];
+    let fields = sealed.map(|(name, value)| (name.to_owned(), json!(value)));
+    let facts = crate::row_keys::RowFacts::read(item, None, false, &fields.into_iter().collect());
+    client.remember_facts(client.generation(), item, None, false, facts);
     let listed = STANDARD.encode(public_key(&MasterKey::from_bytes(RECIPIENT_KEY)));
 
     let link = client
-        .create_share_link(APP, FOREIGN, &LinkOptions::default())
+        .create_share_link(APP, item, &LinkOptions::default())
         .await
         .unwrap_err();
     let invite = client
-        .create_invite(FOREIGN, "bob@example.test", PeerKeyExpectation::NotCompared)
+        .create_invite(item, "bob@example.test", PeerKeyExpectation::NotCompared)
         .await
         .unwrap_err();
     let approval = client
-        .approve_invite(INVITE, FOREIGN, &listed, PeerKeyExpectation::NotCompared)
+        .approve_invite(INVITE, item, &listed, PeerKeyExpectation::NotCompared)
         .await
         .unwrap_err();
 

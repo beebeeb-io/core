@@ -321,6 +321,35 @@ fn canonical_device_name_is_idempotent_and_bounded() {
 }
 
 #[test]
+fn a_signin_code_has_a_character_no_station_code_has_in_each_group() {
+    let marked = |group: &str| group.bytes().any(|c| NOT_IN_STATION_CODES.contains(&c));
+    let (mut seen, mut marks) = (std::collections::BTreeSet::new(), [0usize; 8]);
+    for _ in 0..1000 {
+        let link = NewDeviceLink::generate_for_signin([4u8; 16], NAME).unwrap();
+        let code = link.typed_code();
+        assert_eq!(normalize_typed_code(code).unwrap().len(), 8);
+        let (first, second) = code.split_once('-').unwrap();
+        assert!(first.len() == 4 && second.len() == 4 && marked(first) && marked(second));
+        for (place, c) in code.bytes().filter(|c| *c != b'-').enumerate() {
+            seen.insert(c);
+            marks[place] += usize::from(NOT_IN_STATION_CODES.contains(&c));
+        }
+    }
+    assert_eq!(seen.len(), CODE_ALPHABET.len(), "every character is still used");
+    // At each place about 0.3 of the codes: no place is the fixed one.
+    assert!(marks.iter().all(|n| (200..=400).contains(n)), "{marks:?}");
+
+    // The code of the device link is drawn as before: from all characters, whatever they are.
+    let plain = |_| {
+        NewDeviceLink::generate([4u8; 16], NAME)
+            .unwrap()
+            .typed_code()
+            .to_owned()
+    };
+    assert!((0..200).map(plain).any(|code| !code.split('-').all(marked)));
+}
+
+#[test]
 fn new_device_link_binds_the_canonical_name() {
     let link = NewDeviceLink::generate([1u8; 16], "  Guus's laptop ").unwrap();
     assert_eq!(link.device_name(), NAME);

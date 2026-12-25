@@ -9,3 +9,15 @@ beebeeb-types/src/file.rs|docs.rs|rustdoc link to beebeeb-core's own API docs in
 # plain-HTTP sessions. The client never connects to them.
 beebeeb-client/src/tests_svc_auth/session.rs|127.0.0.1.example.com|test input that session validation must reject as non-loopback; never contacted
 beebeeb-client/src/tests_svc_auth/session.rs|localhost.example.com|test input that session validation must reject as non-loopback; never contacted
+beebeeb-client/src/transfers.rs|name|user name in a storage address that the transfer rules must refuse in a test; not a host and never contacted
+
+# Signing in on the account page: our own page, which an app opens in the browser when it names no other.
+beebeeb-core/src/auth_flow/account_signin/page.rs|account.beebeeb.io|our own account page, the default origin an app opens to sign in; core itself makes no network calls
+beebeeb-core/src/auth_flow/account_signin/tests.rs|account.beebeeb.io|our own account page, compared with the origin rule in tests; never contacted
+
+# Negative tests: addresses that the account page rule must refuse.
+beebeeb-core/src/auth_flow/account_signin/tests.rs|account|test input that must be refused as an account page or an address on it; never contacted
+beebeeb-core/src/auth_flow/account_signin/tests.rs|anna|test input that must be refused as an account page or an address on it; never contacted
+beebeeb-core/src/auth_flow/account_signin/tests.rs|local|test input that must be refused as an account page or an address on it; never contacted
+beebeeb-core/src/auth_flow/account_signin/tests.rs|10.0.0.1|test input that must be refused as an account page or an address on it; never contacted
+beebeeb-core/src/auth_flow/account_signin/tests.rs|x|test input that must be refused as a redirect address; never contacted

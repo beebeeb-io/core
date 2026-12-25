@@ -63,7 +63,13 @@ host sends only sync, backup and the file provider through the work's calls (`en
 `configure_saved`, the file provider's own), never something a person starts from the window. A
 host never works around a refusal, and asks `Client::check_call` before a path core cannot see (a read
 of the local store or the search index that would show a name). After
-`SessionExpired` a host calls `Client::session_ended`. Both levels are locks on the app, not
+`SessionExpired` a host calls `Client::session_ended`. When `Client::device_revoked` is true, then or right
+after `start_from_store`, somebody signed this device out: the host deletes its own data of the account, calls
+`Client::leave_revoked_device` (again after an error) and shows signing in. It never calls `sign_out_this_app`
+there, which leaves the account key on the device. When `Client::session_revoked` is true, the owner ended the
+session from another device, and the host signs out and removes what it keeps of the account. In the bindings the
+call is `NativeClientHandle.leave_revoked_device`; an account package that keeps the session itself (`adopt_session`)
+calls `drop_adopted_session` in its place. Both levels are locks on the app, not
 encryption of the device: copy says "locked" and "sync is paused", never "encrypted while locked",
 and never that the password protects the files or the key. The host's `SecretStore` must be
 this-device-only and non-roaming. The password path (`ClientConfig::lock_password_path`) stays off
@@ -71,7 +77,8 @@ until the server it talks to has the password proof and reports the password cou
 
 The secret store keeps `session.owner`, `session.master_key`, `session.api_url`, and
 `account.generation` as shared device state. Each app has `session.token.{app_id}`, registered in
-`session.app_ids`. The hardware UUID and identity secret are device-local and must never sync. Signing
+`session.app_ids`, and `session.device_revoked.{app_id}` from the moment core stored that the device was signed
+out until the app has left it. The hardware UUID and identity secret are device-local and must never sync. Signing
 out one app removes only its token; whole-device sign-out goes through `ServiceCoordinator` so work,
 caches, account rows, directories, tokens, and shared key state are removed in order.
 

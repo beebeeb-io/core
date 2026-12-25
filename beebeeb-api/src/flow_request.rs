@@ -16,6 +16,11 @@ pub struct FlowRequest {
     endpoint: Endpoint<Value, ()>,
     body: Value,
     confirm_token: Option<Zeroizing<String>>,
+    /// What the flow declares it can handle in the answer (`X-Beebeeb-Capabilities`), on this request only.
+    capabilities: Option<&'static str>,
+    /// Set for the `/oauth/...` requests of the account sign-in: their body goes out as a form,
+    /// not JSON.
+    form: Option<Zeroizing<String>>,
 }
 
 impl FlowRequest {
@@ -28,10 +33,18 @@ impl FlowRequest {
             auth_flow::Method::Patch => Method::Patch,
             auth_flow::Method::Delete => Method::Delete,
         };
+        let form = auth_flow::account_signin::form_body(&request);
         let body = request.body.take();
         let mut endpoint = Endpoint::new(method, std::mem::take(&mut request.path), body.is_some());
         if request.auth == RequestAuth::None {
             endpoint = endpoint.public();
+        }
+        let capabilities = request.capabilities_header();
+        if capabilities.is_some() {
+            endpoint = endpoint.capabilities();
+        }
+        if let Some(pilot_key) = request.pilot_key_header() {
+            endpoint.add_header("X-Beebeeb-Pilot-Key", pilot_key);
         }
         Self {
             endpoint,
@@ -39,7 +52,26 @@ impl FlowRequest {
             confirm_token: request
                 .confirm_token_header()
                 .map(|token| Zeroizing::new(token.to_owned())),
+            capabilities,
+            form,
         }
+    }
+
+    /// Sends the builder's token without an expected user ([`RequestBuilder::with_bearer`]).
+    pub fn bearer_only(mut self) -> Self {
+        self.endpoint.set_bearer();
+        self
+    }
+
+    /// Says which onboarding document this client reads, and on which system when `client_os`
+    /// is given (a builder with an identity OS already says it).
+    pub fn onboarding(mut self, schema: u32, client_os: Option<&str>) -> Self {
+        self.endpoint
+            .add_header("X-Beebeeb-Onboarding-Schema", &schema.to_string());
+        if let Some(client_os) = client_os {
+            self.endpoint.add_header("X-Beebeeb-Client-OS", client_os);
+        }
+        self
     }
 
     /// The transport-neutral request, on `builder`'s session when the flow asks for it. A confirm
@@ -49,7 +81,14 @@ impl FlowRequest {
             Some(token) => builder.with_confirmation(token.as_str()),
             None => builder,
         };
-        self.endpoint.build(&builder, &self.body)
+        let builder = match self.capabilities {
+            Some(capability) => builder.with_capabilities([capability]),
+            None => builder,
+        };
+        match &self.form {
+            Some(form) => self.endpoint.build_form(&builder, form.as_bytes().to_vec()),
+            None => self.endpoint.build(&builder, &self.body),
+        }
     }
 
     pub fn max_response_bytes(&self) -> usize {

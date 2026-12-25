@@ -102,7 +102,24 @@ pub fn list_page(
     cursor: Option<&str>,
     limit: Option<u16>,
 ) -> Endpoint<(), ListResponse> {
-    let mut path = format!("/api/v1/files?trashed={trashed}");
+    list_from(format!("/api/v1/files?trashed={trashed}"), parent_id, cursor, limit)
+}
+/// A page of `parent_id`, the folder `shared_folder_id` shared with this account or one inside it.
+pub fn list_shared_page(
+    shared_folder_id: &str,
+    parent_id: &str,
+    cursor: Option<&str>,
+    limit: u16,
+) -> Endpoint<(), ListResponse> {
+    let path = format!("/api/v1/files?shared_folder_id={}", component(shared_folder_id));
+    list_from(path, Some(parent_id), cursor, Some(limit))
+}
+fn list_from(
+    mut path: String,
+    parent_id: Option<&str>,
+    cursor: Option<&str>,
+    limit: Option<u16>,
+) -> Endpoint<(), ListResponse> {
     if let Some(id) = parent_id {
         path.push_str("&parent_id=");
         path.push_str(&component(id));

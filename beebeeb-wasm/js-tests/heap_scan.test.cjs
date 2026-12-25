@@ -179,6 +179,8 @@ const AUDITED = [
   { name: 'encrypt_thumbnail', line: 992 },
   { name: 'encrypt_thumbnail_for', line: 1002 },
   { name: 'decrypt_thumbnail', line: 1011 },
+  { name: 'sealPhotoPreview', line: 13 }, // beebeeb-wasm/src/exports/photo_preview.rs
+  { name: 'openPhotoPreview', line: 21 }, // beebeeb-wasm/src/exports/photo_preview.rs
   { name: 'encrypt_note', line: 1024 },
   { name: 'encrypt_note_for', line: 1035 },
   { name: 'encrypt_name_for', line: 1061 },
@@ -201,6 +203,8 @@ const AUDITED = [
   { name: 'folder_key_id', line: 317 },
   { name: 'deriveSharedFolderIndexKey', line: 330 },
   { name: 'combineFolderLinkKey', line: 348 },
+  { name: 'deriveProductKey', line: 29 }, // exports/product_keys.rs
+  { name: 'deriveRecordsKey', line: 39 }, // exports/product_keys.rs
   { name: 'transfer_generate_keypair', line: 383 },
   { name: 'transfer_derive_key', line: 401 },
   { name: 'transfer_derive_sas_bytes', line: 418 },
@@ -278,6 +282,9 @@ const fileIdStr = V.chunk.file_id;
 // L8 owner file-key adoption only accepts a foreign (v8) item id.
 const FOREIGN_ITEM_ID = '33333333-3333-8333-8333-333333333333';
 const itemId = V.child.item_id;
+const PREVIEW = 'LEHV6nWB2yk8pyo0adR*.7kCMdnj';
+const PREVIEW_FILE_ID = '11111111-2222-4333-8444-555555555555';
+const previewSealed = wasm.sealPhotoPreview(fileKey, PREVIEW_FILE_ID, PREVIEW);
 const sharedFolderId = V.child.shared_folder_id;
 const plaintext = H(V.chunk.plaintext_hex);
 const metadata = '{"name":"board pack ß","mime":"application/pdf"}';
@@ -590,6 +597,15 @@ const CALLS = {
     s.secret('file key (in)', fk);
     s.secret('thumbnail (out)', attempt(() => wasm.decrypt_thumbnail(fk, frame)));
   },
+  sealPhotoPreview: (s) => {
+    s.secret('file key (in)', fileKey);
+    s.secret('preview (in)', PREVIEW);
+    wasm.sealPhotoPreview(fileKey, PREVIEW_FILE_ID, PREVIEW);
+  },
+  openPhotoPreview: (s) => {
+    s.secret('file key (in)', fileKey);
+    s.secret('preview (out)', attempt(() => wasm.openPhotoPreview(fileKey, PREVIEW_FILE_ID, previewSealed)));
+  },
   encrypt_note: (s) => {
     s.secret('file key (in)', fileKey);
     s.secret('note (in)', SECRET_NAME);
@@ -690,6 +706,14 @@ const CALLS = {
     s.secret('K_c (in)', folderKey);
     s.secret('stretch (in)', H(V.link.stretch_hex));
     s.secret('link key (out)', wasm.combineFolderLinkKey(folderKey, H(V.link.stretch_hex)));
+  },
+  deriveProductKey: (s) => {
+    s.secret('master key (in)', mk);
+    s.secret('product key (out)', wasm.deriveProductKey(mk, 'example'));
+  },
+  deriveRecordsKey: (s) => {
+    s.secret('master key (in)', mk);
+    s.secret('records key (out)', wasm.deriveRecordsKey(mk, 'example'));
   },
   transfer_generate_keypair: (s) => {
     const kp = wasm.transfer_generate_keypair();
