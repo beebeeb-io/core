@@ -7,8 +7,9 @@ leave_out_folders() {
   local core="$1" folder
   shift
   # The longest first: most of them lie in the home folder.
-  for folder in "${CARGO_TARGET_DIR:-}" "$core" "${CARGO_HOME:-}" "${RUSTUP_HOME:-}" "$HOME"; do
-    [[ ${#folder} -gt 1 ]] || continue
+  for folder in "${CARGO_TARGET_DIR:-}" "$core" "${NDK_ROOT:-}" "${CARGO_HOME:-}" "${RUSTUP_HOME:-}" "$HOME"; do
+    # A target folder that is not a whole path lies in the folder of core, which comes next.
+    [[ "$folder" = /?* ]] || continue
     find "$@" -type f \( -name '*.so' -o -name '*.a' \) -exec \
       env FOLDER="$folder" perl -pi -e 's{\Q$ENV{FOLDER}\E(?=/)}{"/" . "x" x (length($ENV{FOLDER}) - 1)}ge' {} +
   done
