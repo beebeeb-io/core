@@ -679,6 +679,36 @@ fn name_clash(
             };
             ("new_name", metadata.name, parent, item_kind(node.is_folder))
         }
+        "file_update" => {
+            let text = |key: &str| operation.payload.get(key).and_then(Value::as_str).map(str::to_owned);
+            let (Some(name), Some(sealed)) = (text("name"), text("name_encrypted")) else {
+                return Ok(None);
+            };
+            let Some(node) = id.map(|id| engine.lookup_node(id)).transpose()?.flatten() else {
+                return Ok(None);
+            };
+            let item = node.id.to_string();
+            let known = client.open_held_name(session, &item, &node.name_encrypted);
+            // The server writes this op after the version is stored: a rename right after the version can
+            // stand before it. The name held here is then of this same version and the newer one: it stays.
+            let version = client
+                .open_held_name(session, &item, &sealed)
+                .and_then(|metadata| metadata.version);
+            if sealed != node.name_encrypted
+                && version.is_some()
+                && known.as_ref().is_some_and(|known| known.version == version)
+            {
+                if let Some(object) = operation.payload.as_object_mut() {
+                    object.remove("name");
+                }
+                return Ok(None);
+            }
+            // The sealed name says what it said before: the name in the list stays, also one made for a clash.
+            if !node.name_undecryptable && known.is_some_and(|known| known.name == name) {
+                return Ok(None);
+            }
+            ("new_name", name, node.parent_id, item_kind(node.is_folder))
+        }
         _ => return Ok(None),
     };
     let mut taken = TakenNames::new();
