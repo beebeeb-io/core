@@ -777,6 +777,14 @@ impl Store {
         )? != 0)
     }
 
+    /// Lets a queued transfer that was put off be leased at once, with this payload.
+    pub fn wake_transfer(&mut self, id: i64, payload: &[u8], now: i64) -> Result<bool> {
+        Ok(self.conn_mut().execute(
+            "UPDATE transfers SET lease_until=NULL,payload=?1,updated_at=?2 WHERE id=?3 AND state='queued'",
+            params![payload, now, id],
+        )? != 0)
+    }
+
     /// Extends the lease of a transfer whose work goes on; `false` when it no longer runs.
     pub fn renew_transfer_lease(&mut self, id: i64, lease_until: i64, now: i64) -> Result<bool> {
         Ok(self.conn_mut().execute(

@@ -694,6 +694,8 @@ impl Client {
                     let recorded = record_custody_seen(&mark_custody_seen);
                     // The server has the record, whether or not this device could note it.
                     self.forget_folders(generation);
+                    #[cfg(all(feature = "store", feature = "uploads"))]
+                    self.wake_folder_keys(&mark_custody_seen);
                     return recorded.map(|()| mark_custody_seen);
                 }
             }

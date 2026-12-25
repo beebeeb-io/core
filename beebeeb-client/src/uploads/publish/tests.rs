@@ -193,6 +193,48 @@ async fn a_folder_shared_by_an_earlier_invite_keeps_the_entry_until_it_is_conver
     assert_eq!(waiting.state(), TransferState::Succeeded);
 }
 
+/// However long the conversion takes: a week ends only what the server refuses.
+#[tokio::test]
+async fn a_key_that_waits_for_a_conversion_is_not_given_up_after_a_week() {
+    let waiting = Waiting::new(Folder {
+        is_shared: true,
+        ..Folder::default()
+    });
+    waiting.service.publish_pending(NOW + PUBLISH_FOR_MS).await.unwrap();
+    assert_eq!(waiting.state(), TransferState::Queued);
+    assert_eq!(waiting.service.waiting_keys().unwrap(), 1);
+
+    waiting.folder.lock().unwrap().record = Some(waiting.record.clone());
+    let later = NOW + PUBLISH_FOR_MS + 60_000;
+    waiting.service.publish_pending(later).await.unwrap();
+    assert_eq!(waiting.sent(), [[waiting.item.clone()]]);
+    assert_eq!(waiting.state(), TransferState::Succeeded);
+}
+
+#[tokio::test]
+async fn a_converted_folder_gives_its_waiting_keys_their_turn() {
+    let waiting = Waiting::new(Folder {
+        is_shared: true,
+        ..Folder::default()
+    });
+    waiting.service.publish_pending(NOW).await.unwrap();
+    assert_eq!(waiting.state(), TransferState::Queued);
+    let folder_id = {
+        let store = waiting.service.store.lock().unwrap();
+        let transfer = store.transfers(Some(PUBLISH_KIND)).unwrap().remove(0);
+        serde_json::from_slice::<PendingKey>(&transfer.payload)
+            .unwrap()
+            .shared_folder_id
+    };
+
+    waiting.folder.lock().unwrap().record = Some(waiting.record.clone());
+    waiting.service.publish_for_client().unwrap();
+    waiting.service.client.wake_folder_keys(&folder_id);
+    waiting.service.publish_pending(NOW + 1).await.unwrap();
+    assert_eq!(waiting.sent(), [[waiting.item.clone()]]);
+    assert_eq!(waiting.state(), TransferState::Succeeded);
+}
+
 #[tokio::test]
 async fn an_answer_that_the_folder_must_be_converted_keeps_the_entry() {
     let waiting = Waiting::new(Folder {

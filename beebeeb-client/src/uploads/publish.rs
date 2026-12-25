@@ -2,8 +2,9 @@
 //!
 //! A file, a new folder and what is moved in are under the account's own key, so members cannot
 //! open them until that key is sealed under the folder's (L7) and sent. What is still to be sent is
-//! kept in the store before any request, survives a restart, and is tried again for a week. It
-//! never fails the upload, the new folder or the move.
+//! kept in the store before any request, survives a restart, and is tried again for a week, or
+//! for as long as its folder still has to be converted. It never fails the upload, the new folder or
+//! the move.
 //!
 //! A key is sealed only for the shared folder the person was shown when they added the item, only
 //! while this account shares it, and only into a place that is proven to be in it: the shared folder
@@ -269,6 +270,34 @@ impl Client {
             let _ = enqueue(&mut store, &pending, chrono::Utc::now().timestamp_millis());
         }
     }
+
+    /// Gives every key that waits for the shared folder `folder_id` its turn now: the folder was
+    /// just converted, so what put them off is over.
+    pub(crate) fn wake_folder_keys(&self, folder_id: &str) {
+        let Some(store) = self.waiting_key_store() else {
+            return;
+        };
+        let Ok(mut store) = store.lock() else {
+            return;
+        };
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        for transfer in store.transfers(Some(PUBLISH_KIND)).unwrap_or_default() {
+            if transfer.state != TransferState::Queued {
+                continue;
+            }
+            let Ok(mut pending) = serde_json::from_slice::<PendingKey>(&transfer.payload) else {
+                continue;
+            };
+            if pending.shared_folder_id != folder_id {
+                continue;
+            }
+            pending.waits = 0;
+            if let Ok(payload) = serde_json::to_vec(&pending) {
+                // The folder is converted: a store that cannot be written only leaves the key its wait.
+                let _ = store.wake_transfer(transfer.id, &payload, now_ms);
+            }
+        }
+    }
 }
 
 impl UploadService {
@@ -368,14 +397,19 @@ impl UploadService {
                 break;
             };
             let pending = serde_json::from_slice::<PendingKey>(&transfer.payload).ok();
+            let mut must_convert = false;
             let outcome = match &pending {
-                Some(pending) if unconverted.contains(&pending.shared_folder_id) => Err(unread()),
+                Some(pending) if unconverted.contains(&pending.shared_folder_id) => {
+                    must_convert = true;
+                    Err(unread())
+                }
                 Some(pending) => {
                     tries += 1;
                     match self.publish_key(transfer.id, pending).await {
                         Ok(Published::Ended) => Ok(()),
                         Ok(Published::MustConvert) => {
                             unconverted.insert(pending.shared_folder_id.clone());
+                            must_convert = true;
                             Err(unread())
                         }
                         Err(error) => Err(error),
@@ -398,8 +432,9 @@ impl UploadService {
                 || matches!(&error, ClientError::Api(ApiError::Server(server)) if server.status == 401);
             let stops = passes.is_some() || signed_out;
             // Given up only after a try the server answered: a phone that was off for a week, or
-            // that met a busy server or an ended session, has not tried yet.
-            let expired = !stops && now_ms.saturating_sub(transfer.created_at) >= PUBLISH_FOR_MS;
+            // that met a busy server or an ended session, has not tried yet. One that only waits for
+            // its folder to be converted is not given up: it ends when the folder is not shared any more.
+            let expired = !stops && !must_convert && now_ms.saturating_sub(transfer.created_at) >= PUBLISH_FOR_MS;
             // Read again: a move may have changed what it is for in the meantime.
             let pending = store
                 .transfer(transfer.id)
