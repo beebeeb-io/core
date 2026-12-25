@@ -2552,6 +2552,9 @@ pub struct NameMetadataDto {
     pub chunk_format: u8,
     pub version_id: Option<Vec<u8>>,
     pub version_counter: Option<u64>,
+    /// When the photo or video was taken, in milliseconds since 1970 (UTC).
+    #[uniffi(default = None)]
+    pub taken_ms: Option<i64>,
 }
 
 /// Authenticated identity of a newly encrypted file version.
@@ -2589,6 +2592,7 @@ impl From<encrypt::NameMetadata> for NameMetadataDto {
             chunk_format: m.chunk_format.as_u8(),
             version_id,
             version_counter,
+            taken_ms: m.taken_ms,
         }
     }
 }

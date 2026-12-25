@@ -6,7 +6,7 @@ use beebeeb_core::system_folders::{SYSTEM_FOLDER_MANAGED_CODE, SYSTEM_FOLDER_MAN
 #[cfg(feature = "store")]
 use beebeeb_core::{
     chunk_stream::VersionCommitment,
-    encrypt::{decrypt_file_metadata, encrypt_name_for_version},
+    encrypt::{add_name_day, decrypt_file_metadata, encrypt_name_for_version},
     kdf::derive_file_key,
 };
 use serde_json::Value;
@@ -948,6 +948,10 @@ impl Client {
                     restored.chunk_format,
                     commitment,
                 )?;
+                let sealed = match current.taken_ms.or(restored.taken_ms) {
+                    Some(taken_ms) => add_name_day(&key, &sealed, taken_ms)?,
+                    None => sealed,
+                };
                 (Some(sealed), Some(counter))
             }
             None if current.version.is_none() && remembered.is_none() => (None, None),

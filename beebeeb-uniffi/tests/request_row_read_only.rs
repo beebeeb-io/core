@@ -99,7 +99,7 @@ fn request_row_results_never_hand_back_a_sealing_key() {
     // D-P2: renaming goes through the core sealer. The sealed name opens under
     // the string-derived key and NOT under C, which the uploader holds.
     let renamed = owner
-        .seal_request_rename(O_ID.to_string(), 0, "renamed.bin".into(), None)
+        .seal_request_rename(O_ID.to_string(), 0, "renamed.bin".into(), None, None)
         .unwrap();
     let derived = owner.derive_file_key(O_ID.as_bytes().to_vec()).unwrap();
     assert_eq!(
