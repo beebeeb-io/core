@@ -1040,6 +1040,8 @@ external fun uniffi_beebeeb_uniffi_checksum_func_sha256(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_storage_format_si(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_taken_day_of_file(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_password_wrap_open(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_password_wrap_request(
@@ -1376,6 +1378,8 @@ external fun uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_wrap_folder_chi
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_wrap_key(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_add_name_day(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_encrypt_name_carrying_version(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_encrypt_name_for_next_version(
@@ -1477,6 +1481,8 @@ external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_resolve_reque
 external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_seal_request_rename(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_seal_request_rename_with_version(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_add_name_day(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_newitemidhandle_encrypt_name(
 ): Short
@@ -2112,6 +2118,8 @@ external fun uniffi_beebeeb_uniffi_checksum_method_syncservicehandle_catch_up(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_syncservicehandle_foreground_once(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_syncservicehandle_move_photo_dates(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_syncservicehandle_recover_gap(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_syncservicehandle_refresh_snapshot(
@@ -2171,6 +2179,8 @@ external fun uniffi_beebeeb_uniffi_checksum_method_contactservicehandle_observe(
 external fun uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_answer_invite(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_close_file_request(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_convert_shared_folder(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_create_file_request(
 ): Short
@@ -2766,6 +2776,8 @@ external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_wrap_folder_child(`pt
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_wrap_key(`ptr`: Long,`inner`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_add_name_day(`ptr`: Long,`nameEncrypted`: RustBuffer.ByValue,`takenMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_encrypt_name_carrying_version(`ptr`: Long,`filename`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,`currentNameEncrypted`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_filekeyhandle_encrypt_name_for_next_version(`ptr`: Long,`filename`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,`currentNameEncrypted`: RustBuffer.ByValue,`versionId`: RustBuffer.ByValue,`versionCounter`: Long,`extrasJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -2878,9 +2890,11 @@ external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_resolve_request_row
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_resolve_request_row_detailed(`ptr`: Long,`itemId`: RustBuffer.ByValue,`requestWrapContext`: RustBuffer.ByValue,`wrappedRequestPrivate`: RustBuffer.ByValue,`wrapNonce`: RustBuffer.ByValue,`senderEphemeralPubkey`: RustBuffer.ByValue,`wrappedContentKey`: RustBuffer.ByValue,`nameEncrypted`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_seal_request_rename(`ptr`: Long,`itemId`: RustBuffer.ByValue,`pin`: Byte,`filename`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_seal_request_rename(`ptr`: Long,`itemId`: RustBuffer.ByValue,`pin`: Byte,`filename`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,`takenMs`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
-external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_seal_request_rename_with_version(`ptr`: Long,`itemId`: RustBuffer.ByValue,`pin`: Byte,`versionId`: RustBuffer.ByValue,`versionCounter`: Long,`filename`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_seal_request_rename_with_version(`ptr`: Long,`itemId`: RustBuffer.ByValue,`pin`: Byte,`versionId`: RustBuffer.ByValue,`versionCounter`: Long,`filename`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,`takenMs`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_add_name_day(`ptr`: Long,`fileId`: RustBuffer.ByValue,`nameEncrypted`: RustBuffer.ByValue,`takenMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_clone_newitemidhandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
@@ -3788,6 +3802,8 @@ external fun uniffi_beebeeb_uniffi_fn_method_syncservicehandle_catch_up(`ptr`: L
 ): Unit
 external fun uniffi_beebeeb_uniffi_fn_method_syncservicehandle_foreground_once(`ptr`: Long,`catchUpLimit`: Short,uniffi_out_err: UniffiRustCallStatus, 
 ): Byte
+external fun uniffi_beebeeb_uniffi_fn_method_syncservicehandle_move_photo_dates(`ptr`: Long,`store`: Long,`after`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_syncservicehandle_recover_gap(`ptr`: Long,`catchUpLimit`: Short,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 external fun uniffi_beebeeb_uniffi_fn_method_syncservicehandle_refresh_snapshot(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -3863,6 +3879,8 @@ external fun uniffi_beebeeb_uniffi_fn_free_shareservicehandle(`handle`: Long,uni
 external fun uniffi_beebeeb_uniffi_fn_method_shareservicehandle_answer_invite(`ptr`: Long,`store`: Long,`inviteId`: RustBuffer.ByValue,`accept`: Byte,`itemId`: RustBuffer.ByValue,`email`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_shareservicehandle_close_file_request(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_beebeeb_uniffi_fn_method_shareservicehandle_convert_shared_folder(`ptr`: Long,`folderId`: RustBuffer.ByValue,`custodySeen`: RustBuffer.ByValue,`custodyUnreadable`: Byte,`custody`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 external fun uniffi_beebeeb_uniffi_fn_method_shareservicehandle_create_file_request(`ptr`: Long,`appUrl`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,`description`: RustBuffer.ByValue,`targetFolderId`: RustBuffer.ByValue,`maxFiles`: RustBuffer.ByValue,`maxTotalBytes`: RustBuffer.ByValue,`expiresInSecs`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -4245,6 +4263,8 @@ external fun uniffi_beebeeb_uniffi_fn_func_serialize_encrypted_metadata(`nonce`:
 external fun uniffi_beebeeb_uniffi_fn_func_sha256(`data`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_storage_format_si(`bytes`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_beebeeb_uniffi_fn_func_taken_day_of_file(`path`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_password_wrap_open(`response`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`accountId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -4699,6 +4719,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_storage_format_si() != 41780.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_taken_day_of_file() != 11132.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_password_wrap_open() != 2329.toShort()) {
@@ -5205,10 +5228,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_wrap_key() != 2716.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_encrypt_name_carrying_version() != 45005.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_add_name_day() != 29542.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_encrypt_name_for_next_version() != 18408.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_encrypt_name_carrying_version() != 55376.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_encrypt_name_for_next_version() != 51185.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_fileprovidercachehandle_clear() != 34269.toShort()) {
@@ -5352,10 +5378,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_resolve_request_row_detailed() != 51390.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_seal_request_rename() != 43635.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_seal_request_rename() != 30305.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_seal_request_rename_with_version() != 26675.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_seal_request_rename_with_version() != 4176.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_add_name_day() != 43518.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_newitemidhandle_encrypt_name() != 38952.toShort()) {
@@ -6309,6 +6338,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_syncservicehandle_foreground_once() != 28495.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_syncservicehandle_move_photo_dates() != 3647.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_syncservicehandle_recover_gap() != 42058.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -6397,6 +6429,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_close_file_request() != 38091.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_convert_shared_folder() != 21695.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_create_file_request() != 571.toShort()) {
@@ -19852,8 +19887,16 @@ public interface FileKeyHandleInterface {
     fun `wrapKey`(`inner`: FileKeyHandle): EncryptedData
     
     /**
+     * Put the day a photo was taken (milliseconds since 1970, UTC) into a
+     * sealed name that has none; every other field stays. A name that has a day
+     * comes back unchanged. Errors on a name that was never sealed, one this key
+     * does not open and a day outside the years 1900 to 2200.
+     */
+    fun `addNameDay`(`nameEncrypted`: kotlin.String, `takenMs`: kotlin.Long): kotlin.String
+    
+    /**
      * Rename: open `current_name_encrypted` with this key, then seal the new
-     * name carrying its chunk format, version id and counter unchanged. A
+     * name carrying its chunk format, version id, counter and day unchanged. A
      * legacy name (no commitment) stays a plain seal. Errors when the current
      * name cannot be read.
      */
@@ -19869,8 +19912,8 @@ public interface FileKeyHandleInterface {
      * `extras_json` is an optional JSON object (a scan's OCR note, summary)
      * sealed inside the name envelope. `None` or `{}` seals the name alone.
      * Anything that is not an object, a key core owns (`name`, `mime_type`,
-     * `chunk_format`, `version_id`, `version_counter`) and an oversize
-     * object are refused.
+     * `chunk_format`, `version_id`, `version_counter`, `taken_at`) and an
+     * oversize object are refused. The day of the current name is kept.
      */
     fun `encryptNameForNextVersion`(`filename`: kotlin.String, `mimeType`: kotlin.String?, `currentNameEncrypted`: kotlin.String?, `versionId`: kotlin.ByteArray, `versionCounter`: kotlin.ULong, `extrasJson`: kotlin.String?): kotlin.String
     
@@ -20457,8 +20500,28 @@ open class FileKeyHandle: Disposable, AutoCloseable, FileKeyHandleInterface
 
     
     /**
+     * Put the day a photo was taken (milliseconds since 1970, UTC) into a
+     * sealed name that has none; every other field stays. A name that has a day
+     * comes back unchanged. Errors on a name that was never sealed, one this key
+     * does not open and a day outside the years 1900 to 2200.
+     */
+    @Throws(CryptoException::class)override fun `addNameDay`(`nameEncrypted`: kotlin.String, `takenMs`: kotlin.Long): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_filekeyhandle_add_name_day(
+        it,
+        FfiConverterString.lower(`nameEncrypted`),FfiConverterLong.lower(`takenMs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Rename: open `current_name_encrypted` with this key, then seal the new
-     * name carrying its chunk format, version id and counter unchanged. A
+     * name carrying its chunk format, version id, counter and day unchanged. A
      * legacy name (no commitment) stays a plain seal. Errors when the current
      * name cannot be read.
      */
@@ -20486,8 +20549,8 @@ open class FileKeyHandle: Disposable, AutoCloseable, FileKeyHandleInterface
      * `extras_json` is an optional JSON object (a scan's OCR note, summary)
      * sealed inside the name envelope. `None` or `{}` seals the name alone.
      * Anything that is not an object, a key core owns (`name`, `mime_type`,
-     * `chunk_format`, `version_id`, `version_counter`) and an oversize
-     * object are refused.
+     * `chunk_format`, `version_id`, `version_counter`, `taken_at`) and an
+     * oversize object are refused. The day of the current name is kept.
      */
     @Throws(CryptoException::class)override fun `encryptNameForNextVersion`(`filename`: kotlin.String, `mimeType`: kotlin.String?, `currentNameEncrypted`: kotlin.String?, `versionId`: kotlin.ByteArray, `versionCounter`: kotlin.ULong, `extrasJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
@@ -25100,14 +25163,23 @@ public interface MasterKeyHandleInterface {
      * pin; a pin of 0 on a v2 row drops the recorded 2 and turns frame-0
      * detection back on, so a server can serve the uploader's old no-AAD name
      * blob under `C` as a one-frame v1 file.
+     *
+     * `taken_ms` is the resolver's `RequestRenameTarget.taken_ms`; without it
+     * the new name has no day.
      */
-    fun `sealRequestRename`(`itemId`: kotlin.String, `pin`: kotlin.UByte, `filename`: kotlin.String, `mimeType`: kotlin.String?): kotlin.String
+    fun `sealRequestRename`(`itemId`: kotlin.String, `pin`: kotlin.UByte, `filename`: kotlin.String, `mimeType`: kotlin.String?, `takenMs`: kotlin.Long? = null): kotlin.String
     
     /**
-     * Protected request-row rename. The version fields come from the
-     * resolver's `RequestRenameTarget` and are preserved unchanged.
+     * Protected request-row rename. The version fields and the day come from
+     * the resolver's `RequestRenameTarget` and are preserved unchanged.
      */
-    fun `sealRequestRenameWithVersion`(`itemId`: kotlin.String, `pin`: kotlin.UByte, `versionId`: kotlin.ByteArray, `versionCounter`: kotlin.ULong, `filename`: kotlin.String, `mimeType`: kotlin.String?): kotlin.String
+    fun `sealRequestRenameWithVersion`(`itemId`: kotlin.String, `pin`: kotlin.UByte, `versionId`: kotlin.ByteArray, `versionCounter`: kotlin.ULong, `filename`: kotlin.String, `mimeType`: kotlin.String?, `takenMs`: kotlin.Long? = null): kotlin.String
+    
+    /**
+     * [`FileKeyHandle::add_name_day`] for a row of the account itself; the name
+     * stays under the key it was sealed with.
+     */
+    fun `addNameDay`(`fileId`: kotlin.String, `nameEncrypted`: kotlin.String, `takenMs`: kotlin.Long): kotlin.String
     
     companion object
 }
@@ -25994,14 +26066,17 @@ open class MasterKeyHandle: Disposable, AutoCloseable, MasterKeyHandleInterface
      * pin; a pin of 0 on a v2 row drops the recorded 2 and turns frame-0
      * detection back on, so a server can serve the uploader's old no-AAD name
      * blob under `C` as a one-frame v1 file.
+     *
+     * `taken_ms` is the resolver's `RequestRenameTarget.taken_ms`; without it
+     * the new name has no day.
      */
-    @Throws(CryptoException::class)override fun `sealRequestRename`(`itemId`: kotlin.String, `pin`: kotlin.UByte, `filename`: kotlin.String, `mimeType`: kotlin.String?): kotlin.String {
+    @Throws(CryptoException::class)override fun `sealRequestRename`(`itemId`: kotlin.String, `pin`: kotlin.UByte, `filename`: kotlin.String, `mimeType`: kotlin.String?, `takenMs`: kotlin.Long?): kotlin.String {
             return FfiConverterString.lift(
     callWithHandle {
     uniffiRustCallWithError(CryptoException) { _status ->
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_seal_request_rename(
         it,
-        FfiConverterString.lower(`itemId`),FfiConverterUByte.lower(`pin`),FfiConverterString.lower(`filename`),FfiConverterOptionalString.lower(`mimeType`),_status)
+        FfiConverterString.lower(`itemId`),FfiConverterUByte.lower(`pin`),FfiConverterString.lower(`filename`),FfiConverterOptionalString.lower(`mimeType`),FfiConverterOptionalLong.lower(`takenMs`),_status)
 }
     }
     )
@@ -26010,16 +26085,34 @@ open class MasterKeyHandle: Disposable, AutoCloseable, MasterKeyHandleInterface
 
     
     /**
-     * Protected request-row rename. The version fields come from the
-     * resolver's `RequestRenameTarget` and are preserved unchanged.
+     * Protected request-row rename. The version fields and the day come from
+     * the resolver's `RequestRenameTarget` and are preserved unchanged.
      */
-    @Throws(CryptoException::class)override fun `sealRequestRenameWithVersion`(`itemId`: kotlin.String, `pin`: kotlin.UByte, `versionId`: kotlin.ByteArray, `versionCounter`: kotlin.ULong, `filename`: kotlin.String, `mimeType`: kotlin.String?): kotlin.String {
+    @Throws(CryptoException::class)override fun `sealRequestRenameWithVersion`(`itemId`: kotlin.String, `pin`: kotlin.UByte, `versionId`: kotlin.ByteArray, `versionCounter`: kotlin.ULong, `filename`: kotlin.String, `mimeType`: kotlin.String?, `takenMs`: kotlin.Long?): kotlin.String {
             return FfiConverterString.lift(
     callWithHandle {
     uniffiRustCallWithError(CryptoException) { _status ->
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_seal_request_rename_with_version(
         it,
-        FfiConverterString.lower(`itemId`),FfiConverterUByte.lower(`pin`),FfiConverterByteArray.lower(`versionId`),FfiConverterULong.lower(`versionCounter`),FfiConverterString.lower(`filename`),FfiConverterOptionalString.lower(`mimeType`),_status)
+        FfiConverterString.lower(`itemId`),FfiConverterUByte.lower(`pin`),FfiConverterByteArray.lower(`versionId`),FfiConverterULong.lower(`versionCounter`),FfiConverterString.lower(`filename`),FfiConverterOptionalString.lower(`mimeType`),FfiConverterOptionalLong.lower(`takenMs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * [`FileKeyHandle::add_name_day`] for a row of the account itself; the name
+     * stays under the key it was sealed with.
+     */
+    @Throws(CryptoException::class)override fun `addNameDay`(`fileId`: kotlin.String, `nameEncrypted`: kotlin.String, `takenMs`: kotlin.Long): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CryptoException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_add_name_day(
+        it,
+        FfiConverterString.lower(`fileId`),FfiConverterString.lower(`nameEncrypted`),FfiConverterLong.lower(`takenMs`),_status)
 }
     }
     )
@@ -33120,6 +33213,13 @@ public interface ShareServiceHandleInterface {
     fun `closeFileRequest`(`id`: kotlin.String)
     
     /**
+     * Converts a folder this account shared before shared folders were kept with the account. Shares
+     * nothing that was not shared. Call it when a sent folder invite has no record, at most once per
+     * start.
+     */
+    fun `convertSharedFolder`(`folderId`: kotlin.String, `custodySeen`: List<kotlin.String>, `custodyUnreadable`: kotlin.Boolean, `custody`: FolderCustodyCallback)
+    
+    /**
      * A link others upload into. It does not expire without `expires_in_secs`; `share_id` of the
      * answer is the request's id.
      */
@@ -33326,6 +33426,24 @@ open class ShareServiceHandle: Disposable, AutoCloseable, ShareServiceHandleInte
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_shareservicehandle_close_file_request(
         it,
         FfiConverterString.lower(`id`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Converts a folder this account shared before shared folders were kept with the account. Shares
+     * nothing that was not shared. Call it when a sent folder invite has no record, at most once per
+     * start.
+     */
+    @Throws(ServiceException::class)override fun `convertSharedFolder`(`folderId`: kotlin.String, `custodySeen`: List<kotlin.String>, `custodyUnreadable`: kotlin.Boolean, `custody`: FolderCustodyCallback)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(ServiceException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_shareservicehandle_convert_shared_folder(
+        it,
+        FfiConverterString.lower(`folderId`),FfiConverterSequenceString.lower(`custodySeen`),FfiConverterBoolean.lower(`custodyUnreadable`),FfiConverterTypeFolderCustodyCallback.lower(`custody`),_status)
 }
     }
     
@@ -36526,6 +36644,17 @@ public interface SyncServiceHandleInterface {
     
     fun `foregroundOnce`(`catchUpLimit`: kotlin.UShort): kotlin.Boolean
     
+    /**
+     * One step of putting the day of older photos into their own record: at most one page.
+     *
+     * Call it once after each start, when the list is up to date and nothing the person asked for
+     * is waiting, with `after` as `None`. Then go on with the `after` of the last answer: 5 seconds
+     * after "more", 60 after "waits", and stop at "done". Stop also at a lock, a sign-out or when
+     * the app closes. Nothing has to be kept for the next start: the server's list holds only
+     * what is left. The list of files changes through sync, which can run beside this.
+     */
+    fun `movePhotoDates`(`store`: StoreHandle, `after`: kotlin.String?): DatesStepData
+    
     fun `recoverGap`(`catchUpLimit`: kotlin.UShort)
     
     /**
@@ -36654,6 +36783,29 @@ open class SyncServiceHandle: Disposable, AutoCloseable, SyncServiceHandleInterf
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_syncservicehandle_foreground_once(
         it,
         FfiConverterUShort.lower(`catchUpLimit`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * One step of putting the day of older photos into their own record: at most one page.
+     *
+     * Call it once after each start, when the list is up to date and nothing the person asked for
+     * is waiting, with `after` as `None`. Then go on with the `after` of the last answer: 5 seconds
+     * after "more", 60 after "waits", and stop at "done". Stop also at a lock, a sign-out or when
+     * the app closes. Nothing has to be kept for the next start: the server's list holds only
+     * what is left. The list of files changes through sync, which can run beside this.
+     */
+    @Throws(ServiceException::class)override fun `movePhotoDates`(`store`: StoreHandle, `after`: kotlin.String?): DatesStepData {
+            return FfiConverterTypeDatesStepData.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ServiceException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_syncservicehandle_move_photo_dates(
+        it,
+        FfiConverterTypeStoreHandle.lower(`store`),FfiConverterOptionalString.lower(`after`),_status)
 }
     }
     )
@@ -40324,6 +40476,11 @@ data class AssetData (
     var `modifiedMs`: kotlin.Long? = null 
     , 
     var `sizeBytes`: kotlin.ULong? = null 
+    , 
+    /**
+     * When the picture was taken, in milliseconds. It goes into the encrypted record of the file.
+     */
+    var `takenMs`: kotlin.Long? = null 
     
 ){
     
@@ -40345,6 +40502,7 @@ public object FfiConverterTypeAssetData: FfiConverterRustBuffer<AssetData> {
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalLong.read(buf),
             FfiConverterOptionalULong.read(buf),
+            FfiConverterOptionalLong.read(buf),
         )
     }
 
@@ -40353,7 +40511,8 @@ public object FfiConverterTypeAssetData: FfiConverterRustBuffer<AssetData> {
             FfiConverterString.allocationSize(value.`name`) +
             FfiConverterOptionalString.allocationSize(value.`mimeType`) +
             FfiConverterOptionalLong.allocationSize(value.`modifiedMs`) +
-            FfiConverterOptionalULong.allocationSize(value.`sizeBytes`)
+            FfiConverterOptionalULong.allocationSize(value.`sizeBytes`) +
+            FfiConverterOptionalLong.allocationSize(value.`takenMs`)
     )
 
     override fun write(value: AssetData, buf: ByteBuffer) {
@@ -40362,6 +40521,7 @@ public object FfiConverterTypeAssetData: FfiConverterRustBuffer<AssetData> {
             FfiConverterOptionalString.write(value.`mimeType`, buf)
             FfiConverterOptionalLong.write(value.`modifiedMs`, buf)
             FfiConverterOptionalULong.write(value.`sizeBytes`, buf)
+            FfiConverterOptionalLong.write(value.`takenMs`, buf)
     }
 }
 
@@ -42837,6 +42997,53 @@ public object FfiConverterTypeCreatedRequestFfi: FfiConverterRustBuffer<CreatedR
 
 
 /**
+ * What one step of [`SyncServiceHandle::move_photo_dates`] ended with.
+ */
+data class DatesStepData (
+    /**
+     * "done", "more" or "waits".
+     */
+    var `state`: kotlin.String
+    , 
+    /**
+     * Give this to the next step.
+     */
+    var `after`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDatesStepData: FfiConverterRustBuffer<DatesStepData> {
+    override fun read(buf: ByteBuffer): DatesStepData {
+        return DatesStepData(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DatesStepData) = (
+            FfiConverterString.allocationSize(value.`state`) +
+            FfiConverterOptionalString.allocationSize(value.`after`)
+    )
+
+    override fun write(value: DatesStepData, buf: ByteBuffer) {
+            FfiConverterString.write(value.`state`, buf)
+            FfiConverterOptionalString.write(value.`after`, buf)
+    }
+}
+
+
+
+/**
  * One decrypted chunk produced by [`ChunkDecryptorHandle`].
  */
 data class DecryptedChunkDto (
@@ -44299,6 +44506,11 @@ data class FileData (
      * The sealed BlurHash next to the thumbnail: open it with `FileKeyHandle.open_photo_preview`.
      */
     var `previewSealed`: kotlin.String? = null 
+    , 
+    /**
+     * When it was taken; `created_at_ms` is the day of the upload.
+     */
+    var `takenMs`: kotlin.Long? = null 
     
 ){
     
@@ -44340,6 +44552,7 @@ public object FfiConverterTypeFileData: FfiConverterRustBuffer<FileData> {
             FfiConverterOptionalUInt.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalLong.read(buf),
         )
     }
 
@@ -44368,7 +44581,8 @@ public object FfiConverterTypeFileData: FfiConverterRustBuffer<FileData> {
             FfiConverterOptionalString.allocationSize(value.`previewFormat`) +
             FfiConverterOptionalUInt.allocationSize(value.`previewPx`) +
             FfiConverterOptionalString.allocationSize(value.`sharedRootId`) +
-            FfiConverterOptionalString.allocationSize(value.`previewSealed`)
+            FfiConverterOptionalString.allocationSize(value.`previewSealed`) +
+            FfiConverterOptionalLong.allocationSize(value.`takenMs`)
     )
 
     override fun write(value: FileData, buf: ByteBuffer) {
@@ -44397,6 +44611,7 @@ public object FfiConverterTypeFileData: FfiConverterRustBuffer<FileData> {
             FfiConverterOptionalUInt.write(value.`previewPx`, buf)
             FfiConverterOptionalString.write(value.`sharedRootId`, buf)
             FfiConverterOptionalString.write(value.`previewSealed`, buf)
+            FfiConverterOptionalLong.write(value.`takenMs`, buf)
     }
 }
 
@@ -45007,6 +45222,11 @@ data class NameMetadataDto (
     var `versionId`: kotlin.ByteArray?
     , 
     var `versionCounter`: kotlin.ULong?
+    , 
+    /**
+     * When the photo or video was taken, in milliseconds since 1970 (UTC).
+     */
+    var `takenMs`: kotlin.Long? = null 
     
 ){
     
@@ -45028,6 +45248,7 @@ public object FfiConverterTypeNameMetadataDto: FfiConverterRustBuffer<NameMetada
             FfiConverterUByte.read(buf),
             FfiConverterOptionalByteArray.read(buf),
             FfiConverterOptionalULong.read(buf),
+            FfiConverterOptionalLong.read(buf),
         )
     }
 
@@ -45036,7 +45257,8 @@ public object FfiConverterTypeNameMetadataDto: FfiConverterRustBuffer<NameMetada
             FfiConverterOptionalString.allocationSize(value.`mimeType`) +
             FfiConverterUByte.allocationSize(value.`chunkFormat`) +
             FfiConverterOptionalByteArray.allocationSize(value.`versionId`) +
-            FfiConverterOptionalULong.allocationSize(value.`versionCounter`)
+            FfiConverterOptionalULong.allocationSize(value.`versionCounter`) +
+            FfiConverterOptionalLong.allocationSize(value.`takenMs`)
     )
 
     override fun write(value: NameMetadataDto, buf: ByteBuffer) {
@@ -45045,6 +45267,7 @@ public object FfiConverterTypeNameMetadataDto: FfiConverterRustBuffer<NameMetada
             FfiConverterUByte.write(value.`chunkFormat`, buf)
             FfiConverterOptionalByteArray.write(value.`versionId`, buf)
             FfiConverterOptionalULong.write(value.`versionCounter`, buf)
+            FfiConverterOptionalLong.write(value.`takenMs`, buf)
     }
 }
 
@@ -46071,6 +46294,11 @@ data class RequestRenameTarget (
     var `versionId`: kotlin.ByteArray?
     , 
     var `versionCounter`: kotlin.ULong?
+    , 
+    /**
+     * The day of the current name, for the rename to keep.
+     */
+    var `takenMs`: kotlin.Long? = null 
     
 ){
     
@@ -46091,6 +46319,7 @@ public object FfiConverterTypeRequestRenameTarget: FfiConverterRustBuffer<Reques
             FfiConverterUByte.read(buf),
             FfiConverterOptionalByteArray.read(buf),
             FfiConverterOptionalULong.read(buf),
+            FfiConverterOptionalLong.read(buf),
         )
     }
 
@@ -46098,7 +46327,8 @@ public object FfiConverterTypeRequestRenameTarget: FfiConverterRustBuffer<Reques
             FfiConverterString.allocationSize(value.`origin`) +
             FfiConverterUByte.allocationSize(value.`pin`) +
             FfiConverterOptionalByteArray.allocationSize(value.`versionId`) +
-            FfiConverterOptionalULong.allocationSize(value.`versionCounter`)
+            FfiConverterOptionalULong.allocationSize(value.`versionCounter`) +
+            FfiConverterOptionalLong.allocationSize(value.`takenMs`)
     )
 
     override fun write(value: RequestRenameTarget, buf: ByteBuffer) {
@@ -46106,6 +46336,7 @@ public object FfiConverterTypeRequestRenameTarget: FfiConverterRustBuffer<Reques
             FfiConverterUByte.write(value.`pin`, buf)
             FfiConverterOptionalByteArray.write(value.`versionId`, buf)
             FfiConverterOptionalULong.write(value.`versionCounter`, buf)
+            FfiConverterOptionalLong.write(value.`takenMs`, buf)
     }
 }
 
@@ -47882,6 +48113,12 @@ data class UploadEnqueueData (
      * folder above it. The file's key goes to its members only when this says so.
      */
     var `sharedFolderId`: kotlin.String? = null 
+    , 
+    /**
+     * When the picture was taken, in milliseconds. It goes into the encrypted record of the file. Without it the
+     * file itself is asked when the upload begins.
+     */
+    var `takenMs`: kotlin.Long? = null 
     
 ){
     
@@ -47903,6 +48140,7 @@ public object FfiConverterTypeUploadEnqueueData: FfiConverterRustBuffer<UploadEn
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalLong.read(buf),
         )
     }
 
@@ -47911,7 +48149,8 @@ public object FfiConverterTypeUploadEnqueueData: FfiConverterRustBuffer<UploadEn
             FfiConverterString.allocationSize(value.`name`) +
             FfiConverterOptionalString.allocationSize(value.`mimeType`) +
             FfiConverterOptionalString.allocationSize(value.`parentId`) +
-            FfiConverterOptionalString.allocationSize(value.`sharedFolderId`)
+            FfiConverterOptionalString.allocationSize(value.`sharedFolderId`) +
+            FfiConverterOptionalLong.allocationSize(value.`takenMs`)
     )
 
     override fun write(value: UploadEnqueueData, buf: ByteBuffer) {
@@ -47920,6 +48159,7 @@ public object FfiConverterTypeUploadEnqueueData: FfiConverterRustBuffer<UploadEn
             FfiConverterOptionalString.write(value.`mimeType`, buf)
             FfiConverterOptionalString.write(value.`parentId`, buf)
             FfiConverterOptionalString.write(value.`sharedFolderId`, buf)
+            FfiConverterOptionalLong.write(value.`takenMs`, buf)
     }
 }
 
@@ -62589,6 +62829,20 @@ public typealias FfiConverterTypeSecretString = FfiConverterString
     UniffiLib.uniffi_beebeeb_uniffi_fn_func_storage_format_si(
     
         FfiConverterLong.lower(`bytes`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * The day the photo or video at `path` was taken, in milliseconds since 1970: from the file, else from `name`.
+         * `None` when neither says so.
+         */ fun `takenDayOfFile`(`path`: kotlin.String, `name`: kotlin.String): kotlin.Long? {
+            return FfiConverterOptionalLong.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_taken_day_of_file(
+    
+        FfiConverterString.lower(`path`),FfiConverterString.lower(`name`),_status)
 }
     )
     }
