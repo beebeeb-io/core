@@ -1009,11 +1009,12 @@ WASM export.
 | `OtpVault::move_to_trash`, `restore`, `delete_forever`, `empty_trash`, `clean_trash`, `erase_all` | The Trash, and everything on this phone. |
 | `OtpVault::make_backup`, `backup_saved`, `backup_state`, `account_risk` | The backup file. |
 | `OtpVault::sync_state`, `sync_on`, `sync_off`, `sync_run`, `keep_after_emptied`, `remove_from_account_request`, `removed_from_account`, `OtpSyncRun::next` | Sync, with `AuthHttpRequest` and `AuthHttpResponse`. |
+| `OtpVault::pass_run`, `forget_pass`, `OtpPassRun::next`, `OtpSnapshot.from_pass`, `pass_user_id` | The one-time codes the person keeps in Beebeeb Pass, to see and copy. |
 
 - **Raw secrets on this surface.** The vault key crosses as bytes, because the app keeps it in the Keychain or the Keystore; setup
   keys, links, codes and passwords cross as text, because a person types or reads them. They are `SecretBytes` and `SecretString`,
-  wiped in Rust and never in `Debug` or an error. The account master key does not cross: `sync_run` and `removed_from_account` take a
-  `MasterKeyHandle`.
+  wiped in Rust and never in `Debug` or an error. The account master key does not cross: `sync_run`, `removed_from_account` and
+  `pass_run` take a `MasterKeyHandle`.
 
 ## The files of a product's work, and sending an upload
 

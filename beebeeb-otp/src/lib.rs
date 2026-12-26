@@ -13,6 +13,7 @@ pub mod import;
 pub mod item;
 mod merge;
 pub mod new_code;
+pub mod pass;
 mod position;
 pub mod scan;
 pub mod sync;
@@ -32,6 +33,7 @@ pub use item::{
     OtpSyncReport, OtpSyncState, OtpTextField,
 };
 pub use new_code::OtpNewCode;
+pub use pass::{OtpPassOutcome, OtpPassRun, OtpPassStep};
 pub use sync::{OtpSyncRun, OtpSyncStep};
 
 use rand::RngCore;

@@ -13,6 +13,7 @@ use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
 use crate::OtpError;
+use crate::pass::PassData;
 use crate::time::DAY_MS;
 
 pub use crate::position::{key_between, keys};
@@ -176,6 +177,10 @@ pub struct OtpSnapshot {
     pub items: Vec<OtpItem>,
     pub groups: Vec<OtpGroup>,
     pub trash: Vec<OtpItem>,
+    /// The codes the person keeps in Beebeeb Pass, to see and copy: by service, then account.
+    pub from_pass: Vec<OtpItem>,
+    /// The account they are of. `None` until they were read once.
+    pub pass_user_id: Option<String>,
 }
 
 /// A code with the one after it. `Debug` shows neither.
@@ -806,6 +811,9 @@ pub struct VaultData {
     pub sync: SyncData,
     #[serde(default)]
     pub backup: BackupData,
+    /// What was read from Beebeeb Pass; nothing but `pass.rs` and the showing of codes looks at it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pass: Option<PassData>,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -941,6 +949,13 @@ impl VaultData {
                 })
                 .collect(),
             trash: self.trashed().into_iter().map(view).collect(),
+            from_pass: self
+                .pass
+                .iter()
+                .flat_map(|pass| pass.listed())
+                .map(|code| code.view())
+                .collect(),
+            pass_user_id: self.pass.as_ref().map(|pass| pass.user_id.clone()),
         }
     }
 }

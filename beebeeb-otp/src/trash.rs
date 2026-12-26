@@ -81,8 +81,9 @@ impl OtpVault {
     }
 
     /// Everything on this phone, nothing on the account: sync is off after it, no deletion is left to send and nothing
-    /// is known of the account any more. The unreadable vault files that were kept go too.
+    /// is known of the account any more. The codes from Pass and the unreadable vault files that were kept go too.
     pub fn erase_all(&self) -> Result<(), OtpError> {
+        self.take_pass_turn();
         self.with_data(|data| {
             *data = VaultData {
                 version: data.version,

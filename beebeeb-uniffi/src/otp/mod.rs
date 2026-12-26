@@ -5,6 +5,7 @@
 //! [`SecretBytes`]: plain `String` and `Data` (`ByteArray`) for the apps, wiped on this side.
 
 mod import;
+mod pass;
 mod sync;
 mod types;
 mod vault;

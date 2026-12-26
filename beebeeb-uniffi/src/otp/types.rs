@@ -330,6 +330,11 @@ pub struct OtpSnapshot {
     pub groups: Vec<OtpGroup>,
     /// Last thrown away first.
     pub trash: Vec<OtpItem>,
+    /// Codes the person keeps in Beebeeb Pass, by service and then account: to see and copy, only Pass changes them. Their
+    /// ids start with "pass:". Not in `items`, a group, the Trash, sync or a backup file.
+    pub from_pass: Vec<OtpItem>,
+    /// The account `from_pass` is of; nil until it was read once.
+    pub pass_user_id: Option<String>,
 }
 
 impl From<otp::OtpSnapshot> for OtpSnapshot {
@@ -339,6 +344,8 @@ impl From<otp::OtpSnapshot> for OtpSnapshot {
             items: list(snapshot.items),
             groups: list(snapshot.groups),
             trash: list(snapshot.trash),
+            from_pass: list(snapshot.from_pass),
+            pass_user_id: snapshot.pass_user_id,
         }
     }
 }

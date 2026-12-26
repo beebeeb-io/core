@@ -44,8 +44,9 @@ enum OtpTextField { Service, Account, Note }
 struct OtpEarlier { field: OtpTextField, text: String, at_ms: i64 }
 struct OtpGroup { id: String, name: String, count: u32 }                            // count: codes in it, without the Trash
 
-struct OtpSnapshot { version: u64, items: Vec<OtpItem>, groups: Vec<OtpGroup>, trash: Vec<OtpItem> }
+struct OtpSnapshot { version: u64, items: Vec<OtpItem>, groups: Vec<OtpGroup>, trash: Vec<OtpItem>, from_pass: Vec<OtpItem>, pass_user_id: Option<String> }
     // items: favourites first, both parts in the person's own order. trash: last thrown away first.
+    // from_pass, pass_user_id: see "The codes in Beebeeb Pass".
 
 struct OtpCode { id: String, code: String, next: Option<String>, valid_from_ms: i64, valid_until_ms: i64 }
 ```
@@ -139,7 +140,8 @@ object OtpVault {
     fn refresh() -> Result<bool, OtpError>                      // true when another process or a sync changed it
     fn snapshot() -> OtpSnapshot
 
-    fn codes_at(now_ms: i64) -> Vec<OtpCode>                    // every time-based code outside the Trash, with the next one
+    fn codes_at(now_ms: i64) -> Vec<OtpCode>                    // every time-based code outside the Trash, with the next one; after them those
+        // from Pass, whose ids start with "pass:". A place that shows only the person's own codes goes by the ids in `items`
     fn code_at(id: String, now_ms: i64) -> Result<OtpCode, OtpError>   // Hotp: the code the next tap will give, times 0. Never show, copy or fill it
     fn next_counter_code(id: String) -> Result<OtpCode, OtpError>   // Hotp: saves the new counter first, then answers; valid_until_ms is 0
     fn setup_key(id: String) -> Result<OtpSetupKey, OtpError>       // to show, only after the person proved who they are
@@ -165,7 +167,7 @@ object OtpVault {
     fn empty_trash() -> Result<(), OtpError>
     fn clean_trash() -> Result<u32, OtpError>                                     // removes what is older than 30 days; call when the app opens
     fn erase_all() -> Result<(), OtpError>                                        // everything on this phone, nothing on the account;
-        // also the vault files that were kept as unreadable
+        // also the codes from Pass and the vault files that were kept as unreadable
 
     fn import(import: Arc<OtpImport>, picks: Vec<u32>, keep_groups: bool) -> Result<OtpImportReport, OtpError>
         // Hotp from another app: its file holds the counter of the code shown last, so the counter plus one is saved. Not for BeebeebBackup
@@ -241,6 +243,38 @@ struct OtpSyncState { on: bool, user_id: Option<String>, last_synced_ms: Option<
 ```
 
 One run at a time per vault: a second `sync_run` while one is busy answers `SyncBusy`.
+
+### The codes in Beebeeb Pass
+
+The one-time codes the person keeps in Beebeeb Pass, to see and copy here. Only Pass changes them.
+
+```rust
+// on OtpVault
+fn pass_run(user_id: String, master_key: Arc<MasterKeyHandle>) -> Result<Arc<OtpPassRun>, OtpError>
+    // What is here of another account goes at once. A run that was busy stores nothing any more: it ends with Trouble "replaced".
+fn forget_pass() -> Result<(), OtpError>        // everything of Pass off this phone; a busy run does not bring it back
+
+object OtpPassRun { fn next(response: Option<AuthHttpResponse>) -> OtpPassStep }     // first call with None
+enum OtpPassStep { Send { request: AuthHttpRequest }, Done { outcome: OtpPassOutcome } }
+    // When sending fails (no internet), drop the run and start a new one later. A run never waits by itself, and after Done it stays Done.
+enum OtpPassOutcome { UpToDate, SignedOut, Trouble { code: String } }
+    // Trouble: what was read stays, and nothing else is taken away. "server", "busy" (429), "refused" (any other answer), "answer" (not one we
+    // know), "key" (the key of a vault does not open; the others were read), "replaced", "storage", "vault", "internal".
+```
+
+- `snapshot().from_pass`: by service, then account, without looking at capitals. The id is `pass:<vault id>:<item id>`; service, account, letter,
+  tone and options (always `Totp`) are filled in, the rest is empty, false or nil. `pass_user_id` is their account, and nil until the first vault, or
+  an account without one, was read.
+- `codes_at` and `code_at` know these ids. Every other call says `NotFound` for them; a list of ids that also holds codes of `items` leaves them out.
+- They are never in `items`, a group, the Trash, sync, a backup file, `account_risk` or a count.
+- **Only on the session of the account the run was made for**, as with sync. Call `forget_pass` after signing out, whatever the reason, and when the
+  person does not want them here: `SignedOut` alone takes nothing away.
+- It asks `GET /api/v1/pass/vaults` and `GET /api/v1/pass/vaults/{id}/items?since={revision}`. An item gives a code when it is not in the Trash or
+  the archive of Pass and its `totp` is a key or link of a time-based code. The service is the title, else what the link says, else "Pass"; the
+  account is the field "username", else "email", else what the link says.
+- Of an item the vault file keeps only those two names, the key of the code and its options; of a vault its id and revision. What else was opened is
+  wiped before the next item.
+- An item that cannot be opened leaves what was known. It is read again when it changes in Pass.
 
 ### Errors
 

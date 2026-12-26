@@ -196,7 +196,7 @@ fn records_key(master_key: &MasterKeyHandle) -> Result<RecordsKey, OtpError> {
         })
 }
 
-fn request_out(request: Request) -> AuthHttpRequest {
+pub(super) fn request_out(request: Request) -> AuthHttpRequest {
     AuthHttpRequest {
         method: request.method.to_owned(),
         path: request.path,
@@ -208,7 +208,7 @@ fn request_out(request: Request) -> AuthHttpRequest {
     }
 }
 
-fn answer_in(response: AuthHttpResponse) -> Answer {
+pub(super) fn answer_in(response: AuthHttpResponse) -> Answer {
     Answer {
         status: response.status,
         body_json: response.body_json,

@@ -9,6 +9,7 @@ use std::fmt;
 use std::fs::{self, File, Metadata, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicU64;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
@@ -21,6 +22,7 @@ use rand::RngCore;
 use zeroize::Zeroizing;
 
 use crate::item::{OtpCode, OtpKind, OtpSnapshot, StoredItem, VaultData, to_json};
+use crate::pass;
 use crate::sync::Turns;
 use crate::time::now_ms;
 use crate::{OtpError, base32, code, uri};
@@ -78,6 +80,8 @@ pub struct OtpVault {
     state: Mutex<State>,
     /// Which sync run is busy with this vault.
     pub(crate) turns: Mutex<Turns>,
+    /// One up whenever the codes from Pass are forgotten or read anew: a run stores only while it is still its own.
+    pub(crate) pass_turn: AtomicU64,
 }
 
 /// What this process has read last.
@@ -129,6 +133,7 @@ impl OtpVault {
             file,
             state: Mutex::new(state),
             turns: Mutex::default(),
+            pass_turn: AtomicU64::default(),
         })
     }
 
@@ -143,6 +148,7 @@ impl OtpVault {
             file,
             state: Mutex::new(state),
             turns: Mutex::default(),
+            pass_turn: AtomicU64::default(),
         })
     }
 
@@ -169,13 +175,16 @@ impl OtpVault {
         state.data.snapshot(now_ms())
     }
 
-    /// Every time-based code outside the Trash, in the order of the list.
+    /// Every time-based code outside the Trash, in the order of the list, and after them those from Pass.
     pub fn codes_at(&self, now_ms: i64) -> Vec<OtpCode> {
         self.look(|data| {
-            data.listed()
+            let own = data
+                .listed()
                 .into_iter()
                 .filter(|item| matches!(item.body.options.kind, OtpKind::Totp { .. }))
-                .filter_map(|item| code_of(item, now_ms).ok())
+                .filter_map(|item| code_of(item, now_ms).ok());
+            let from_pass = data.pass.iter().flat_map(|pass| pass.listed());
+            own.chain(from_pass.filter_map(|code| code_from_pass(code, now_ms).ok()))
                 .collect()
         })
         .unwrap_or_default()
@@ -183,7 +192,14 @@ impl OtpVault {
 
     /// One code. Of a counter code: the one that comes next, without using it; never show, copy or fill that one.
     pub fn code_at(&self, id: &str, now_ms: i64) -> Result<OtpCode, OtpError> {
-        self.look(|data| -> Result<OtpCode, OtpError> { code_of(live(data, id)?, now_ms) })?
+        self.look(|data| -> Result<OtpCode, OtpError> {
+            if !id.starts_with(pass::ID_START) {
+                return code_of(live(data, id)?, now_ms);
+            }
+            let mut from_pass = data.pass.iter().flat_map(|pass| &pass.codes);
+            let code = from_pass.find(|code| code.id() == id).ok_or(OtpError::NotFound)?;
+            code_from_pass(code, now_ms)
+        })?
     }
 
     /// Uses the next code of a counter code. The new counter is on the disk before the code is given out, so that no
@@ -306,6 +322,10 @@ pub(crate) fn live_mut<'a>(data: &'a mut VaultData, id: &str) -> Result<&'a mut 
 
 fn code_of(item: &StoredItem, now_ms: i64) -> Result<OtpCode, OtpError> {
     code::code_at(&item.id, item.body.secret.bytes(), &item.body.options, now_ms)
+}
+
+fn code_from_pass(code: &pass::PassCode, now_ms: i64) -> Result<OtpCode, OtpError> {
+    code::code_at(&code.id(), code.secret.bytes(), &code.options, now_ms)
 }
 
 // ---- The file ----
