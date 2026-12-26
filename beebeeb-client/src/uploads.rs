@@ -11,9 +11,11 @@ use std::{
 use beebeeb_api::routes::uploads::{CompleteRequest, InitRequest};
 use beebeeb_core::{
     chunk_stream::{CHUNK_OVERHEAD, ChunkEncryptor, ExpectedChunkFormat, MAX_CHUNK_SIZE},
-    encrypt::{add_name_day, decrypt_file_metadata, encrypt_name_for_new_item, encrypt_name_for_new_item_version},
+    encrypt::{
+        add_owner_name_day, decrypt_file_metadata, encrypt_name_for_new_item, encrypt_name_for_new_item_version,
+    },
     item_id::NewItemId,
-    kdf::{MasterKey, derive_file_key},
+    kdf::MasterKey,
     media::{StorageKind, storage_kind},
 };
 use beebeeb_store::{Store, TransferState};

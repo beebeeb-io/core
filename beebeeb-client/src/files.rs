@@ -198,6 +198,7 @@ pub fn local_remember_listed(
                     .and_then(Value::as_i64)
                     .and_then(|px| i32::try_from(px).ok()),
                 preview_sealed: text("preview_sealed"),
+                taken_ms: record.taken_ms,
             }
         })
         .collect();

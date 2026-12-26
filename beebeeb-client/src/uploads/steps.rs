@@ -34,8 +34,7 @@ fn with_day(master_key: &MasterKey, file_id: &str, sealed: String, taken_ms: Opt
     let Some(taken_ms) = taken_ms else {
         return sealed;
     };
-    let key = derive_file_key(master_key, file_id.as_bytes());
-    add_name_day(&key, &sealed, taken_ms).unwrap_or(sealed)
+    add_owner_name_day(master_key, file_id, &sealed, taken_ms).unwrap_or(sealed)
 }
 
 impl UploadService {

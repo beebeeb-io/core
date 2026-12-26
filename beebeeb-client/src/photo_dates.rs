@@ -7,15 +7,15 @@ use beebeeb_api::{
     routes::files::{self as api, ClientDate, MoveClientDate, MoveClientDates, MovedClientDates},
 };
 use beebeeb_core::{encrypt::add_owner_name_day, hash::sha256, sync::SyncStore};
-use beebeeb_store::Store;
+use beebeeb_store::{DAY_LOST_PREFIX, Store};
 use uuid::Uuid;
 
 use crate::{Client, ClientError, Session, TransportError, files::timestamp_ms};
 
-/// With the id of a file behind it: the local store knows its day, its record does not.
-const DAY_LOST: &str = "day-lost:";
-/// The value of such a row once the server skipped the file. The store itself writes `1`.
+/// The value of a [`DAY_LOST_PREFIX`] row once the server skipped the file, and once it refused to give it. The store
+/// notes a file with `1`.
 const SKIPPED_ONCE: &[u8] = b"2";
+const REFUSED: &[u8] = b"3";
 /// Files of that list one start looks at.
 const LOST_ROWS: usize = 100;
 
@@ -56,8 +56,7 @@ impl Batch {
 }
 
 impl Client {
-    /// Puts the day the server has for a photo into the photo's own record, for one page of the
-    /// account's files. `after` is `None` at the first step after a start and moves by itself; it
+    /// Puts the day of older photos into their own record, for one page of the account's files. `after` is `None` at the first step after a start and moves by itself; it
     /// stays where it is at [`DatesStep::Waits`] and at an error. The first step also puts back the
     /// days this store knows and the records lost.
     ///
@@ -118,10 +117,12 @@ impl Client {
         store: &Mutex<Store>,
         generation: u64,
     ) -> Result<DatesStep, ClientError> {
-        let noted = lock(store)?.sync_positions(DAY_LOST).map_err(local)?;
+        let mut noted = lock(store)?.sync_positions(DAY_LOST_PREFIX).map_err(local)?;
+        // New ones first, so that files the server keeps refusing never hold up the rest.
+        noted.sort_by(|one, other| one.1.cmp(&other.1));
         let mut batch = Batch::default();
         for (scope, _) in noted.iter().take(LOST_ROWS) {
-            let id = &scope[DAY_LOST.len()..];
+            let id = &scope[DAY_LOST_PREFIX.len()..];
             let Some(day) = stored_day(store, id)? else {
                 self.settle(store, generation, scope)?;
                 continue;
@@ -135,7 +136,10 @@ impl Client {
                         self.settle(store, generation, scope)?;
                         continue;
                     }
-                    Some(status) if status != 401 => continue,
+                    Some(status) if status != 401 => {
+                        self.mark(store, generation, scope, REFUSED)?;
+                        continue;
+                    }
                     _ => return Err(error),
                 },
             };
@@ -153,7 +157,8 @@ impl Client {
                 was,
                 name_encrypted: Some(dated),
             };
-            if !batch.add(row) {
+            // A row too large for a call by itself never keeps the others waiting.
+            if !batch.add(row) && !batch.rows.is_empty() {
                 break;
             }
         }
@@ -164,19 +169,17 @@ impl Client {
         let answer = match self.send_dates(batch, generation).await {
             Ok(answer) => answer,
             Err(error) if no_answer(&error) => return Ok(DatesStep::Waits),
-            // The list stays, and reading the page tells whether the server has these calls.
-            Err(error) if has_no_such_call(&error) => return Ok(DatesStep::More),
+            // A refusal, also from a server without these calls: the list stays, and the page is next.
+            Err(error) if status(&error).is_some_and(|status| status != 401) => return Ok(DatesStep::More),
             Err(error) => return Err(error),
         };
         for (scope, value) in noted.iter().take(LOST_ROWS) {
-            let id = &scope[DAY_LOST.len()..];
+            let id = &scope[DAY_LOST_PREFIX.len()..];
             let names = |ids: &[String]| ids.iter().any(|named| named.eq_ignore_ascii_case(id));
             if names(&answer.done) || names(&answer.skipped) && value == SKIPPED_ONCE {
                 self.settle(store, generation, scope)?;
             } else if names(&answer.skipped) {
-                let mut store = lock(store)?;
-                self.same_account(generation)?;
-                store.set_sync_position(scope, SKIPPED_ONCE).map_err(local)?;
+                self.mark(store, generation, scope, SKIPPED_ONCE)?;
             }
         }
         Ok(DatesStep::More)
@@ -194,6 +197,12 @@ impl Client {
         self.same_account(generation)?;
         store.remove_sync_position(scope).map_err(local)?;
         Ok(())
+    }
+
+    fn mark(&self, store: &Mutex<Store>, generation: u64, scope: &str, value: &[u8]) -> Result<(), ClientError> {
+        let mut store = lock(store)?;
+        self.same_account(generation)?;
+        store.set_sync_position(scope, value).map_err(local)
     }
 
     fn same_account(&self, generation: u64) -> Result<(), ClientError> {

@@ -339,6 +339,8 @@ impl Store {
             {
                 node.created_at = Some(created);
             }
+            // A listing without a day says nothing about the one that is known here.
+            node.taken_ms = facts.taken_ms.or(node.taken_ms);
             node.system_role = facts.system_role.clone();
             node.preview_sealed = facts.preview_sealed.clone();
             if let Some(has_preview) = facts.has_preview {
@@ -1190,8 +1192,10 @@ const CORE_SYNC_METADATA_SCOPE: &str = "core-sync-metadata-v1";
 const SNAPSHOT_DUE_SCOPE: &str = "node-snapshot-due";
 /// Set once a snapshot walk filled the day of every photo ([`SyncStore::photo_days_due`]).
 const PHOTO_DAYS_SCOPE: &str = "photo-days";
-/// With the id of a file behind it: this store knows its day, the file's own record no longer does.
-const DAY_LOST_PREFIX: &str = "day-lost:";
+/// Scope of a sync position, with the id of a file behind it: this store knows the day of the file, the file's own
+/// record no longer does. The value is [`DAY_LOST_NOTED`] until a client that puts the day back writes its own.
+pub const DAY_LOST_PREFIX: &str = "day-lost:";
+pub const DAY_LOST_NOTED: &[u8] = b"1";
 
 const ROLE: &str = "json_extract(CAST(nodes.payload AS TEXT), '$.system_role')";
 
@@ -1399,7 +1403,7 @@ impl SyncStore for Store {
                     tx.execute(
                         "INSERT INTO sync_positions(scope,value) VALUES (?1,?2)
                          ON CONFLICT(scope) DO UPDATE SET value=excluded.value",
-                        params![format!("{DAY_LOST_PREFIX}{}", node.id), b"1".as_slice()],
+                        params![format!("{DAY_LOST_PREFIX}{}", node.id), DAY_LOST_NOTED],
                     )
                     .map_err(sync_store_error)?;
                 }

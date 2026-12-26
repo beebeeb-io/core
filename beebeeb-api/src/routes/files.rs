@@ -72,7 +72,7 @@ pub struct Versions {
     pub versions: Vec<FileVersion>,
 }
 
-/// A file whose record can still take over the date the server has for it.
+/// A file whose record may have no day yet.
 #[derive(Debug, Clone, Deserialize)]
 pub struct ClientDate {
     pub id: String,
@@ -214,7 +214,7 @@ pub fn restore_version(id: &str, version_id: &str) -> Endpoint<RestoreVersionReq
         true,
     )
 }
-/// The files behind the id `after`, by id, whose date the server has and their record may not.
+/// The files behind the id `after`, by id, whose record may have no day yet.
 pub fn client_dates(after: Option<&str>) -> Endpoint<(), ClientDates> {
     let path = after.map_or_else(
         || "/api/v1/files/client-dates".to_string(),

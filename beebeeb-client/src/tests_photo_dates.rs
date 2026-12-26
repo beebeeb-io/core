@@ -290,3 +290,22 @@ async fn a_file_that_is_gone_or_has_a_day_leaves_the_list_without_a_call() {
         assert_eq!(paths(&transport), [format!("/api/v1/files/{id}"), CALL.to_owned()]);
     }
 }
+
+#[tokio::test]
+async fn a_lost_day_the_server_refuses_stays_and_the_page_is_next() {
+    let (id, name) = sealed(KEY, "a.jpg");
+    let refusal = (403, json!({"error": "not allowed"}));
+    let file = (200, json!({"id": id, "name_encrypted": name}));
+    for (answers, noted) in [
+        (vec![refusal.clone()], b"3".as_slice()),
+        (vec![file, refusal], b"1".as_slice()),
+    ] {
+        let store = store_with_lost_day(&id, &name);
+        let (client, transport) = client(answers.into_iter().chain([(200, json!({"rows": []}))]).collect());
+        let step = client.move_photo_dates_step(&session(), &store, &mut None).await;
+        assert_eq!(step.unwrap(), DatesStep::Done);
+        assert_eq!(paths(&transport).last().map(String::as_str), Some(CALL));
+        let noted = [(format!("day-lost:{id}"), noted.to_vec())];
+        assert_eq!(store.lock().unwrap().sync_positions("day-lost:").unwrap(), noted);
+    }
+}

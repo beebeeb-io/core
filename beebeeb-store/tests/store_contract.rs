@@ -315,7 +315,7 @@ fn a_photo_stands_under_its_own_day_also_after_a_listing_with_another_date() {
 }
 
 #[test]
-fn a_photo_without_a_day_stands_under_the_servers_date() {
+fn a_photo_without_a_day_stands_under_the_servers_date_until_a_listing_has_its_day() {
     let mut store = Store::open_in_memory().unwrap();
     let without = photo(1, None);
     let created = without.created_at.unwrap().timestamp_millis();
@@ -323,6 +323,15 @@ fn a_photo_without_a_day_stands_under_the_servers_date() {
 
     assert_eq!(days(&store), [created]);
     assert!(store.sync_positions("day-lost:").unwrap().is_empty());
+
+    store
+        .remember_listed(&[ListedFacts {
+            id: Uuid::from_u128(1).to_string(),
+            taken_ms: Some(DAY),
+            ..ListedFacts::default()
+        }])
+        .unwrap();
+    assert_eq!(days(&store), [DAY]);
 }
 
 #[test]
