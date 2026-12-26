@@ -56,9 +56,10 @@ impl Batch {
 }
 
 impl Client {
-    /// Puts the day of older photos into their own record, for one page of the account's files. `after` is `None` at the first step after a start and moves by itself; it
-    /// stays where it is at [`DatesStep::Waits`] and at an error. The first step also puts back the
-    /// days this store knows and the records lost.
+    /// Puts the day of older photos into their own record, for one page of the account's files.
+    /// `after` is `None` at the first step after a start and moves by itself; it stays where it is
+    /// at [`DatesStep::Waits`] and at an error. The first step also puts back the days this store
+    /// knows and the records lost.
     ///
     /// Nothing changes in `store` but the list of those lost days: the new records come through sync.
     pub async fn move_photo_dates_step(
