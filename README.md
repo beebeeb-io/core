@@ -25,6 +25,7 @@ and some trust decisions are first-use. The current boundaries are documented in
 | `beebeeb-store` | Native SQLite account state, durable queues, and cache metadata |
 | `beebeeb-transfer` | Transport-independent upload and download drivers |
 | `beebeeb-records` | Small encrypted records that stay the same on every device: sealing and a sync engine without network or storage |
+| `beebeeb-continue` | "Continue as" for the Mac apps in Rust: the card a signed-in app leaves for our other apps, and the walk through both flows |
 | `beebeeb-wasm` | WebAssembly bindings |
 | `beebeeb-uniffi` | Swift and Kotlin bindings |
 | `beebeeb-upload` | Legacy upload client, retained for compatibility |

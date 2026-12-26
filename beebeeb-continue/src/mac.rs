@@ -133,14 +133,16 @@ pub fn leave(
     // Changing an item behind Touch ID would ask for it; a new one in its place does not.
     clear(app);
     let Some(origin) = origin(api) else { return false };
-    let Ok(handover) = Handover::new(master, user_id, &origin, token) else {
+    // The other apps compare it letter for letter.
+    let user_id = user_id.to_lowercase();
+    let Ok(handover) = Handover::new(master, &user_id, &origin, token) else {
         return false;
     };
     let card = Card {
         app: app.to_owned(),
         name: name.to_owned(),
         origin,
-        user_id: user_id.to_owned(),
+        user_id,
         email: email.to_owned(),
         person_name: person_name.map(str::to_owned),
         session: None,
@@ -186,7 +188,7 @@ pub fn is_left(
     };
     card.name == name
         && card.origin == origin
-        && card.user_id == user_id
+        && card.user_id == user_id.to_lowercase()
         && card.email == email
         && card.person_name.as_deref() == person_name
         && card.mark.as_deref() == Some(mark(token).as_str())
@@ -279,7 +281,7 @@ pub fn remove(found: &Found) {
 pub fn others(own_app: &str, api: &str, user_id: &str) -> Vec<(Found, Option<String>)> {
     cards(own_app, api)
         .into_iter()
-        .filter(|card| card.user_id == user_id)
+        .filter(|card| card.user_id.eq_ignore_ascii_case(user_id))
         .map(|mut card| {
             let session = card.session.take();
             (found(card), session)
