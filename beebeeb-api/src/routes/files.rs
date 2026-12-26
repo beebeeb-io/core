@@ -224,7 +224,7 @@ pub fn client_dates(after: Option<&str>) -> Endpoint<(), ClientDates> {
 }
 /// At most 200 rows, each id once.
 pub fn move_client_dates() -> Endpoint<MoveClientDates, MovedClientDates> {
-    Endpoint::new(Method::Post, "/api/v1/files/client-dates", true)
+    Endpoint::new(Method::Post, "/api/v1/files/client-dates", true).capabilities()
 }
 pub fn usage() -> Endpoint<(), StorageUsage> {
     Endpoint::new(Method::Get, "/api/v1/files/usage", false)
