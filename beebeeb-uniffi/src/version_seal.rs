@@ -3,7 +3,8 @@
 //! Mobile resolves item keys itself (`SharedKeyOps.fileKey`) and mints its own
 //! file ids, so it writes by `FileKeyHandle`. Wrappers only: the rules are
 //! `beebeeb_core::encrypt::encrypt_name_carrying_version`,
-//! `encrypt_name_for_next_version` and the key-based `ChunkEncryptor` writers.
+//! `encrypt_name_for_next_version`, `add_name_day` and the key-based
+//! `ChunkEncryptor` writers.
 //! Handles only; no raw key bytes cross the boundary.
 
 use super::*;
@@ -66,7 +67,7 @@ fn parse_extras(extras_json: Option<&str>) -> Result<Option<serde_json::Map<Stri
 #[uniffi::export]
 impl FileKeyHandle {
     /// Rename: open `current_name_encrypted` with this key, then seal the new
-    /// name carrying its chunk format, version id and counter unchanged. A
+    /// name carrying its chunk format, version id, counter and day unchanged. A
     /// legacy name (no commitment) stays a plain seal. Errors when the current
     /// name cannot be read.
     pub fn encrypt_name_carrying_version(
@@ -89,8 +90,8 @@ impl FileKeyHandle {
     /// `extras_json` is an optional JSON object (a scan's OCR note, summary)
     /// sealed inside the name envelope. `None` or `{}` seals the name alone.
     /// Anything that is not an object, a key core owns (`name`, `mime_type`,
-    /// `chunk_format`, `version_id`, `version_counter`) and an oversize
-    /// object are refused.
+    /// `chunk_format`, `version_id`, `version_counter`, `taken_at`) and an
+    /// oversize object are refused. The day of the current name is kept.
     pub fn encrypt_name_for_next_version(
         &self,
         filename: String,
@@ -117,6 +118,25 @@ impl FileKeyHandle {
             )
         })?
         .map_err(Into::into)
+    }
+
+    /// Put the day a photo was taken (milliseconds since 1970, UTC) into a
+    /// sealed name that has none; every other field stays. A name that has a day
+    /// comes back unchanged. Errors on a name that was never sealed, one this key
+    /// does not open and a day outside the years 1900 to 2200.
+    pub fn add_name_day(&self, name_encrypted: String, taken_ms: i64) -> Result<String, CryptoError> {
+        self.with_key(|fk| encrypt::add_name_day(fk, &name_encrypted, taken_ms))?
+            .map_err(Into::into)
+    }
+}
+
+#[uniffi::export]
+impl MasterKeyHandle {
+    /// [`FileKeyHandle::add_name_day`] for a row of the account itself; the name
+    /// stays under the key it was sealed with.
+    pub fn add_name_day(&self, file_id: String, name_encrypted: String, taken_ms: i64) -> Result<String, CryptoError> {
+        self.with_key(|mk| encrypt::add_owner_name_day(mk, &file_id, &name_encrypted, taken_ms))?
+            .map_err(Into::into)
     }
 }
 

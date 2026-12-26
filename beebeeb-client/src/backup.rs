@@ -74,6 +74,8 @@ pub struct Asset {
     /// spec §4.2 rule 11).
     pub modified_ms: Option<i64>,
     pub size_bytes: Option<u64>,
+    /// When the picture was taken, in milliseconds. It goes into the encrypted record of the file.
+    pub taken_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -714,6 +716,7 @@ impl BackupService {
             )
             .for_backup(&asset.local_identifier);
             request.wifi_only = configuration.wifi_only;
+            request.taken_ms = asset.taken_ms;
             let upload_id = self.uploads.enqueue_inner(request, now_ms)?;
             let summary = self
                 .uploads

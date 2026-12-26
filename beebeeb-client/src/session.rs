@@ -228,11 +228,12 @@ impl Session {
         new_name: &str,
     ) -> Result<String, beebeeb_core::CoreError> {
         let metadata = self.open_name(item_id, current_name_encrypted)?;
-        beebeeb_core::rename::encrypt_name_for_request_rename_with_version(
+        beebeeb_core::rename::encrypt_name_for_request_rename_with_day(
             &self.master_key,
             item_id,
             metadata.chunk_format,
             metadata.version,
+            metadata.taken_ms,
             new_name,
             metadata.mime_type.as_deref(),
         )

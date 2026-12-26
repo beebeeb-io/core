@@ -72,6 +72,40 @@ pub struct Versions {
     pub versions: Vec<FileVersion>,
 }
 
+/// A file whose record may have no day yet.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ClientDate {
+    pub id: String,
+    #[serde(default)]
+    pub name_encrypted: Option<String>,
+    pub created_at: String,
+}
+#[derive(Debug, Clone, Deserialize)]
+pub struct ClientDates {
+    pub rows: Vec<ClientDate>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MoveClientDate {
+    pub id: String,
+    /// SHA-256, in hex, of the sealed name as it was read: the server skips a row that changed since.
+    pub was: String,
+    /// The record with the day in it; absent when it had one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name_encrypted: Option<String>,
+}
+#[derive(Debug, Clone, Serialize)]
+pub struct MoveClientDates {
+    pub rows: Vec<MoveClientDate>,
+}
+#[derive(Debug, Clone, Deserialize)]
+pub struct MovedClientDates {
+    #[serde(default)]
+    pub done: Vec<String>,
+    #[serde(default)]
+    pub skipped: Vec<String>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct StorageUsage {
     pub used_bytes: i64,
@@ -179,6 +213,18 @@ pub fn restore_version(id: &str, version_id: &str) -> Endpoint<RestoreVersionReq
         ),
         true,
     )
+}
+/// The files behind the id `after`, by id, whose record may have no day yet.
+pub fn client_dates(after: Option<&str>) -> Endpoint<(), ClientDates> {
+    let path = after.map_or_else(
+        || "/api/v1/files/client-dates".to_string(),
+        |after| format!("/api/v1/files/client-dates?after={}", component(after)),
+    );
+    Endpoint::new(Method::Get, path, false)
+}
+/// At most 200 rows, each id once.
+pub fn move_client_dates() -> Endpoint<MoveClientDates, MovedClientDates> {
+    Endpoint::new(Method::Post, "/api/v1/files/client-dates", true).capabilities()
 }
 pub fn usage() -> Endpoint<(), StorageUsage> {
     Endpoint::new(Method::Get, "/api/v1/files/usage", false)

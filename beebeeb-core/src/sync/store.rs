@@ -117,6 +117,16 @@ pub trait SyncStore: Send {
         Ok(())
     }
 
+    /// [`SyncEngine::photo_days_due`](super::SyncEngine::photo_days_due).
+    fn photo_days_due(&self) -> Result<bool, SyncStoreError> {
+        Ok(false)
+    }
+
+    /// A paged snapshot walk that reads the day of every photo reached its last page.
+    fn photo_days_done(&mut self) -> Result<(), SyncStoreError> {
+        Ok(())
+    }
+
     /// Every stored row's id.
     fn node_ids(&self) -> Result<Vec<Uuid>, SyncStoreError> {
         Ok(self.load()?.tree.into_keys().collect())
@@ -241,6 +251,7 @@ mod incremental_tests {
             preview_format: None,
             preview_px: None,
             preview_sealed: None,
+            taken_ms: None,
             updated_at: Utc::now(),
         }
     }

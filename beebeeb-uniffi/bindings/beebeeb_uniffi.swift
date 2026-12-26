@@ -7857,8 +7857,16 @@ public protocol FileKeyHandleProtocol: AnyObject, Sendable {
     func wrapKey(inner: FileKeyHandle) throws  -> EncryptedData
     
     /**
+     * Put the day a photo was taken (milliseconds since 1970, UTC) into a
+     * sealed name that has none; every other field stays. A name that has a day
+     * comes back unchanged. Errors on a name that was never sealed, one this key
+     * does not open and a day outside the years 1900 to 2200.
+     */
+    func addNameDay(nameEncrypted: String, takenMs: Int64) throws  -> String
+    
+    /**
      * Rename: open `current_name_encrypted` with this key, then seal the new
-     * name carrying its chunk format, version id and counter unchanged. A
+     * name carrying its chunk format, version id, counter and day unchanged. A
      * legacy name (no commitment) stays a plain seal. Errors when the current
      * name cannot be read.
      */
@@ -7874,8 +7882,8 @@ public protocol FileKeyHandleProtocol: AnyObject, Sendable {
      * `extras_json` is an optional JSON object (a scan's OCR note, summary)
      * sealed inside the name envelope. `None` or `{}` seals the name alone.
      * Anything that is not an object, a key core owns (`name`, `mime_type`,
-     * `chunk_format`, `version_id`, `version_counter`) and an oversize
-     * object are refused.
+     * `chunk_format`, `version_id`, `version_counter`, `taken_at`) and an
+     * oversize object are refused. The day of the current name is kept.
      */
     func encryptNameForNextVersion(filename: String, mimeType: String?, currentNameEncrypted: String?, versionId: Data, versionCounter: UInt64, extrasJson: String?) throws  -> String
     
@@ -8352,8 +8360,24 @@ open func wrapKey(inner: FileKeyHandle)throws  -> EncryptedData  {
 }
     
     /**
+     * Put the day a photo was taken (milliseconds since 1970, UTC) into a
+     * sealed name that has none; every other field stays. A name that has a day
+     * comes back unchanged. Errors on a name that was never sealed, one this key
+     * does not open and a day outside the years 1900 to 2200.
+     */
+open func addNameDay(nameEncrypted: String, takenMs: Int64)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_filekeyhandle_add_name_day(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(nameEncrypted),
+        FfiConverterInt64.lower(takenMs),$0
+    )
+})
+}
+    
+    /**
      * Rename: open `current_name_encrypted` with this key, then seal the new
-     * name carrying its chunk format, version id and counter unchanged. A
+     * name carrying its chunk format, version id, counter and day unchanged. A
      * legacy name (no commitment) stays a plain seal. Errors when the current
      * name cannot be read.
      */
@@ -8378,8 +8402,8 @@ open func encryptNameCarryingVersion(filename: String, mimeType: String?, curren
      * `extras_json` is an optional JSON object (a scan's OCR note, summary)
      * sealed inside the name envelope. `None` or `{}` seals the name alone.
      * Anything that is not an object, a key core owns (`name`, `mime_type`,
-     * `chunk_format`, `version_id`, `version_counter`) and an oversize
-     * object are refused.
+     * `chunk_format`, `version_id`, `version_counter`, `taken_at`) and an
+     * oversize object are refused. The day of the current name is kept.
      */
 open func encryptNameForNextVersion(filename: String, mimeType: String?, currentNameEncrypted: String?, versionId: Data, versionCounter: UInt64, extrasJson: String?)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
@@ -11170,14 +11194,23 @@ public protocol MasterKeyHandleProtocol: AnyObject, Sendable {
      * pin; a pin of 0 on a v2 row drops the recorded 2 and turns frame-0
      * detection back on, so a server can serve the uploader's old no-AAD name
      * blob under `C` as a one-frame v1 file.
+     *
+     * `taken_ms` is the resolver's `RequestRenameTarget.taken_ms`; without it
+     * the new name has no day.
      */
-    func sealRequestRename(itemId: String, pin: UInt8, filename: String, mimeType: String?) throws  -> String
+    func sealRequestRename(itemId: String, pin: UInt8, filename: String, mimeType: String?, takenMs: Int64?) throws  -> String
     
     /**
-     * Protected request-row rename. The version fields come from the
-     * resolver's `RequestRenameTarget` and are preserved unchanged.
+     * Protected request-row rename. The version fields and the day come from
+     * the resolver's `RequestRenameTarget` and are preserved unchanged.
      */
-    func sealRequestRenameWithVersion(itemId: String, pin: UInt8, versionId: Data, versionCounter: UInt64, filename: String, mimeType: String?) throws  -> String
+    func sealRequestRenameWithVersion(itemId: String, pin: UInt8, versionId: Data, versionCounter: UInt64, filename: String, mimeType: String?, takenMs: Int64?) throws  -> String
+    
+    /**
+     * [`FileKeyHandle::add_name_day`] for a row of the account itself; the name
+     * stays under the key it was sealed with.
+     */
+    func addNameDay(fileId: String, nameEncrypted: String, takenMs: Int64) throws  -> String
     
 }
 /**
@@ -11906,24 +11939,28 @@ open func resolveRequestRowDetailed(itemId: String, requestWrapContext: Data, wr
      * pin; a pin of 0 on a v2 row drops the recorded 2 and turns frame-0
      * detection back on, so a server can serve the uploader's old no-AAD name
      * blob under `C` as a one-frame v1 file.
+     *
+     * `taken_ms` is the resolver's `RequestRenameTarget.taken_ms`; without it
+     * the new name has no day.
      */
-open func sealRequestRename(itemId: String, pin: UInt8, filename: String, mimeType: String?)throws  -> String  {
+open func sealRequestRename(itemId: String, pin: UInt8, filename: String, mimeType: String?, takenMs: Int64? = nil)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
     uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_seal_request_rename(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(itemId),
         FfiConverterUInt8.lower(pin),
         FfiConverterString.lower(filename),
-        FfiConverterOptionString.lower(mimeType),$0
+        FfiConverterOptionString.lower(mimeType),
+        FfiConverterOptionInt64.lower(takenMs),$0
     )
 })
 }
     
     /**
-     * Protected request-row rename. The version fields come from the
-     * resolver's `RequestRenameTarget` and are preserved unchanged.
+     * Protected request-row rename. The version fields and the day come from
+     * the resolver's `RequestRenameTarget` and are preserved unchanged.
      */
-open func sealRequestRenameWithVersion(itemId: String, pin: UInt8, versionId: Data, versionCounter: UInt64, filename: String, mimeType: String?)throws  -> String  {
+open func sealRequestRenameWithVersion(itemId: String, pin: UInt8, versionId: Data, versionCounter: UInt64, filename: String, mimeType: String?, takenMs: Int64? = nil)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
     uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_seal_request_rename_with_version(
             self.uniffiCloneHandle(),
@@ -11932,7 +11969,23 @@ open func sealRequestRenameWithVersion(itemId: String, pin: UInt8, versionId: Da
         FfiConverterData.lower(versionId),
         FfiConverterUInt64.lower(versionCounter),
         FfiConverterString.lower(filename),
-        FfiConverterOptionString.lower(mimeType),$0
+        FfiConverterOptionString.lower(mimeType),
+        FfiConverterOptionInt64.lower(takenMs),$0
+    )
+})
+}
+    
+    /**
+     * [`FileKeyHandle::add_name_day`] for a row of the account itself; the name
+     * stays under the key it was sealed with.
+     */
+open func addNameDay(fileId: String, nameEncrypted: String, takenMs: Int64)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCryptoError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_add_name_day(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(fileId),
+        FfiConverterString.lower(nameEncrypted),
+        FfiConverterInt64.lower(takenMs),$0
     )
 })
 }
@@ -15984,6 +16037,13 @@ public protocol ShareServiceHandleProtocol: AnyObject, Sendable {
     func closeFileRequest(id: String) throws 
     
     /**
+     * Converts a folder this account shared before shared folders were kept with the account. Shares
+     * nothing that was not shared. Call it when a sent folder invite has no record, at most once per
+     * start.
+     */
+    func convertSharedFolder(folderId: String, custodySeen: [String], custodyUnreadable: Bool, custody: FolderCustodyCallback) throws 
+    
+    /**
      * A link others upload into. It does not expire without `expires_in_secs`; `share_id` of the
      * answer is the request's id.
      */
@@ -16140,6 +16200,22 @@ open func closeFileRequest(id: String)throws   {try rustCallWithError(FfiConvert
     uniffi_beebeeb_uniffi_fn_method_shareservicehandle_close_file_request(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(id),$0
+    )
+}
+}
+    
+    /**
+     * Converts a folder this account shared before shared folders were kept with the account. Shares
+     * nothing that was not shared. Call it when a sent folder invite has no record, at most once per
+     * start.
+     */
+open func convertSharedFolder(folderId: String, custodySeen: [String], custodyUnreadable: Bool, custody: FolderCustodyCallback)throws   {try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_shareservicehandle_convert_shared_folder(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(folderId),
+        FfiConverterSequenceString.lower(custodySeen),
+        FfiConverterBool.lower(custodyUnreadable),
+        FfiConverterCallbackInterfaceFolderCustodyCallback_lower(custody),$0
     )
 }
 }
@@ -18094,6 +18170,17 @@ public protocol SyncServiceHandleProtocol: AnyObject, Sendable {
     
     func foregroundOnce(catchUpLimit: UInt16) throws  -> Bool
     
+    /**
+     * One step of putting the day of older photos into their own record: at most one page.
+     *
+     * Call it once after each start, when the list is up to date and nothing the person asked for
+     * is waiting, with `after` as `None`. Then go on with the `after` of the last answer: 5 seconds
+     * after "more", 60 after "waits", and stop at "done". Stop also at a lock, a sign-out or when
+     * the app closes. Nothing has to be kept for the next start: the server's list holds only
+     * what is left. The list of files changes through sync, which can run beside this.
+     */
+    func movePhotoDates(store: StoreHandle, after: String?) throws  -> DatesStepData
+    
     func recoverGap(catchUpLimit: UInt16) throws 
     
     /**
@@ -18169,6 +18256,25 @@ open func foregroundOnce(catchUpLimit: UInt16)throws  -> Bool  {
     uniffi_beebeeb_uniffi_fn_method_syncservicehandle_foreground_once(
             self.uniffiCloneHandle(),
         FfiConverterUInt16.lower(catchUpLimit),$0
+    )
+})
+}
+    
+    /**
+     * One step of putting the day of older photos into their own record: at most one page.
+     *
+     * Call it once after each start, when the list is up to date and nothing the person asked for
+     * is waiting, with `after` as `None`. Then go on with the `after` of the last answer: 5 seconds
+     * after "more", 60 after "waits", and stop at "done". Stop also at a lock, a sign-out or when
+     * the app closes. Nothing has to be kept for the next start: the server's list holds only
+     * what is left. The list of files changes through sync, which can run beside this.
+     */
+open func movePhotoDates(store: StoreHandle, after: String?)throws  -> DatesStepData  {
+    return try  FfiConverterTypeDatesStepData_lift(try rustCallWithError(FfiConverterTypeServiceError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_syncservicehandle_move_photo_dates(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeStoreHandle_lower(store),
+        FfiConverterOptionString.lower(after),$0
     )
 })
 }
@@ -21102,15 +21208,23 @@ public struct AssetData: Equatable, Hashable {
     public var mimeType: String?
     public var modifiedMs: Int64?
     public var sizeBytes: UInt64?
+    /**
+     * When the picture was taken, in milliseconds. It goes into the encrypted record of the file.
+     */
+    public var takenMs: Int64?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(localIdentifier: String, name: String, mimeType: String?, modifiedMs: Int64? = nil, sizeBytes: UInt64? = nil) {
+    public init(localIdentifier: String, name: String, mimeType: String?, modifiedMs: Int64? = nil, sizeBytes: UInt64? = nil, 
+        /**
+         * When the picture was taken, in milliseconds. It goes into the encrypted record of the file.
+         */takenMs: Int64? = nil) {
         self.localIdentifier = localIdentifier
         self.name = name
         self.mimeType = mimeType
         self.modifiedMs = modifiedMs
         self.sizeBytes = sizeBytes
+        self.takenMs = takenMs
     }
 
     
@@ -21133,7 +21247,8 @@ public struct FfiConverterTypeAssetData: FfiConverterRustBuffer {
                 name: FfiConverterString.read(from: &buf), 
                 mimeType: FfiConverterOptionString.read(from: &buf), 
                 modifiedMs: FfiConverterOptionInt64.read(from: &buf), 
-                sizeBytes: FfiConverterOptionUInt64.read(from: &buf)
+                sizeBytes: FfiConverterOptionUInt64.read(from: &buf), 
+                takenMs: FfiConverterOptionInt64.read(from: &buf)
         )
     }
 
@@ -21143,6 +21258,7 @@ public struct FfiConverterTypeAssetData: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.mimeType, into: &buf)
         FfiConverterOptionInt64.write(value.modifiedMs, into: &buf)
         FfiConverterOptionUInt64.write(value.sizeBytes, into: &buf)
+        FfiConverterOptionInt64.write(value.takenMs, into: &buf)
     }
 }
 
@@ -24396,6 +24512,75 @@ public func FfiConverterTypeCreatedRequestFfi_lower(_ value: CreatedRequestFfi) 
 
 
 /**
+ * What one step of [`SyncServiceHandle::move_photo_dates`] ended with.
+ */
+public struct DatesStepData: Equatable, Hashable {
+    /**
+     * "done", "more" or "waits".
+     */
+    public var state: String
+    /**
+     * Give this to the next step.
+     */
+    public var after: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * "done", "more" or "waits".
+         */state: String, 
+        /**
+         * Give this to the next step.
+         */after: String?) {
+        self.state = state
+        self.after = after
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DatesStepData: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDatesStepData: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DatesStepData {
+        return
+            try DatesStepData(
+                state: FfiConverterString.read(from: &buf), 
+                after: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DatesStepData, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.state, into: &buf)
+        FfiConverterOptionString.write(value.after, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDatesStepData_lift(_ buf: RustBuffer) throws -> DatesStepData {
+    return try FfiConverterTypeDatesStepData.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDatesStepData_lower(_ value: DatesStepData) -> RustBuffer {
+    return FfiConverterTypeDatesStepData.lower(value)
+}
+
+
+/**
  * One decrypted chunk produced by [`ChunkDecryptorHandle`].
  */
 public struct DecryptedChunkDto: Equatable, Hashable {
@@ -26199,6 +26384,10 @@ public struct FileData: Equatable, Hashable {
      * The sealed BlurHash next to the thumbnail: open it with `FileKeyHandle.open_photo_preview`.
      */
     public var previewSealed: String?
+    /**
+     * When it was taken; `created_at_ms` is the day of the upload.
+     */
+    public var takenMs: Int64?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -26217,7 +26406,10 @@ public struct FileData: Equatable, Hashable {
          */sharedRootId: String? = nil, 
         /**
          * The sealed BlurHash next to the thumbnail: open it with `FileKeyHandle.open_photo_preview`.
-         */previewSealed: String? = nil) {
+         */previewSealed: String? = nil, 
+        /**
+         * When it was taken; `created_at_ms` is the day of the upload.
+         */takenMs: Int64? = nil) {
         self.id = id
         self.parentId = parentId
         self.name = name
@@ -26243,6 +26435,7 @@ public struct FileData: Equatable, Hashable {
         self.previewPx = previewPx
         self.sharedRootId = sharedRootId
         self.previewSealed = previewSealed
+        self.takenMs = takenMs
     }
 
     
@@ -26285,7 +26478,8 @@ public struct FfiConverterTypeFileData: FfiConverterRustBuffer {
                 previewFormat: FfiConverterOptionString.read(from: &buf), 
                 previewPx: FfiConverterOptionUInt32.read(from: &buf), 
                 sharedRootId: FfiConverterOptionString.read(from: &buf), 
-                previewSealed: FfiConverterOptionString.read(from: &buf)
+                previewSealed: FfiConverterOptionString.read(from: &buf), 
+                takenMs: FfiConverterOptionInt64.read(from: &buf)
         )
     }
 
@@ -26315,6 +26509,7 @@ public struct FfiConverterTypeFileData: FfiConverterRustBuffer {
         FfiConverterOptionUInt32.write(value.previewPx, into: &buf)
         FfiConverterOptionString.write(value.sharedRootId, into: &buf)
         FfiConverterOptionString.write(value.previewSealed, into: &buf)
+        FfiConverterOptionInt64.write(value.takenMs, into: &buf)
     }
 }
 
@@ -27089,15 +27284,23 @@ public struct NameMetadataDto: Equatable, Hashable {
     public var chunkFormat: UInt8
     public var versionId: Data?
     public var versionCounter: UInt64?
+    /**
+     * When the photo or video was taken, in milliseconds since 1970 (UTC).
+     */
+    public var takenMs: Int64?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(name: String, mimeType: String?, chunkFormat: UInt8, versionId: Data?, versionCounter: UInt64?) {
+    public init(name: String, mimeType: String?, chunkFormat: UInt8, versionId: Data?, versionCounter: UInt64?, 
+        /**
+         * When the photo or video was taken, in milliseconds since 1970 (UTC).
+         */takenMs: Int64? = nil) {
         self.name = name
         self.mimeType = mimeType
         self.chunkFormat = chunkFormat
         self.versionId = versionId
         self.versionCounter = versionCounter
+        self.takenMs = takenMs
     }
 
     
@@ -27120,7 +27323,8 @@ public struct FfiConverterTypeNameMetadataDto: FfiConverterRustBuffer {
                 mimeType: FfiConverterOptionString.read(from: &buf), 
                 chunkFormat: FfiConverterUInt8.read(from: &buf), 
                 versionId: FfiConverterOptionData.read(from: &buf), 
-                versionCounter: FfiConverterOptionUInt64.read(from: &buf)
+                versionCounter: FfiConverterOptionUInt64.read(from: &buf), 
+                takenMs: FfiConverterOptionInt64.read(from: &buf)
         )
     }
 
@@ -27130,6 +27334,7 @@ public struct FfiConverterTypeNameMetadataDto: FfiConverterRustBuffer {
         FfiConverterUInt8.write(value.chunkFormat, into: &buf)
         FfiConverterOptionData.write(value.versionId, into: &buf)
         FfiConverterOptionUInt64.write(value.versionCounter, into: &buf)
+        FfiConverterOptionInt64.write(value.takenMs, into: &buf)
     }
 }
 
@@ -28440,14 +28645,22 @@ public struct RequestRenameTarget: Equatable, Hashable {
     public var pin: UInt8
     public var versionId: Data?
     public var versionCounter: UInt64?
+    /**
+     * The day of the current name, for the rename to keep.
+     */
+    public var takenMs: Int64?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(origin: String, pin: UInt8, versionId: Data?, versionCounter: UInt64?) {
+    public init(origin: String, pin: UInt8, versionId: Data?, versionCounter: UInt64?, 
+        /**
+         * The day of the current name, for the rename to keep.
+         */takenMs: Int64? = nil) {
         self.origin = origin
         self.pin = pin
         self.versionId = versionId
         self.versionCounter = versionCounter
+        self.takenMs = takenMs
     }
 
     
@@ -28469,7 +28682,8 @@ public struct FfiConverterTypeRequestRenameTarget: FfiConverterRustBuffer {
                 origin: FfiConverterString.read(from: &buf), 
                 pin: FfiConverterUInt8.read(from: &buf), 
                 versionId: FfiConverterOptionData.read(from: &buf), 
-                versionCounter: FfiConverterOptionUInt64.read(from: &buf)
+                versionCounter: FfiConverterOptionUInt64.read(from: &buf), 
+                takenMs: FfiConverterOptionInt64.read(from: &buf)
         )
     }
 
@@ -28478,6 +28692,7 @@ public struct FfiConverterTypeRequestRenameTarget: FfiConverterRustBuffer {
         FfiConverterUInt8.write(value.pin, into: &buf)
         FfiConverterOptionData.write(value.versionId, into: &buf)
         FfiConverterOptionUInt64.write(value.versionCounter, into: &buf)
+        FfiConverterOptionInt64.write(value.takenMs, into: &buf)
     }
 }
 
@@ -30678,6 +30893,11 @@ public struct UploadEnqueueData: Equatable, Hashable {
      * folder above it. The file's key goes to its members only when this says so.
      */
     public var sharedFolderId: String?
+    /**
+     * When the picture was taken, in milliseconds. It goes into the encrypted record of the file. Without it the
+     * file itself is asked when the upload begins.
+     */
+    public var takenMs: Int64?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -30685,12 +30905,17 @@ public struct UploadEnqueueData: Equatable, Hashable {
         /**
          * The shared folder the person was shown when they added the file: `parent_id` itself or a
          * folder above it. The file's key goes to its members only when this says so.
-         */sharedFolderId: String? = nil) {
+         */sharedFolderId: String? = nil, 
+        /**
+         * When the picture was taken, in milliseconds. It goes into the encrypted record of the file. Without it the
+         * file itself is asked when the upload begins.
+         */takenMs: Int64? = nil) {
         self.sourcePath = sourcePath
         self.name = name
         self.mimeType = mimeType
         self.parentId = parentId
         self.sharedFolderId = sharedFolderId
+        self.takenMs = takenMs
     }
 
     
@@ -30713,7 +30938,8 @@ public struct FfiConverterTypeUploadEnqueueData: FfiConverterRustBuffer {
                 name: FfiConverterString.read(from: &buf), 
                 mimeType: FfiConverterOptionString.read(from: &buf), 
                 parentId: FfiConverterOptionString.read(from: &buf), 
-                sharedFolderId: FfiConverterOptionString.read(from: &buf)
+                sharedFolderId: FfiConverterOptionString.read(from: &buf), 
+                takenMs: FfiConverterOptionInt64.read(from: &buf)
         )
     }
 
@@ -30723,6 +30949,7 @@ public struct FfiConverterTypeUploadEnqueueData: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.mimeType, into: &buf)
         FfiConverterOptionString.write(value.parentId, into: &buf)
         FfiConverterOptionString.write(value.sharedFolderId, into: &buf)
+        FfiConverterOptionInt64.write(value.takenMs, into: &buf)
     }
 }
 
@@ -45804,6 +46031,18 @@ public func storageFormatSi(bytes: Int64) -> String  {
 })
 }
 /**
+ * The day the photo or video at `path` was taken, in milliseconds since 1970: from the file, else from `name`.
+ * `None` when neither says so.
+ */
+public func takenDayOfFile(path: String, name: String) -> Int64?  {
+    return try!  FfiConverterOptionInt64.lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_taken_day_of_file(
+        FfiConverterString.lower(path),
+        FfiConverterString.lower(name),$0
+    )
+})
+}
+/**
  * The master key out of the password copy. None: the server has no copy, or does not release it
  * now. `password_wrap_unreadable`: the copy does not open with this password. Slow (one Argon2id
  * run) when there is a copy: call it off the main thread.
@@ -47119,6 +47358,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_func_storage_format_si() != 41780) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_func_taken_day_of_file() != 11132) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_func_password_wrap_open() != 2329) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -47623,10 +47865,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_wrap_key() != 2716) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_encrypt_name_carrying_version() != 45005) {
+    if (uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_add_name_day() != 29542) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_encrypt_name_for_next_version() != 18408) {
+    if (uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_encrypt_name_carrying_version() != 55376) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_filekeyhandle_encrypt_name_for_next_version() != 51185) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_fileprovidercachehandle_clear() != 34269) {
@@ -47770,10 +48015,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_resolve_request_row_detailed() != 51390) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_seal_request_rename() != 43635) {
+    if (uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_seal_request_rename() != 30305) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_seal_request_rename_with_version() != 26675) {
+    if (uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_seal_request_rename_with_version() != 4176) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_add_name_day() != 43518) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_newitemidhandle_encrypt_name() != 38952) {
@@ -48727,6 +48975,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_syncservicehandle_foreground_once() != 28495) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_syncservicehandle_move_photo_dates() != 3647) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_syncservicehandle_recover_gap() != 42058) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -48815,6 +49066,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_close_file_request() != 38091) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_convert_shared_folder() != 21695) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_shareservicehandle_create_file_request() != 571) {

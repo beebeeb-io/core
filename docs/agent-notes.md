@@ -66,7 +66,7 @@ AAD = "beebeeb/chunk/v2"         16 bytes: domain tag + version
 2. Take the chunk format from the pin (or a decryptor that opened chunk 0), never from a server value; a seeking reader passes the record, never chunk 0's first 12 bytes.
 3. Call `finish()` after the last frame and DISCARD all plaintext on any `Err`. The one exception is a range session ("Range reads" below): it releases `RangeOpener`-authenticated frames of one recorded version, and only its own finish verdict makes anything whole.
 4. Every new version uses v2. For a file with legacy unrecorded history, `with_recorded_pin` keeps the history's compatibility pin while the new version still writes v2. If authenticated metadata cannot be read, do not upload.
-5. After frame 0, record its `version_id` and the next monotonic counter together with `chunk_format: 2`; on rename carry all three fields forward. A replace writes the new commitment atomically with the new version metadata.
+5. After frame 0, record its `version_id` and the next monotonic counter together with `chunk_format: 2`; on rename carry all three fields forward, and the day a photo was taken (`taken_at`). A replace writes the new commitment atomically with the new version metadata.
 6. Thumbnails/notes only through `encrypt_thumbnail[_for]` / `encrypt_note[_for]` / `decrypt_note`; names only through the `decrypt_name*` / `decrypt_*_metadata` readers. Notes: write with `encrypt_note_for(file_key, text, pin)`, read with `decrypt_note` — never `encrypt_metadata`/`encryptFilename`/`encrypt_chunk` for a note.
 7. Resuming: ask `resume_policy(stored_format)` and obey it; persist the encryptor's format with the session id.
 

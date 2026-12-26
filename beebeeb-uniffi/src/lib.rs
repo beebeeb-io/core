@@ -920,6 +920,13 @@ fn is_previewable_by_extension(filename: String) -> bool {
     beebeeb_core::media::is_previewable_by_extension(&filename)
 }
 
+/// The day the photo or video at `path` was taken, in milliseconds since 1970: from the file, else from `name`.
+/// `None` when neither says so.
+#[uniffi::export]
+pub fn taken_day_of_file(path: String, name: String) -> Option<i64> {
+    beebeeb_core::taken_day::of_file(std::path::Path::new(&path), &name)
+}
+
 // ---------------------------------------------------------------------------
 // Master key
 // ---------------------------------------------------------------------------
@@ -2552,6 +2559,9 @@ pub struct NameMetadataDto {
     pub chunk_format: u8,
     pub version_id: Option<Vec<u8>>,
     pub version_counter: Option<u64>,
+    /// When the photo or video was taken, in milliseconds since 1970 (UTC).
+    #[uniffi(default = None)]
+    pub taken_ms: Option<i64>,
 }
 
 /// Authenticated identity of a newly encrypted file version.
@@ -2589,6 +2599,7 @@ impl From<encrypt::NameMetadata> for NameMetadataDto {
             chunk_format: m.chunk_format.as_u8(),
             version_id,
             version_counter,
+            taken_ms: m.taken_ms,
         }
     }
 }

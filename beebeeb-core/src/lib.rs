@@ -49,6 +49,7 @@ pub mod passkey_seal;
 pub mod password_wrap;
 pub mod path_safety;
 pub mod pdf;
+pub mod photo_days;
 pub mod photo_preview;
 pub mod product_keys;
 pub mod recovery;
@@ -71,6 +72,7 @@ pub mod share_token;
 pub mod signup_flow;
 pub mod sync;
 pub mod system_folders;
+pub mod taken_day;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_vectors_v2;
 pub mod thumbnail;
