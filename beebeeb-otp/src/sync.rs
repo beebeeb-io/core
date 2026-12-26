@@ -271,6 +271,10 @@ impl Busy {
                     now_met(data, ids);
                 }
             }
+            // Forgotten now, not when sync goes off: a later run that ends in trouble writes over this outcome.
+            if matches!(outcome, OtpSyncOutcome::EmptiedElsewhere | OtpSyncOutcome::KeyChanged) {
+                data.sync.last_synced_ms = None;
+            }
             data.sync.outcome = Some(outcome.clone());
             waiting(data)
         })?;

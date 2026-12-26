@@ -236,6 +236,7 @@ enum OtpSyncOutcome { UpToDate, ReadOnly { reason: String }, NotEnabled, SignedO
     // "storage" (the vault file could not be written), and "vault", "bad_state" and "internal" for faults of our own.
     // A run that is overtaken (sync was turned off, or another process ran one) stops by itself and gives the outcome that stands in sync_state.
 struct OtpSyncState { on: bool, user_id: Option<String>, last_synced_ms: Option<i64>, waiting: u32, outcome: Option<OtpSyncOutcome> }
+    // last_synced_ms: empty as soon as a run finds the account emptied or under another key, until the next whole run
     // user_id: the account these codes last synced with; stays after sync_off and signing out, gone after erase_all
 ```
 
