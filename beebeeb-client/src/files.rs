@@ -341,6 +341,7 @@ impl FileRecord {
             managed_by: None,
             storage_country: None,
             shared_root_id: None,
+            taken_ms: None,
             wire,
         }
     }
