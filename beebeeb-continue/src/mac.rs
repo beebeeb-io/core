@@ -260,6 +260,9 @@ pub fn ask(found: &Found, api: &str, reason: &str, stop: &Stop) -> Result<Opened
         return Err(Asked::Gone);
     }
     let master = handover.master().ok_or(Asked::Failed)?;
+    if stop.is_stopped() {
+        return Err(Asked::Cancelled);
+    }
     Ok(Opened {
         user_id: found.user_id.clone(),
         token: Zeroizing::new(std::mem::take(&mut handover.token)),
