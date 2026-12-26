@@ -135,6 +135,8 @@ pub fn origin(address: &str) -> Option<String> {
     let url = Url::parse(address).ok()?;
     let scheme = url.scheme().to_ascii_lowercase();
     let host = url.host_str().filter(|host| !host.is_empty())?.to_ascii_lowercase();
+    // Swift gives an IPv6 address without its brackets.
+    let host = host.trim_start_matches('[').trim_end_matches(']');
     let port = url.port().unwrap_or(if scheme == "http" { 80 } else { 443 });
     Some(format!("{scheme}://{host}:{port}"))
 }

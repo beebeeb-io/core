@@ -103,11 +103,12 @@ fn an_origin_always_has_its_port() {
         "https://api.beebeeb.io",
         "https://api.beebeeb.io/api",
         "https://api.beebeeb.io:443",
-        "HTTPS://API.BEEBEEB.IO/",
     ] {
         assert_eq!(origin(address), ours, "{address}");
     }
+    assert_eq!(origin(&"https://api.beebeeb.io/".to_uppercase()), ours);
     assert_eq!(origin("http://localhost").as_deref(), Some("http://localhost:80"));
+    assert_eq!(origin("http://[::1]:3001").as_deref(), Some("http://::1:3001"));
     assert_eq!(
         origin("http://localhost:3001/api").as_deref(),
         Some("http://localhost:3001")
