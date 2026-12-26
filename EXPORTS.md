@@ -217,12 +217,27 @@ handle-based. New device-security exports are `WasmNewDeviceLink`, `sealDeviceLi
 `apiDescriptor`; the approved account key stays in an opaque `WasmAccountKeyMaterial`. No native service uses the browser byte-key entry points, and new WASM
 exports must not return a raw key. The one exception is a key that has to reach another wasm module: see "Product keys".
 
-Two name sealers for the version commitment, both in `beebeeb-wasm/src/version_seal_exports.rs`:
+Name sealers that keep what the current record holds, in `beebeeb-wasm/src/version_seal_exports.rs`:
 
 | Export | Use |
 | --- | --- |
-| `encryptNameCarryingVersion(fileKey, filename, mime, currentNameEncrypted)` | rename with the item key alone (shared-folder members): opens the current name, seals the new one with its chunk format and version id and counter unchanged; a legacy name stays a plain seal; throws when the current name does not open under the key |
-| `encryptNameForRestore(target: WasmWriteTarget, filename, mime, restoredMetadataEncrypted, listedMetadataEncrypted[])` | the name to publish when restoring a version: the restored version's id and pin, counter one above the highest in the current name and the listed versions; `undefined` when nothing is protected; throws when the restored version is unprotected but something else is. Core: `beebeeb_core::restore_seal::seal_restored_name`, no store and no network (a caller with remembered counters keeps its own floor) |
+| `encryptNameCarryingVersion(fileKey, filename, mime, currentNameEncrypted)` | rename with the item key alone (shared-folder members): opens the current name, seals the new one with its chunk format, version id and counter, and the day a photo was taken unchanged; a legacy name stays a plain seal; throws when the current name does not open under the key |
+| `encryptNameForRestore(target: WasmWriteTarget, filename, mime, restoredMetadataEncrypted, listedMetadataEncrypted[])` | the name to publish when restoring a version: the restored version's id and pin, counter one above the highest in the current name and the listed versions; `undefined` when nothing is protected; throws when the restored version is unprotected but something else is. Core: `beebeeb_core::restore_seal::seal_restored_name`, no store and no network (a caller with remembered counters keeps its own floor). The day is that of the current name, else the restored version's |
+| `addNameDay(fileKey, nameEncrypted, takenMs)` | the day a photo or video was taken, put into a record that has none; every other field, the key and the version stay. A record that has a day comes back unchanged; throws on a name that was never sealed, a key that does not open it and a day outside the years 1900 to 2200. UniFFI: `FileKeyHandle.add_name_day` and, for a row of the account itself, `MasterKeyHandle.add_name_day` |
+
+The opened name gives the day back: `taken_ms` in the `decrypt_…_metadata` answers and in `NameMetadataDto`, `takenMs` in
+`resolveOwnedKey` and in the `renameTarget` of `resolveRequestRow`. `sealRequestRename` and `sealRequestRenameWithVersion`
+take it as their last argument, optional (UniFFI: `RequestRenameTarget.taken_ms`, and `taken_ms` of both request sealers).
+A sealer that is not given the current record (`encrypt_name_for`, `encrypt_name_with_version`) writes a record without a day:
+over an existing file, call `addNameDay` after it.
+
+The day itself, in `beebeeb-wasm/src/exports/photo_days.rs`: `takenDayFromHead(head, name, nowMs)` reads the first 262,144
+bytes of a file, then its name, and `takenDayFromMoov(moov, nowMs)` the `moov` box of a video (`TakenDayFound`; with
+`moov: true` ask the second one first). UniFFI: `taken_day_of_file(path, name)`. `sealPhotoDays(masterKey, accountId,
+plaintext)` and `openPhotoDays(masterKey, accountId, sealed)` keep the list of days of Photos in the browser.
+
+UniFFI services: `FileData.taken_ms`, `AssetData.taken_ms` and `UploadEnqueueData.taken_ms`, and
+`SyncServiceHandle.move_photo_dates(store, after)`, which puts the day of older photos into their record one page at a time.
 
 The sealed photo preview, in `beebeeb-wasm/src/exports/photo_preview.rs` (UniFFI: `FileKeyHandle.seal_photo_preview`
 and `open_photo_preview`, the same without the key argument): `sealPhotoPreview(fileKey, fileId, blurhash)` returns the
