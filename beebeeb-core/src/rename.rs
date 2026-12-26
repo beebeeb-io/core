@@ -33,12 +33,14 @@ pub fn encrypt_name_for_rename_target(
     filename: &str,
     mime_type: Option<&str>,
 ) -> Result<String, CoreError> {
-    match target.version() {
-        Some(version) => {
-            crate::encrypt::encrypt_name_for_version(target.key(), filename, mime_type, target.pin(), version)
-        }
-        None => crate::encrypt::encrypt_name_for(target.key(), filename, mime_type, target.pin()),
-    }
+    crate::encrypt::seal_name_with_day(
+        target.key(),
+        filename,
+        mime_type,
+        target.pin(),
+        target.version(),
+        target.taken_ms(),
+    )
 }
 
 /// Seal a request-row rename from `(master, item_id, pin)` instead of a
@@ -78,6 +80,21 @@ pub fn encrypt_name_for_request_rename_with_version(
     filename: &str,
     mime_type: Option<&str>,
 ) -> Result<String, CoreError> {
+    encrypt_name_for_request_rename_with_day(master_key, item_id, pin, version, None, filename, mime_type)
+}
+
+/// [`encrypt_name_for_request_rename_with_version`] that also keeps the day the
+/// photo was taken. `taken_ms` comes from the resolved row's authenticated
+/// metadata, like `version`; `None` when that record has no day.
+pub fn encrypt_name_for_request_rename_with_day(
+    master_key: &MasterKey,
+    item_id: &str,
+    pin: ExpectedChunkFormat,
+    version: Option<crate::chunk_stream::VersionCommitment>,
+    taken_ms: Option<i64>,
+    filename: &str,
+    mime_type: Option<&str>,
+) -> Result<String, CoreError> {
     if crate::item_id::item_class(item_id)? != crate::item_id::ItemClass::Owner {
         return Err(CoreError::InvalidInput(
             "request row class check: a request row must have an owner item id; foreign items resolve only via L8 or L7"
@@ -85,8 +102,5 @@ pub fn encrypt_name_for_request_rename_with_version(
         ));
     }
     let key = derive_file_key(master_key, item_id.as_bytes());
-    match version {
-        Some(version) => crate::encrypt::encrypt_name_for_version(&key, filename, mime_type, pin, version),
-        None => crate::encrypt::encrypt_name_for(&key, filename, mime_type, pin),
-    }
+    crate::encrypt::seal_name_with_day(&key, filename, mime_type, pin, version, taken_ms)
 }

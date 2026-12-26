@@ -78,6 +78,9 @@ pub struct RequestRenameTarget {
     pub pin: u8,
     pub version_id: Option<Vec<u8>>,
     pub version_counter: Option<u64>,
+    /// The day of the current name, for the rename to keep.
+    #[uniffi(default = None)]
+    pub taken_ms: Option<i64>,
 }
 
 /// A request row with its seal and rename target (task 2275 §15). Carries a
@@ -167,6 +170,7 @@ impl MasterKeyHandle {
                 pin: target.pin().as_u8(),
                 version_id: target.version().map(|version| version.version_id.to_vec()),
                 version_counter: target.version().map(|version| version.counter),
+                taken_ms: target.taken_ms(),
             }),
         })
     }
@@ -242,22 +246,37 @@ impl MasterKeyHandle {
     /// pin; a pin of 0 on a v2 row drops the recorded 2 and turns frame-0
     /// detection back on, so a server can serve the uploader's old no-AAD name
     /// blob under `C` as a one-frame v1 file.
+    ///
+    /// `taken_ms` is the resolver's `RequestRenameTarget.taken_ms`; without it
+    /// the new name has no day.
+    #[uniffi::method(default(taken_ms = None))]
     pub fn seal_request_rename(
         &self,
         item_id: String,
         pin: u8,
         filename: String,
         mime_type: Option<String>,
+        taken_ms: Option<i64>,
     ) -> Result<String, CryptoError> {
         let pin = ExpectedChunkFormat::from_u8(pin)?;
         self.with_key(|mk| {
-            beebeeb_core::rename::encrypt_name_for_request_rename(mk, &item_id, pin, &filename, mime_type.as_deref())
+            beebeeb_core::rename::encrypt_name_for_request_rename_with_day(
+                mk,
+                &item_id,
+                pin,
+                None,
+                taken_ms,
+                &filename,
+                mime_type.as_deref(),
+            )
         })?
         .map_err(CryptoError::from)
     }
 
-    /// Protected request-row rename. The version fields come from the
-    /// resolver's `RequestRenameTarget` and are preserved unchanged.
+    /// Protected request-row rename. The version fields and the day come from
+    /// the resolver's `RequestRenameTarget` and are preserved unchanged.
+    #[allow(clippy::too_many_arguments)]
+    #[uniffi::method(default(taken_ms = None))]
     pub fn seal_request_rename_with_version(
         &self,
         item_id: String,
@@ -266,15 +285,17 @@ impl MasterKeyHandle {
         version_counter: u64,
         filename: String,
         mime_type: Option<String>,
+        taken_ms: Option<i64>,
     ) -> Result<String, CryptoError> {
         let pin = ExpectedChunkFormat::from_u8(pin)?;
         let version = version_commitment_from_parts(version_id, version_counter)?;
         self.with_key(|mk| {
-            beebeeb_core::rename::encrypt_name_for_request_rename_with_version(
+            beebeeb_core::rename::encrypt_name_for_request_rename_with_day(
                 mk,
                 &item_id,
                 pin,
                 Some(version),
+                taken_ms,
                 &filename,
                 mime_type.as_deref(),
             )

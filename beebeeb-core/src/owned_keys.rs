@@ -106,6 +106,7 @@ pub struct WriteTarget {
     key: FileKey,
     pin: ExpectedChunkFormat,
     version: Option<crate::chunk_stream::VersionCommitment>,
+    taken_ms: Option<i64>,
 }
 
 impl WriteTarget {
@@ -114,12 +115,14 @@ impl WriteTarget {
         key: &FileKey,
         pin: ExpectedChunkFormat,
         version: Option<crate::chunk_stream::VersionCommitment>,
+        taken_ms: Option<i64>,
     ) -> Self {
         Self {
             item_id: item_id.to_string(),
             key: FileKey::from_bytes(*key.as_bytes()),
             pin,
             version,
+            taken_ms,
         }
     }
 
@@ -141,6 +144,11 @@ impl WriteTarget {
     /// The current version commitment a rename must preserve.
     pub fn version(&self) -> Option<crate::chunk_stream::VersionCommitment> {
         self.version
+    }
+
+    /// The day of the current record, which every new seal keeps.
+    pub fn taken_ms(&self) -> Option<i64> {
+        self.taken_ms
     }
 }
 
@@ -369,6 +377,7 @@ fn write_target(item_id: &str, key: &FileKey, origin: KeyOrigin, name: &Resolved
             key,
             name.pin(),
             name.metadata().and_then(|metadata| metadata.version),
+            name.metadata().and_then(|metadata| metadata.taken_ms),
         )),
     }
 }
@@ -571,6 +580,7 @@ pub struct RenameTarget {
     origin: KeyOrigin,
     pin: ExpectedChunkFormat,
     version: Option<crate::chunk_stream::VersionCommitment>,
+    taken_ms: Option<i64>,
 }
 
 impl RenameTarget {
@@ -579,12 +589,14 @@ impl RenameTarget {
         origin: KeyOrigin,
         pin: ExpectedChunkFormat,
         version: Option<crate::chunk_stream::VersionCommitment>,
+        taken_ms: Option<i64>,
     ) -> Self {
         Self {
             key: FileKey::from_bytes(*key.as_bytes()),
             origin,
             pin,
             version,
+            taken_ms,
         }
     }
 
@@ -607,6 +619,11 @@ impl RenameTarget {
     /// The current version commitment a rename must preserve.
     pub fn version(&self) -> Option<crate::chunk_stream::VersionCommitment> {
         self.version
+    }
+
+    /// The day of the current record, which every new seal keeps.
+    pub fn taken_ms(&self) -> Option<i64> {
+        self.taken_ms
     }
 }
 
@@ -770,6 +787,7 @@ impl RequestRowKeys {
                 KeyOrigin::Derived,
                 name.chunk_format,
                 name.version,
+                name.taken_ms,
             )),
         };
         Self {

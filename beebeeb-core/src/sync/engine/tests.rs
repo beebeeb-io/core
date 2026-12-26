@@ -99,6 +99,7 @@ fn node(id: Uuid, name: &str, parent: Option<Uuid>, is_folder: bool) -> TreeNode
         preview_format: None,
         preview_px: None,
         preview_sealed: None,
+        taken_ms: None,
     }
 }
 
@@ -671,4 +672,110 @@ fn store_backed_single_op_reads_one_row_in_a_40k_vault() {
     assert_eq!(rows_read.load(Ordering::Relaxed), 1);
     assert_eq!(engine.lookup_node(target).unwrap().unwrap().name, "renamed.txt");
     assert_eq!(rows_read.load(Ordering::Relaxed), 2);
+}
+
+/// 15 June 2025, 15:06:40 UTC.
+const DAY: i64 = 1_750_000_000_000;
+
+fn engine_with_photo(photo: TreeNode) -> SyncEngine {
+    let mut engine = SyncEngine::new("dev-1".into());
+    engine
+        .observe_incomplete_snapshot(IncompleteSnapshot::new(vec![photo]))
+        .unwrap();
+    engine
+}
+
+fn apply_one(engine: &mut SyncEngine, seq_id: i64, op_type: &str, payload: Value) -> Option<SyncEvent> {
+    engine
+        .apply_remote_op(RemoteOp::from_authenticated_session(op(seq_id, op_type, payload)))
+        .unwrap()
+}
+
+#[test]
+fn file_dates_changes_the_dates_and_neither_the_name_nor_updated_at() {
+    let id = Uuid::from_u128(1);
+    let photo = node(id, "a (conflict, device).jpg", None, false);
+    let updated_at = photo.updated_at;
+    let mut engine = engine_with_photo(photo);
+    let payload = json!({
+        "id": id.to_string(), "name_encrypted": "sealed again", "name": "a.jpg", "taken_ms": DAY,
+        "created_at": "2026-02-03T04:05:06Z",
+    });
+
+    let event = apply_one(&mut engine, 1, "file_dates", payload.clone());
+
+    let changed = engine.get_node(id).unwrap().clone();
+    assert!(matches!(event, Some(SyncEvent::FileUpdated { node }) if node == changed));
+    assert_eq!(changed.taken_ms, Some(DAY));
+    assert_eq!(changed.created_at.unwrap().to_rfc3339(), "2026-02-03T04:05:06+00:00");
+    assert_eq!(changed.name_encrypted, "sealed again");
+    assert_eq!(changed.name, "a (conflict, device).jpg");
+    assert_eq!(changed.updated_at, updated_at);
+
+    let mut unknown = payload;
+    unknown["id"] = json!(Uuid::from_u128(2).to_string());
+    assert!(apply_one(&mut engine, 2, "file_dates", unknown).is_none());
+    assert_eq!(engine.tree_size(), 1);
+}
+
+#[test]
+fn file_dates_names_an_item_that_had_no_name() {
+    let id = Uuid::from_u128(1);
+    let mut photo = node(id, "", None, false);
+    photo.name_undecryptable = true;
+    let mut engine = engine_with_photo(photo);
+
+    apply_one(
+        &mut engine,
+        1,
+        "file_dates",
+        json!({"id": id.to_string(), "name_encrypted": "sealed again", "name": "a.jpg", "taken_ms": DAY}),
+    );
+
+    let named = engine.get_node(id).unwrap();
+    assert_eq!((named.name.as_str(), named.name_undecryptable), ("a.jpg", false));
+}
+
+#[test]
+fn an_update_changes_the_day_only_when_it_says_something_about_it() {
+    let id = Uuid::from_u128(1);
+    let mut photo = node(id, "a.jpg", None, false);
+    photo.taken_ms = Some(DAY);
+    let mut engine = engine_with_photo(photo);
+
+    apply_one(
+        &mut engine,
+        1,
+        "file_update",
+        json!({"id": id.to_string(), "has_thumbnail": true}),
+    );
+    let thumbnail = engine.get_node(id).unwrap();
+    assert_eq!(
+        (thumbnail.taken_ms, thumbnail.name_encrypted.as_str()),
+        (Some(DAY), "enc:a.jpg")
+    );
+
+    apply_one(
+        &mut engine,
+        2,
+        "file_update",
+        json!({"id": id.to_string(), "version_number": 2, "name_encrypted": "sealed again", "name": "a.jpg", "taken_ms": null}),
+    );
+    let version = engine.get_node(id).unwrap();
+    assert_eq!(
+        (version.taken_ms, version.name_encrypted.as_str()),
+        (None, "sealed again")
+    );
+}
+
+#[test]
+fn a_stored_node_from_before_the_day_opens_without_one() {
+    let mut photo = node(Uuid::from_u128(1), "a.jpg", None, false);
+    let old = serde_json::to_value(&photo).unwrap();
+    assert!(old.get("taken_ms").is_none());
+    assert_eq!(serde_json::from_value::<TreeNode>(old).unwrap(), photo);
+
+    photo.taken_ms = Some(DAY);
+    let new = serde_json::to_value(&photo).unwrap();
+    assert_eq!(serde_json::from_value::<TreeNode>(new).unwrap(), photo);
 }

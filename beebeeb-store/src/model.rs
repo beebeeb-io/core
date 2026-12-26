@@ -35,6 +35,8 @@ pub struct ListedFacts {
     pub preview_format: Option<String>,
     pub preview_px: Option<i32>,
     pub preview_sealed: Option<String>,
+    /// When the photo or video was taken, from the record that was opened.
+    pub taken_ms: Option<i64>,
 }
 
 /// Files and their bytes in one group of the storage page.

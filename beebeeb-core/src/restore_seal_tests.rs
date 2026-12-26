@@ -1,6 +1,6 @@
 use super::seal_restored_name;
 use crate::chunk_stream::{ExpectedChunkFormat, VersionCommitment};
-use crate::encrypt::{decrypt_name_metadata_with_key, encrypt_name_for, encrypt_name_with_version};
+use crate::encrypt::{add_name_day, decrypt_name_metadata_with_key, encrypt_name_for, encrypt_name_with_version};
 use crate::kdf::{MasterKey, derive_file_key};
 use crate::owned_keys::{ItemKind, WriteTarget, resolve_owned_key};
 
@@ -98,4 +98,22 @@ fn a_listed_name_that_does_not_open_is_an_error_not_skipped() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn the_current_day_is_kept_and_the_restored_one_fills_in() {
+    const DAY: i64 = 1_750_000_000_000;
+    let key = derive_file_key(&mk(), ID.as_bytes());
+    let old = add_name_day(&key, &protected(0xbb, 1), DAY).unwrap();
+    let current = add_name_day(&key, &protected(0xaa, 2), DAY + 86_400_000).unwrap();
+    for (current, day) in [(current, Some(DAY + 86_400_000)), (protected(0xaa, 2), Some(DAY))] {
+        let sealed = seal_restored_name(&target_of(&current), "a.txt", None, &old, &[])
+            .unwrap()
+            .unwrap();
+        assert_eq!(opened(&sealed).taken_ms, day);
+    }
+    let sealed = seal_restored_name(&target_of(&protected(0xaa, 2)), "a.txt", None, &protected(0xbb, 1), &[])
+        .unwrap()
+        .unwrap();
+    assert_eq!(opened(&sealed).taken_ms, None);
 }

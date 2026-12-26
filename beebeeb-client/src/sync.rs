@@ -110,7 +110,10 @@ impl Client {
             return Err(SyncLoopError::InvalidAnswer);
         }
         let generation = self.generation_of(session)?;
-        // A store from before it kept every fact is filled by one walk.
+        // A store from before it kept the day of a photo, or another fact, is filled by one walk.
+        if engine.photo_days_due()? {
+            engine.mark_snapshot_due()?;
+        }
         if engine.snapshot_due()? && !self.walk_waits() {
             self.refresh_sync_snapshot(session, engine).await?;
         }
@@ -402,8 +405,8 @@ fn note_unknown_restore(engine: &mut SyncEngine, operation: &SyncOp) -> Result<b
     Ok(true)
 }
 
-/// Where a busy server did not give the key of the op's item, the name this device has stays when
-/// it is the one of the same sealed name.
+/// Where a busy server did not give the key of the op's item, the name and the day this device has
+/// stay when they are the ones of the same sealed name.
 fn keep_known_names(engine: &SyncEngine, operation: &mut SyncOp, rows: &RowMaterials) -> Result<(), SyncLoopError> {
     let id = operation.payload.get("id").and_then(Value::as_str);
     let Some(id) = id
@@ -420,6 +423,7 @@ fn keep_known_names(engine: &SyncEngine, operation: &mut SyncOp, rows: &RowMater
         if object.get(encrypted).and_then(Value::as_str) == Some(known.name_encrypted.as_str()) {
             object.remove(marker);
             object.insert(plain.into(), Value::String(known.name.clone()));
+            object.insert("taken_ms".into(), Value::from(known.taken_ms));
         }
     }
     Ok(())
@@ -431,13 +435,21 @@ fn keep_known_names(engine: &SyncEngine, operation: &mut SyncOp, rows: &RowMater
 /// in the payload is dropped first; then each sealed name that opens to a
 /// name the portable path rule accepts fills its plaintext field, and every
 /// other one is marked undecryptable, shown as such, without stopping the
-/// sync. A create whose name is not sealed at all is marked too. Local ops
-/// never come through here and keep their own plaintext.
+/// sync. A create whose name is not sealed at all is marked too. The day a
+/// photo was taken comes from the same opened record, as `taken_ms` (`null`:
+/// the record has none), and never from the server. Local ops never come
+/// through here and keep their own plaintext.
 fn open_payload_name(session: &Session, op_type: &str, payload: &mut Value, rows: &RowMaterials) {
     let Some(object) = payload.as_object_mut() else {
         return;
     };
-    for field in ["name", "new_name", "name_undecryptable", "new_name_undecryptable"] {
+    for field in [
+        "name",
+        "new_name",
+        "name_undecryptable",
+        "new_name_undecryptable",
+        "taken_ms",
+    ] {
         object.remove(field);
     }
     let id = object.get("id").and_then(Value::as_str).map(str::to_owned);
@@ -454,8 +466,10 @@ fn open_payload_name(session: &Session, op_type: &str, payload: &mut Value, rows
         {
             Some(metadata) if check_component(&metadata.name, Rules::Portable).is_ok() => {
                 object.insert(plain_field.into(), Value::String(metadata.name));
+                object.insert("taken_ms".into(), Value::from(metadata.taken_ms));
             }
             _ => {
+                object.remove("taken_ms");
                 object.insert(marker.into(), Value::Bool(true));
             }
         }
@@ -547,8 +561,9 @@ fn parent_field(payload: &Value, key: &str) -> Result<Option<Uuid>, SyncLoopErro
 }
 
 impl Client {
-    /// The date a new photo was taken, when the upload sent one, and its preview: a camera roll
-    /// upload's row is older than its op. A row that cannot be read keeps the op's date.
+    /// The server's date of a new photo and its preview: a camera roll upload's row can be older
+    /// than its op. A row that cannot be read keeps the op's date. The day in the file's own record
+    /// (`taken_ms`) is not touched.
     async fn read_media_date(&self, operation: &mut SyncOp) {
         let Some(id) = operation.payload.get("id").and_then(Value::as_str).map(str::to_owned) else {
             return;
@@ -654,6 +669,17 @@ fn name_clash(
             };
             ("new_name", name.to_owned(), node.parent_id, item_kind(node.is_folder))
         }
+        // Only an item without a name takes the one of the op.
+        "file_dates" => {
+            let Some(name) = operation.payload.get("name").and_then(Value::as_str) else {
+                return Ok(None);
+            };
+            let node = id.map(|id| engine.lookup_node(id)).transpose()?.flatten();
+            let Some(node) = node.filter(|node| node.name_undecryptable) else {
+                return Ok(None);
+            };
+            ("name", name.to_owned(), node.parent_id, item_kind(node.is_folder))
+        }
         "file_move" | "folder_move" | "file_restore" => {
             // The server's move and restore carry no name: any name in the
             // payload is not this item's to take.
@@ -721,6 +747,7 @@ fn open_snapshot_nodes(
         {
             node.name = known.name;
             node.mime_type = known.mime_type;
+            node.taken_ms = known.taken_ms;
             node.name_undecryptable = false;
         }
     }
@@ -801,11 +828,11 @@ fn open_snapshot_node(session: &Session, wire: &api::Node, rows: &RowMaterials) 
     let encrypted = field_string(&wire.fields, "name_encrypted").unwrap_or_default();
     // A name that is missing, does not open, or that the portable path rule
     // refuses, is shown as undecryptable; it never stops the snapshot.
-    let (name, mime_type, name_undecryptable) = match open_name_with(session, &wire.id, &encrypted, rows) {
+    let (name, mime_type, taken_ms, name_undecryptable) = match open_name_with(session, &wire.id, &encrypted, rows) {
         Some(metadata) if check_component(&metadata.name, Rules::Portable).is_ok() => {
-            (metadata.name, metadata.mime_type, false)
+            (metadata.name, metadata.mime_type, metadata.taken_ms, false)
         }
-        _ => (String::new(), None, true),
+        _ => (String::new(), None, None, true),
     };
     let size_bytes = wire.fields.get("size_bytes").and_then(Value::as_i64).unwrap_or(0);
     let version_number = wire
@@ -846,6 +873,7 @@ fn open_snapshot_node(session: &Session, wire: &api::Node, rows: &RowMaterials) 
             .and_then(Value::as_i64)
             .and_then(|px| i32::try_from(px).ok()),
         preview_sealed: field_string(&wire.fields, "preview_sealed"),
+        taken_ms,
     })
 }
 
