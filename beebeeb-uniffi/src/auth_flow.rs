@@ -376,6 +376,12 @@ pub fn device_socket_path() -> String {
     af::device::DEVICE_SOCKET_PATH.to_owned()
 }
 
+/// What the device that asks sends on its socket once `DeviceRequestFlow.on_frame` gave `Approved`.
+#[uniffi::export]
+pub fn device_received_frame() -> String {
+    af::device::RECEIVED_FRAME.to_owned()
+}
+
 /// Whether a scanned text is the QR of a device that asks to be signed in, on one of the web app's own
 /// addresses (`https://<host>`, without a slash at the end). A yes opens the page where the code is typed.
 #[uniffi::export]
@@ -421,6 +427,8 @@ impl DeviceRequestFlow {
         })
     }
 
+    /// The first frame on every socket of this request. When a socket closes before an answer, open a new one
+    /// and send this again from the same object: the request goes on. Never log it.
     pub fn init_frame(
         &self,
         device_name: Option<String>,
@@ -437,6 +445,7 @@ impl DeviceRequestFlow {
         self.inner.lock().map(|r| r.init_frame(&facts)).unwrap_or_default()
     }
 
+    /// `Waiting` can come again on a new socket, with the same code or another: show the one it gives.
     pub fn on_frame(&self, text: String) -> Result<DeviceRequestEventFfi, AuthFlowFfiError> {
         let mut guard = self.inner.lock().map_err(|_| wrong_state())?;
         Ok(match guard.on_frame(&text)? {

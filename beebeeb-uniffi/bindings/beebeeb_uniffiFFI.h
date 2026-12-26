@@ -4803,6 +4803,12 @@ RustBuffer uniffi_beebeeb_uniffi_fn_func_archive_text(RustBuffer key, RustBuffer
 int8_t uniffi_beebeeb_uniffi_fn_func_auth_can_submit(RustBuffer email, uint32_t password_len, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DEVICE_RECEIVED_FRAME
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DEVICE_RECEIVED_FRAME
+RustBuffer uniffi_beebeeb_uniffi_fn_func_device_received_frame(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DEVICE_SOCKET_PATH
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DEVICE_SOCKET_PATH
 RustBuffer uniffi_beebeeb_uniffi_fn_func_device_socket_path(RustCallStatus *_Nonnull out_status
@@ -5860,6 +5866,12 @@ uint16_t uniffi_beebeeb_uniffi_checksum_func_archive_text(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_AUTH_CAN_SUBMIT
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_AUTH_CAN_SUBMIT
 uint16_t uniffi_beebeeb_uniffi_checksum_func_auth_can_submit(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DEVICE_RECEIVED_FRAME
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DEVICE_RECEIVED_FRAME
+uint16_t uniffi_beebeeb_uniffi_checksum_func_device_received_frame(void
     
 );
 #endif

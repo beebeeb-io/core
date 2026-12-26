@@ -43,6 +43,8 @@ pub const PUBKEY_PATH: &str = "/api/v1/auth/cli-pubkey";
 pub const CLAIM_PATH: &str = "/api/v1/auth/cli-session";
 pub const RELAY_PATH: &str = "/api/v1/auth/cli-authorize";
 pub const DENY_PATH: &str = "/api/v1/auth/cli-deny";
+/// What the requesting device sends once the keys have arrived.
+pub const RECEIVED_FRAME: &str = r#"{"received":true}"#;
 /// The page of the web app that the QR of a waiting device points to (`verification_uri`).
 const APPROVE_PAGE_PATH: &str = "/cli-auth";
 
@@ -139,9 +141,15 @@ pub enum DeviceRequestEvent {
 
 /// One request to be signed in by another device. Holds the ephemeral key; a new request
 /// (Ask again, Get a new code) is a new `DeviceRequest`.
+///
+/// When its socket closes before an answer, the same request goes on over a new one: open it, send
+/// [`init_frame`](Self::init_frame) again and read on. The server answers with the code that stands, or with
+/// a new one when that is over. The key stays the same all the while.
 pub struct DeviceRequest {
     key: CliEphemeralKey,
     user_code: Option<String>,
+    /// Shows the server that a new line belongs to this request. A secret of this device.
+    resume_token: Option<Zeroizing<String>>,
     finished: bool,
 }
 
@@ -156,35 +164,45 @@ impl DeviceRequest {
         Self {
             key: CliEphemeralKey::generate(),
             user_code: None,
+            resume_token: None,
             finished: false,
         }
     }
 
-    /// The first frame to send on the socket.
+    /// The first frame to send on every socket of this request. Never log it: it can carry the resume token.
     pub fn init_frame(&self, facts: &DeviceFacts) -> String {
         let mut frame = json!({
             "ecdh_public_key_b64": b64().encode(self.key.public_key_bytes()),
             "client": facts.client,
             "client_version": facts.client_version,
             "os": facts.os,
+            "resumable": true,
         });
         if let Some(name) = facts.device_name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
             frame["device_name"] = json!(name);
         }
-        frame.to_string()
+        if let (Some(code), Some(token)) = (&self.user_code, &self.resume_token) {
+            frame["resume"] = json!({ "user_code": code, "token": token.as_str() });
+        }
+        let text = frame.to_string();
+        if let Some(serde_json::Value::String(token)) = frame.pointer_mut("/resume/token") {
+            token.zeroize();
+        }
+        text
     }
 
-    /// The code the server issued, once it has.
+    /// The code the server issued last, once it has.
     pub fn user_code(&self) -> Option<&str> {
         self.user_code.as_deref()
     }
 
-    /// Interpret one text frame from the server.
+    /// Interpret one text frame from the server. A frame with a code is `Waiting`, on every socket: show the
+    /// code it gives, which can be another than before. After `Approved` send [`RECEIVED_FRAME`].
     pub fn on_frame(&mut self, text: &str) -> Result<DeviceRequestEvent, AuthFlowError> {
         if self.finished {
             return Err(AuthFlowError::WrongState);
         }
-        let v: serde_json::Value =
+        let mut v: serde_json::Value =
             serde_json::from_str(text).map_err(|_| AuthFlowError::Protocol("frame is not json"))?;
         if let Some(err) = v.get("error").and_then(|e| e.as_str()) {
             self.finished = true;
@@ -194,11 +212,12 @@ impl DeviceRequest {
                 _ => AuthFlowError::Protocol("server refused the request"),
             });
         }
-        if self.user_code.is_none() {
+        if v.get("user_code").is_some() {
+            let resume_token = take_resume_token(&mut v);
             let code = v
                 .get("user_code")
                 .and_then(|c| c.as_str())
-                .ok_or(AuthFlowError::Protocol("missing user_code"))?;
+                .ok_or(AuthFlowError::Protocol("malformed user_code"))?;
             let code = normalize_device_code(code).ok_or(AuthFlowError::Protocol("malformed user_code"))?;
             let uri = v
                 .get("verification_uri")
@@ -207,11 +226,18 @@ impl DeviceRequest {
                 .to_owned();
             let expires_in = v.get("expires_in").and_then(|c| c.as_u64()).unwrap_or(300);
             self.user_code = Some(code.clone());
+            self.resume_token = resume_token;
             return Ok(DeviceRequestEvent::Waiting {
                 user_code: code,
                 verification_uri: uri,
                 expires_in,
             });
+        }
+        if self.user_code.is_none() {
+            return Err(AuthFlowError::Protocol("missing user_code"));
+        }
+        if v.get("nonce_b64").is_none() {
+            return Err(AuthFlowError::Protocol("unknown frame"));
         }
         self.finished = true;
         let field = |k: &'static str| v.get(k).and_then(|x| x.as_str()).ok_or(AuthFlowError::KeysDidNotArrive);
@@ -226,6 +252,16 @@ impl DeviceRequest {
         let approved_by = v.get("approved_by").and_then(|n| n.as_str()).and_then(shown_name);
         parse_credentials(&plain, approved_by)
     }
+}
+
+/// The resume token of a frame, taken out of it. `None` when it is not 32 bytes as base64url without padding.
+fn take_resume_token(frame: &mut serde_json::Value) -> Option<Zeroizing<String>> {
+    let serde_json::Value::String(token) = frame.get_mut("resume_token")?.take() else {
+        return None;
+    };
+    let token = Zeroizing::new(token);
+    let base64url = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
+    (token.len() == 43 && token.bytes().all(base64url)).then_some(token)
 }
 
 /// A device name as it may be shown: no control or invisible characters, at most 64 characters. `None` when

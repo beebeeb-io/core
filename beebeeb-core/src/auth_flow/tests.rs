@@ -14,6 +14,8 @@ use super::step_up::{StepUp, StepUpPurpose, StepUpStep};
 use super::*;
 use crate::opaque_protocol as op;
 
+#[path = "device_resume_tests.rs"]
+mod device_resume_tests;
 #[path = "key_copy_tests.rs"]
 mod key_copy_tests;
 

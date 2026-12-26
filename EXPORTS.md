@@ -1148,6 +1148,8 @@ New, keys:
 New, signing in and approving:
 - `PasskeyStepUpFlow`, `take_confirm_token`, `attach_confirm_token_to`, `auth_can_submit`
 - `device_socket_path`, `is_device_request_qr`, `masked_address`, `ApprovalFlow.on_unanswered`
+- `device_received_frame` (wasm `AuthDeviceRequest.receivedFrame()`): send it once `DeviceRequestFlow.on_frame` gave `Approved`.
+  A `DeviceRequestFlow` goes on over a new socket: send `init_frame` again from the same object; `Waiting` can come more than once
 - `passkey_assertion_options_json`, `passkey_assertion_finish_from_json`, `passkey_open_from_json`, `session_answer_meaning`
 
 New, sign-up and recovery:
