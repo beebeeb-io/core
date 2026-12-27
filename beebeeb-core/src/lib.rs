@@ -29,6 +29,7 @@ mod invisible;
 pub mod item_id;
 pub mod kdf;
 pub mod key_entry;
+pub mod key_links;
 pub mod key_owner;
 pub mod key_proof;
 #[cfg(test)]
@@ -51,6 +52,7 @@ pub mod path_safety;
 pub mod pdf;
 pub mod photo_days;
 pub mod photo_preview;
+pub mod piece_seal;
 pub mod product_keys;
 pub mod recovery;
 pub mod recovery_flow;

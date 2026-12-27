@@ -51,6 +51,8 @@ pub mod downloads;
 pub mod file_provider;
 #[cfg(feature = "files")]
 pub mod files;
+#[cfg(all(feature = "shares", feature = "downloads", feature = "store"))]
+pub mod key_links;
 #[cfg(feature = "store")]
 pub mod photo_dates;
 #[cfg(all(

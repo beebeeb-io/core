@@ -23,8 +23,8 @@ use std::path::{Path, PathBuf};
 
 use crate::{
     app_pin, backup, chunk_stream, cli_auth, client_meta, device_link, device_seal, encrypt, file_request,
-    folder_digest, folder_key, item_id, kdf, key_entry, key_proof, local_seal, pair_kdf, passkey, passkey_seal,
-    password_wrap, photo_days, photo_preview, product_keys, recovery, screen_lock, transfer,
+    folder_digest, folder_key, item_id, kdf, key_entry, key_links, key_proof, local_seal, pair_kdf, passkey,
+    passkey_seal, password_wrap, photo_days, photo_preview, piece_seal, product_keys, recovery, screen_lock, transfer,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -209,6 +209,37 @@ const LABELS: &[Label] = &[
         encrypt::NOTE_KEY_INFO,
         Slot::Info,
         "per-file key",
+    ),
+    // piece_seal, key_links
+    label(
+        "piece_seal::DERIVED_FOLDER_ID_INFO",
+        piece_seal::DERIVED_FOLDER_ID_INFO,
+        Slot::InfoWithId,
+        "master key; || what the folder is for; the output is a folder id, never a key",
+    ),
+    label(
+        "key_links::LABEL_INFO",
+        key_links::LABEL_INFO,
+        Slot::Info,
+        "master key; || 0x00 || link id is also the AAD under the key it gives",
+    ),
+    label(
+        "key_links::RECEIVED_INFO",
+        key_links::RECEIVED_INFO,
+        Slot::Info,
+        "master key; || 0x00 || row id is also the AAD under the seal key of the list",
+    ),
+    label(
+        "key_links::RECEIVED_SEAL_INFO",
+        key_links::RECEIVED_SEAL_INFO,
+        Slot::Info,
+        "list key",
+    ),
+    label(
+        "key_links::RECEIVED_ID_INFO",
+        key_links::RECEIVED_ID_INFO,
+        Slot::Info,
+        "list key; the output is an HMAC key",
     ),
     // photo_preview
     label(
@@ -680,6 +711,18 @@ const CROSS_SLOT_PREFIX_PAIRS: &[(&str, &str, &str)] = &[
          that derives that subkey from the per-file key (see the_chunk_v2_domain_and_key_info_are_different_key_types)",
     ),
     (
+        "key_links::RECEIVED_INFO",
+        "key_links::RECEIVED_SEAL_INFO",
+        "both are whole HKDF infos without caller bytes, under different keys: the shorter gives the list key from the \
+         master key, the longer the seal key from the list key; as associated data the shorter goes on with 0x00",
+    ),
+    (
+        "key_links::RECEIVED_INFO",
+        "key_links::RECEIVED_ID_INFO",
+        "both are whole HKDF infos without caller bytes, under different keys: the shorter gives the list key from the \
+         master key, the longer the HMAC key of the row ids from the list key",
+    ),
+    (
         "client_meta::AAD_DOMAIN",
         "client_meta::CLIENT_META_KEY_INFO",
         "the domain is only AES-GCM associated data under the client-meta key; the key info is only the HKDF info \
@@ -772,7 +815,7 @@ fn find(name: &str) -> &'static Label {
 
 #[test]
 fn every_label_is_distinct_and_no_id_carrying_info_is_a_prefix_of_another_info() {
-    assert_eq!(LABELS.len(), 91, "a label was added or removed: review the slot rules");
+    assert_eq!(LABELS.len(), 96, "a label was added or removed: review the slot rules");
     for (i, a) in LABELS.iter().enumerate() {
         assert!(!a.with.is_empty());
         for b in &LABELS[i + 1..] {
