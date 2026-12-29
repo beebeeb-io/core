@@ -67,8 +67,7 @@ pub(crate) fn sniff(bytes: &[u8]) -> bool {
     }
     let open = export
         .entries
-        .and_then(|entries| entries.into_iter().next())
-        .is_some_and(|entry| entry.content.is_some());
+        .is_some_and(|entries| entries.first().is_none_or(|entry| entry.content.is_some()));
     let locked = !export.salt.as_str().is_empty() && !export.content.as_str().is_empty();
     open || locked
 }
