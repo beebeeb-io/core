@@ -2,11 +2,16 @@
 //! The format is found by looking at the content, never by the name of the file.
 
 mod aegis;
+mod andotp;
 mod apply;
+mod bitwarden;
 mod ente;
+mod freeotp;
 pub(crate) mod google;
 mod plain;
+mod proton;
 mod raivo;
+mod stratum;
 mod twofas;
 
 use std::fmt;
@@ -31,10 +36,16 @@ pub enum Source {
     Raivo,
     PlainLinks,
     BeebeebBackup,
+    ProtonAuthenticator,
+    Bitwarden,
+    Stratum,
+    AndOtp,
+    FreeOtp,
 }
 
 /// The apps in the order of the import screen.
 pub fn sources() -> Vec<Source> {
+    // The rows of the import page. A file of the five other apps is recognised at every row.
     vec![
         Source::GoogleAuthenticator,
         Source::Aegis,
@@ -260,11 +271,16 @@ pub fn read_file(_file_name: &str, bytes: &[u8], password: Option<&str>) -> Resu
     type Sniff = fn(&[u8]) -> bool;
     type Read = fn(&[u8], Option<&str>) -> Result<Parsed, OtpError>;
     // The narrow ones first: Ente's list also is a list of links, and that is last.
-    const READERS: [(Source, Sniff, Read); 7] = [
+    const READERS: [(Source, Sniff, Read); 12] = [
         (Source::BeebeebBackup, backup::sniff, backup::read),
+        (Source::Stratum, stratum::sniff, stratum::read),
         (Source::Aegis, aegis::sniff, aegis::read),
         (Source::TwoFas, twofas::sniff, twofas::read),
         (Source::Raivo, raivo::sniff, raivo::read),
+        (Source::ProtonAuthenticator, proton::sniff, proton::read),
+        (Source::Bitwarden, bitwarden::sniff, bitwarden::read),
+        (Source::FreeOtp, freeotp::sniff, freeotp::read),
+        (Source::AndOtp, andotp::sniff, andotp::read),
         (Source::GoogleAuthenticator, google::sniff, google::read),
         (Source::EnteAuth, ente::sniff, ente::read),
         (Source::PlainLinks, plain::sniff, plain::read),
@@ -280,6 +296,9 @@ pub fn read_file(_file_name: &str, bytes: &[u8], password: Option<&str>) -> Resu
         if sniff(bytes) {
             return OtpImport::new(source, read(bytes, password)?);
         }
+    }
+    if andotp::could_be_locked(bytes) {
+        return OtpImport::new(Source::AndOtp, andotp::read_locked(bytes, password)?);
     }
     Err(OtpError::NotRecognized)
 }

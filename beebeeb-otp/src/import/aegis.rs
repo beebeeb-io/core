@@ -12,6 +12,7 @@ use std::str::FromStr;
 
 use aes_gcm::aead::{AeadInPlace, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce, Tag};
+use argon2::{Algorithm, Argon2, Block, Params, Version};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD_PAD_INDIFFERENT as BASE64;
 use serde::de::{self, DeserializeOwned, IgnoredAny, MapAccess, SeqAccess, Visitor};
@@ -461,13 +462,73 @@ fn from_hex(text: &str) -> Result<Vec<u8>, OtpError> {
 
 /// AES-256-GCM. `WrongPassword` when the key does not open it, `Damaged` when a part has the wrong length.
 pub(super) fn open_gcm(key: &[u8], nonce: &[u8], sealed: Vec<u8>, tag: &[u8]) -> Result<Zeroizing<Vec<u8>>, OtpError> {
+    open_gcm_with(key, nonce, &[], sealed, tag)
+}
+
+/// AES-256-GCM with associated data. `WrongPassword` when the key does not open it, `Damaged` when a part has the wrong
+/// length.
+pub(super) fn open_gcm_with(
+    key: &[u8],
+    nonce: &[u8],
+    aad: &[u8],
+    sealed: Vec<u8>,
+    tag: &[u8],
+) -> Result<Zeroizing<Vec<u8>>, OtpError> {
     let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| OtpError::Damaged)?;
     if nonce.len() != 12 || tag.len() != 16 {
         return Err(OtpError::Damaged);
     }
     let mut text = Zeroizing::new(sealed);
     cipher
-        .decrypt_in_place_detached(Nonce::from_slice(nonce), &[], text.as_mut_slice(), Tag::from_slice(tag))
+        .decrypt_in_place_detached(Nonce::from_slice(nonce), aad, text.as_mut_slice(), Tag::from_slice(tag))
         .map_err(|_| OtpError::WrongPassword)?;
     Ok(text)
+}
+
+/// Argon2id, as libsodium's `crypto_pwhash`: `kib` KiB of memory, `rounds` passes and `lanes` lanes. A phone that cannot
+/// hold the memory gets `internal("memory")` instead of a crash; when the numbers or the salt do not fit: `Damaged`.
+pub(super) fn argon2id(
+    password: &[u8],
+    salt: &[u8],
+    kib: u32,
+    rounds: u32,
+    lanes: u32,
+) -> Result<Zeroizing<[u8; 32]>, OtpError> {
+    let params = Params::new(kib, rounds, lanes, Some(32)).map_err(|_| OtpError::Damaged)?;
+    let bytes = u64::from(kib) * 1024;
+    if !phone_can_hold(bytes) {
+        return Err(OtpError::internal("memory"));
+    }
+    // Reserved by hand: a phone that cannot give this much must get an answer, not a crash.
+    let count = params.block_count();
+    let mut blocks: Zeroizing<Vec<Block>> = Zeroizing::new(Vec::new());
+    blocks
+        .try_reserve_exact(count)
+        .map_err(|_| OtpError::internal("memory"))?;
+    blocks.resize(count, Block::new());
+
+    let mut key = Zeroizing::new([0u8; 32]);
+    Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+        .hash_password_into_with_memory(password, salt, key.as_mut_slice(), blocks.as_mut_slice())
+        .map_err(|_| OtpError::Damaged)?;
+    Ok(key)
+}
+
+/// Android promises memory it does not have and ends the app once it is used, so a reservation says nothing there.
+/// More than half of what the phone has is too much. When the phone does not say what it has, we try.
+#[cfg(target_os = "android")]
+fn phone_can_hold(bytes: u64) -> bool {
+    let Ok(text) = std::fs::read_to_string("/proc/meminfo") else {
+        return true;
+    };
+    let total_kib = text.lines().find_map(|line| {
+        let total = line.strip_prefix("MemTotal:")?.trim().strip_suffix("kB")?;
+        total.trim().parse::<u64>().ok()
+    });
+    total_kib.is_none_or(|kib| bytes / 1024 <= kib / 2)
+}
+
+#[cfg(not(target_os = "android"))]
+fn phone_can_hold(_bytes: u64) -> bool {
+    true
 }

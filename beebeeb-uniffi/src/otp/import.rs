@@ -163,6 +163,11 @@ pub enum OtpSource {
     Raivo,
     PlainLinks,
     BeebeebBackup,
+    ProtonAuthenticator,
+    Bitwarden,
+    Stratum,
+    AndOtp,
+    FreeOtp,
 }
 
 impl From<otp::OtpSource> for OtpSource {
@@ -175,6 +180,11 @@ impl From<otp::OtpSource> for OtpSource {
             otp::OtpSource::Raivo => Self::Raivo,
             otp::OtpSource::PlainLinks => Self::PlainLinks,
             otp::OtpSource::BeebeebBackup => Self::BeebeebBackup,
+            otp::OtpSource::ProtonAuthenticator => Self::ProtonAuthenticator,
+            otp::OtpSource::Bitwarden => Self::Bitwarden,
+            otp::OtpSource::Stratum => Self::Stratum,
+            otp::OtpSource::AndOtp => Self::AndOtp,
+            otp::OtpSource::FreeOtp => Self::FreeOtp,
         }
     }
 }

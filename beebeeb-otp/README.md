@@ -68,7 +68,10 @@ fn otp_start_over(path: String, key: Vec<u8>, device_id: String, keep_old: bool)
     // key, and for NewerVersion.
     // For a backup file: only after otp_read_file accepted its password.
 
-enum OtpSource { GoogleAuthenticator, Aegis, TwoFas, EnteAuth, Raivo, PlainLinks, BeebeebBackup }
+enum OtpSource { GoogleAuthenticator, Aegis, TwoFas, EnteAuth, Raivo, PlainLinks, BeebeebBackup,
+                 ProtonAuthenticator, Bitwarden, Stratum, AndOtp, FreeOtp }
+    // otp_import_sources: the seven rows of the import screen. A file of the other five is recognised at every row,
+    // and source() tells which one it was.
 struct OtpPasswordCheck { ok: bool, strength: u8 /* 0 to 4 */, min_length: u32 }
 ```
 
