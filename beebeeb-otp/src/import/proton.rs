@@ -5,7 +5,6 @@
 //! `content` is a nonce, the sealed text of the same export and its tag, with AES-256-GCM.
 
 use serde::Deserialize;
-use serde::de::IgnoredAny;
 use zeroize::Zeroizing;
 
 use super::aegis::{
