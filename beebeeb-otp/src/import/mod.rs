@@ -46,17 +46,22 @@ pub enum Source {
     FreeOtp,
 }
 
-/// The apps in the order of the import screen.
+/// The apps in the order of the import screen. The first seven are the rows above the heading "More apps"; the rest
+/// stand under it. A file of any of them is recognised at every row.
 pub fn sources() -> Vec<Source> {
-    // The rows of the import page. A file of the five other apps is recognised at every row.
     vec![
         Source::GoogleAuthenticator,
         Source::Aegis,
         Source::TwoFas,
         Source::EnteAuth,
-        Source::Raivo,
+        Source::ProtonAuthenticator,
         Source::PlainLinks,
         Source::BeebeebBackup,
+        Source::Bitwarden,
+        Source::Raivo,
+        Source::Stratum,
+        Source::AndOtp,
+        Source::FreeOtp,
     ]
 }
 
