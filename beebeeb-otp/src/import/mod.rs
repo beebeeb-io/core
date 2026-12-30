@@ -14,12 +14,15 @@ mod raivo;
 mod stratum;
 mod twofas;
 
+use std::collections::HashSet;
 use std::fmt;
 
 use zeroize::Zeroizing;
 
 use crate::item::{Bytes, Extra, GroupBody, OtpDetails, OtpEarlier, OtpOptions, TextTimes, clean_line, clean_note};
 use crate::{OtpError, backup};
+
+pub(crate) use aegis::phone_can_hold;
 
 /// The largest file that is looked at.
 pub const MAX_FILE_BYTES: usize = 32 * 1024 * 1024;
@@ -78,8 +81,9 @@ pub struct Skipped {
 
 impl Skipped {
     pub(crate) fn new(name: &str, reason: SkipReason) -> Self {
+        let name = clean_line(name);
         Self {
-            name: clean_line(name),
+            name: if name.is_empty() { UNNAMED.to_owned() } else { name },
             reason,
         }
     }
@@ -165,9 +169,10 @@ impl OtpImport {
                 None => clean.codes.push(code),
             }
         }
+        let mut groups: HashSet<String> = HashSet::new();
         for name in parsed.group_order {
             let name = clean_line(&name);
-            if !name.is_empty() && !clean.group_order.contains(&name) {
+            if !name.is_empty() && groups.insert(name.clone()) {
                 clean.group_order.push(name);
             }
         }
@@ -268,6 +273,26 @@ pub struct ImportReport {
 /// Reads an export of any app we know, or our own backup file. The name of the file decides nothing.
 /// `NeedsPassword` when it is locked and there is no password; an empty one counts as none.
 pub fn read_file(_file_name: &str, bytes: &[u8], password: Option<&str>) -> Result<OtpImport, OtpError> {
+    if bytes.len() > MAX_FILE_BYTES {
+        return Err(OtpError::TooLarge);
+    }
+    let text = from_utf16(bytes);
+    let bytes = text.as_ref().map_or(bytes, |text| text.as_bytes());
+    if bytes.len() > MAX_FILE_BYTES {
+        return Err(OtpError::TooLarge);
+    }
+    let password = password.filter(|password| !password.is_empty());
+    if let Some(source) = read_file_without_locked(bytes, password)? {
+        return Ok(source);
+    }
+    if andotp::could_be_locked(bytes) {
+        return OtpImport::new(Source::AndOtp, andotp::read_locked(bytes, password)?);
+    }
+    Err(OtpError::NotRecognized)
+}
+
+/// What one of the plain readers takes the file for, or `None` when none of them does.
+fn read_file_without_locked(bytes: &[u8], password: Option<&str>) -> Result<Option<OtpImport>, OtpError> {
     type Sniff = fn(&[u8]) -> bool;
     type Read = fn(&[u8], Option<&str>) -> Result<Parsed, OtpError>;
     // The narrow ones first: Ente's list also is a list of links, and that is last.
@@ -285,22 +310,12 @@ pub fn read_file(_file_name: &str, bytes: &[u8], password: Option<&str>) -> Resu
         (Source::EnteAuth, ente::sniff, ente::read),
         (Source::PlainLinks, plain::sniff, plain::read),
     ];
-
-    if bytes.len() > MAX_FILE_BYTES {
-        return Err(OtpError::TooLarge);
-    }
-    let text = from_utf16(bytes);
-    let bytes = text.as_ref().map_or(bytes, |text| text.as_bytes());
-    let password = password.filter(|password| !password.is_empty());
     for (source, sniff, read) in READERS {
         if sniff(bytes) {
-            return OtpImport::new(source, read(bytes, password)?);
+            return OtpImport::new(source, read(bytes, password)?).map(Some);
         }
     }
-    if andotp::could_be_locked(bytes) {
-        return OtpImport::new(Source::AndOtp, andotp::read_locked(bytes, password)?);
-    }
-    Err(OtpError::NotRecognized)
+    Ok(None)
 }
 
 /// Some programs on Windows save a text as UTF-16, which starts with a mark of two bytes. `None` for any other file.

@@ -7,6 +7,8 @@
 //! Older versions of andOTP wrote no issuer: the issuer and the account then stand together in the label, with
 //! ` - ` between them.
 
+use std::collections::HashSet;
+
 use pbkdf2::pbkdf2_hmac;
 use serde::Deserialize;
 use sha1::Sha1;
@@ -96,9 +98,10 @@ fn looks_like_text(bytes: &[u8]) -> bool {
 
 fn collect(entries: &[Entry]) -> Parsed {
     let mut parsed = Parsed::default();
+    let mut groups: HashSet<String> = HashSet::new();
     for entry in entries {
         let label = entry.label.as_str();
-        let (service, account) = match entry.issuer.as_ref().map(Text::as_str) {
+        let (service, account) = match entry.issuer.as_ref().map(Text::as_str).filter(|issuer| !issuer.is_empty()) {
             Some(issuer) => (issuer, label),
             None => match label.split_once(" - ") {
                 Some((issuer, account)) => (issuer.trim(), account.trim()),
@@ -108,12 +111,10 @@ fn collect(entries: &[Entry]) -> Parsed {
         let group = entry
             .tags
             .as_ref()
-            .and_then(|tags| tags.first())
-            .map(Text::as_str)
-            .filter(|name| !name.is_empty())
+            .and_then(|tags| tags.iter().map(Text::as_str).find(|name| !name.is_empty()))
             .map(ToOwned::to_owned);
         if let Some(name) = &group
-            && !parsed.group_order.contains(name)
+            && groups.insert(name.clone())
         {
             parsed.group_order.push(name.clone());
         }
@@ -132,4 +133,39 @@ fn collect(entries: &[Entry]) -> Parsed {
         .add_to(&mut parsed);
     }
     parsed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every export of another app, whole and cut short, is never taken for a locked export of andOTP.
+    #[test]
+    fn another_apps_file_is_not_taken_for_a_locked_andotp_export() {
+        let samples: [(&str, &[u8]); 16] = [
+            ("google", include_bytes!("../../tests/exports/google.txt")),
+            ("aegis.json", include_bytes!("../../tests/exports/aegis.json")),
+            ("aegis-locked.json", include_bytes!("../../tests/exports/aegis-locked.json")),
+            ("2fas.2fas", include_bytes!("../../tests/exports/2fas.2fas")),
+            ("2fas-locked.2fas", include_bytes!("../../tests/exports/2fas-locked.2fas")),
+            ("raivo-otp-export.json", include_bytes!("../../tests/exports/raivo-otp-export.json")),
+            ("proton.json", include_bytes!("../../tests/exports/proton.json")),
+            ("proton-locked.json", include_bytes!("../../tests/exports/proton-locked.json")),
+            ("bitwarden.json", include_bytes!("../../tests/exports/bitwarden.json")),
+            ("bitwarden.csv", include_bytes!("../../tests/exports/bitwarden.csv")),
+            ("freeotp.json", include_bytes!("../../tests/exports/freeotp.json")),
+            ("andotp.json", include_bytes!("../../tests/exports/andotp.json")),
+            ("stratum.json", include_bytes!("../../tests/exports/stratum.json")),
+            ("stratum-locked.stratum", include_bytes!("../../tests/exports/stratum-locked.stratum")),
+            ("ente.txt", include_bytes!("../../tests/exports/ente.txt")),
+            ("links.txt", include_bytes!("../../tests/exports/links.txt")),
+        ];
+        for (name, bytes) in samples {
+            assert!(!could_be_locked(bytes), "{name}");
+            for tenth in 0..=10 {
+                let cut = bytes.len() * tenth / 10;
+                assert!(!could_be_locked(&bytes[..cut]), "{name} cut at {tenth}/10");
+            }
+        }
+    }
 }
