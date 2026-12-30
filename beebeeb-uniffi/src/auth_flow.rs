@@ -542,6 +542,13 @@ impl ApprovalFlow {
         self.approver.lock().is_ok_and(|a| a.code_matches(&typed))
     }
 
+    /// The email of the account that approves, before `approve`. It reaches the new device inside the sealed
+    /// payload; `bb` refuses a sign-in without it.
+    pub fn set_account_email(&self, email: String) -> Result<(), AuthFlowFfiError> {
+        let mut approver = self.approver.lock().map_err(|_| wrong_state())?;
+        Ok(approver.set_account_email(&email)?)
+    }
+
     /// Approve after the app's own biometric prompt: step-up, claim, relay. After an error from here, or from
     /// `on_response` before the claim was sent, call it again or `deny`; an approval that is over answers
     /// `wrong_state`.

@@ -1750,6 +1750,8 @@ external fun uniffi_beebeeb_uniffi_checksum_method_approvalflow_on_response(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_approvalflow_on_unanswered(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_approvalflow_set_account_email(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_approvalflow_start(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_devicerequestflow_init_frame(
@@ -3275,6 +3277,8 @@ external fun uniffi_beebeeb_uniffi_fn_method_approvalflow_on_lookup_response(`pt
 external fun uniffi_beebeeb_uniffi_fn_method_approvalflow_on_response(`ptr`: Long,`response`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_approvalflow_on_unanswered(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_beebeeb_uniffi_fn_method_approvalflow_set_account_email(`ptr`: Long,`email`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 external fun uniffi_beebeeb_uniffi_fn_method_approvalflow_start(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -5788,6 +5792,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_approvalflow_on_unanswered() != 1168.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_approvalflow_set_account_email() != 56882.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_approvalflow_start() != 54742.toShort()) {
@@ -9491,6 +9498,12 @@ public interface ApprovalFlowInterface {
      */
     fun `onUnanswered`()
     
+    /**
+     * The email of the account that approves, before `approve`. It reaches the new device inside the sealed
+     * payload; `bb` refuses a sign-in without it.
+     */
+    fun `setAccountEmail`(`email`: kotlin.String)
+    
     fun `start`(): AuthHttpRequest
     
     companion object
@@ -9712,6 +9725,23 @@ open class ApprovalFlow: Disposable, AutoCloseable, ApprovalFlowInterface
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_approvalflow_on_unanswered(
         it,
         _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * The email of the account that approves, before `approve`. It reaches the new device inside the sealed
+     * payload; `bb` refuses a sign-in without it.
+     */
+    @Throws(AuthFlowFfiException::class)override fun `setAccountEmail`(`email`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(AuthFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_approvalflow_set_account_email(
+        it,
+        FfiConverterString.lower(`email`),_status)
 }
     }
     

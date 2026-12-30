@@ -15,7 +15,7 @@
 //!                                  encrypted_payload_b64, browser_ecdh_public_b64}
 //! ```
 //!
-//! The payload `{session_token, master_key_b64}` is sealed to the requester's key with
+//! The payload `{session_token, master_key_b64, email}` is sealed to the requester's key with
 //! [`crate::cli_auth::encrypt_for_requester`]; the server relays ciphertext only. Every secret
 //! in transit (password, confirm token, the new session token, the master key, the plaintext
 //! payload) is `Zeroizing`. A native user-verification prompt before [`PendingApproval::approve`]
@@ -79,11 +79,14 @@ pub fn masked_address(address: &str) -> String {
     }
 }
 
-/// The approval payload `{session_token, master_key_b64}`, borrowed fields only.
+/// The approval payload `{session_token, master_key_b64, email}`, borrowed fields only. `bb` refuses a payload
+/// without the email; the field is left out only when the approving app did not name its account.
 #[derive(serde::Serialize)]
 struct ApprovalPayload<'a> {
     session_token: &'a str,
     master_key_b64: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    email: Option<&'a str>,
 }
 
 /// Serializes the approval payload straight into one pre-sized wiped buffer: no intermediate
@@ -92,14 +95,16 @@ struct ApprovalPayload<'a> {
 pub(crate) fn approval_plaintext(
     session_token: &str,
     master_key: &[u8; 32],
+    email: Option<&str>,
 ) -> Result<Zeroizing<Vec<u8>>, AuthFlowError> {
     let master_b64 = Zeroizing::new(b64().encode(master_key));
     // JSON escaping can at most sextuple a byte (`\u00XX`); keys and punctuation are fixed.
-    let cap = 64 + 6 * session_token.len() + master_b64.len();
+    let cap = 64 + 6 * session_token.len() + master_b64.len() + 6 * email.map_or(0, str::len);
     let mut buf = Zeroizing::new(Vec::with_capacity(cap));
     let payload = ApprovalPayload {
         session_token,
         master_key_b64: master_b64.as_str(),
+        email,
     };
     serde_json::to_writer(&mut *buf, &payload).map_err(|_| AuthFlowError::Protocol("approval payload"))?;
     Ok(buf)
@@ -399,6 +404,7 @@ impl ApprovalLookup {
             code: self.code,
             requester_public,
             facts,
+            account_email: None,
         })
     }
 }
@@ -409,6 +415,7 @@ pub struct PendingApproval {
     code: String,
     requester_public: Vec<u8>,
     facts: RequesterFacts,
+    account_email: Option<String>,
 }
 
 impl PendingApproval {
@@ -418,6 +425,11 @@ impl PendingApproval {
 
     pub fn code(&self) -> &str {
         &self.code
+    }
+
+    /// The email of the account that approves. It goes to the new device inside the sealed payload.
+    pub fn set_account_email(&mut self, email: &str) {
+        self.account_email = (!email.is_empty()).then(|| email.to_owned());
     }
 
     /// Approve stays disabled until the typed code matches the request (DW-A13).
@@ -452,6 +464,7 @@ impl PendingApproval {
             ApproveRun {
                 code: self.code.clone(),
                 requester_public: self.requester_public.clone(),
+                account_email: self.account_email.clone(),
                 master_key: Zeroizing::new(*master_key),
                 stage: ApproveStage::StepUp(Box::new(step_up)),
                 claim_sent: false,
@@ -472,6 +485,7 @@ enum ApproveStage {
 pub struct ApproveRun {
     code: String,
     requester_public: Vec<u8>,
+    account_email: Option<String>,
     master_key: Zeroizing<[u8; 32]>,
     stage: ApproveStage,
     /// From here on the server can have given the code to this approval.
@@ -510,7 +524,7 @@ impl ApproveRun {
                     return Err(AuthFlowError::from_status(&resp));
                 }
                 let session_token = Zeroizing::new(resp.str_field("session_token")?.to_owned());
-                let plain = approval_plaintext(&session_token, &self.master_key)?;
+                let plain = approval_plaintext(&session_token, &self.master_key, self.account_email.as_deref())?;
                 let sealed = encrypt_for_requester(&self.requester_public, &plain)
                     .map_err(|_| AuthFlowError::Protocol("requester key"))?;
                 self.master_key.zeroize();
@@ -581,6 +595,15 @@ impl Approver {
     /// Whether `typed` is the code of the request under review.
     pub fn code_matches(&self, typed: &str) -> bool {
         matches!(&self.state, ApproverState::Pending(p) if p.code_matches(typed))
+    }
+
+    /// Names the account of the request under review ([`PendingApproval::set_account_email`]).
+    pub fn set_account_email(&mut self, email: &str) -> Result<(), AuthFlowError> {
+        let ApproverState::Pending(pending) = &mut self.state else {
+            return Err(AuthFlowError::WrongState);
+        };
+        pending.set_account_email(email);
+        Ok(())
     }
 
     /// Approve the request under review ([`PendingApproval::approve`]). A refusal here changes nothing.

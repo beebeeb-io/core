@@ -1869,6 +1869,12 @@ public protocol ApprovalFlowProtocol: AnyObject, Sendable {
      */
     func onUnanswered() throws 
     
+    /**
+     * The email of the account that approves, before `approve`. It reaches the new device inside the sealed
+     * payload; `bb` refuses a sign-in without it.
+     */
+    func setAccountEmail(email: String) throws 
+    
     func start() throws  -> AuthHttpRequest
     
 }
@@ -2012,6 +2018,18 @@ open func onResponse(response: AuthHttpResponse)throws  -> ApproveStepFfi  {
 open func onUnanswered()throws   {try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
     uniffi_beebeeb_uniffi_fn_method_approvalflow_on_unanswered(
             self.uniffiCloneHandle(),$0
+    )
+}
+}
+    
+    /**
+     * The email of the account that approves, before `approve`. It reaches the new device inside the sealed
+     * payload; `bb` refuses a sign-in without it.
+     */
+open func setAccountEmail(email: String)throws   {try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_approvalflow_set_account_email(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(email),$0
     )
 }
 }
@@ -48444,6 +48462,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_approvalflow_on_unanswered() != 1168) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_approvalflow_set_account_email() != 56882) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_approvalflow_start() != 54742) {

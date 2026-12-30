@@ -38,7 +38,7 @@ fn wait(request: &mut DeviceRequest, code: &str, resume_token: Option<&str>) -> 
 /// The keys, sealed to the public key of the first frame.
 fn keys_for(first: &Value) -> String {
     let public = super::b64_decode(first["ecdh_public_key_b64"].as_str().unwrap()).unwrap();
-    let sealed = encrypt_for_requester(&public, &approval_plaintext("session-1", &[7u8; 32]).unwrap()).unwrap();
+    let sealed = encrypt_for_requester(&public, &approval_plaintext("session-1", &[7u8; 32], None).unwrap()).unwrap();
     json!({
         "nonce_b64": enc(&sealed.nonce),
         "encrypted_payload_b64": enc(&sealed.ciphertext),
