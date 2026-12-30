@@ -92,44 +92,103 @@ fn time_codes_are_those_of_rfc_6238() {
     }
 }
 
+/// One export file of an app in `exports/`: its name, the source it is read as, its bytes and the password when it is
+/// locked. The locked ones were made outside this crate:
+/// - `proton-locked.json`: key from `/bin/argon2 protonsaltletter -id -v 13 -t 2 -k 19456 -p 1 -l 32 -r`, sealed with
+///   `node` `crypto.createCipheriv('aes-256-gcm', …)`, a random 12-byte nonce and the associated data
+///   `proton.authenticator.export.v1`; salt and nonce + sealed + tag in base64.
+/// - `stratum-locked.stratum`: `/bin/argon2 stratumlockedabc -id -v 13 -t 3 -k 65536 -p 4 -l 32 -r`, AES-256-GCM with
+///   no associated data, under the header `AUTHENTICATORPRO` with the salt and the nonce in front.
+/// - `andotp-locked.json.aes`: `crypto.pbkdf2Sync` with SHA-1, 150,000 rounds, 32 bytes, AES-256-GCM with no
+///   associated data; 4 bytes of rounds, salt and nonce in front.
+const SAMPLES: [(&str, OtpSource, &[u8], Option<&str>); 17] = [
+    (
+        "google",
+        OtpSource::GoogleAuthenticator,
+        include_bytes!("exports/google.txt"),
+        None,
+    ),
+    ("aegis", OtpSource::Aegis, include_bytes!("exports/aegis.json"), None),
+    (
+        "aegis, locked",
+        OtpSource::Aegis,
+        include_bytes!("exports/aegis-locked.json"),
+        Some(PASSWORD),
+    ),
+    ("2fas", OtpSource::TwoFas, include_bytes!("exports/2fas.2fas"), None),
+    (
+        "2fas, locked",
+        OtpSource::TwoFas,
+        include_bytes!("exports/2fas-locked.2fas"),
+        Some(PASSWORD),
+    ),
+    ("ente", OtpSource::EnteAuth, include_bytes!("exports/ente.txt"), None),
+    (
+        "raivo",
+        OtpSource::Raivo,
+        include_bytes!("exports/raivo-otp-export.json"),
+        None,
+    ),
+    (
+        "links",
+        OtpSource::PlainLinks,
+        include_bytes!("exports/links.txt"),
+        None,
+    ),
+    (
+        "proton",
+        OtpSource::ProtonAuthenticator,
+        include_bytes!("exports/proton.json"),
+        None,
+    ),
+    (
+        "proton, locked",
+        OtpSource::ProtonAuthenticator,
+        include_bytes!("exports/proton-locked.json"),
+        Some(PASSWORD),
+    ),
+    (
+        "bitwarden",
+        OtpSource::Bitwarden,
+        include_bytes!("exports/bitwarden.json"),
+        None,
+    ),
+    (
+        "bitwarden, csv",
+        OtpSource::Bitwarden,
+        include_bytes!("exports/bitwarden.csv"),
+        None,
+    ),
+    (
+        "stratum",
+        OtpSource::Stratum,
+        include_bytes!("exports/stratum.json"),
+        None,
+    ),
+    (
+        "stratum, locked",
+        OtpSource::Stratum,
+        include_bytes!("exports/stratum-locked.stratum"),
+        Some(PASSWORD),
+    ),
+    ("andotp", OtpSource::AndOtp, include_bytes!("exports/andotp.json"), None),
+    (
+        "andotp, locked",
+        OtpSource::AndOtp,
+        include_bytes!("exports/andotp-locked.json.aes"),
+        Some(PASSWORD),
+    ),
+    (
+        "freeotp",
+        OtpSource::FreeOtp,
+        include_bytes!("exports/freeotp.json"),
+        None,
+    ),
+];
+
 #[test]
 fn every_export_gives_its_code() {
-    let files: [(&str, OtpSource, &[u8], Option<&str>); 8] = [
-        (
-            "google",
-            OtpSource::GoogleAuthenticator,
-            include_bytes!("exports/google.txt"),
-            None,
-        ),
-        ("aegis", OtpSource::Aegis, include_bytes!("exports/aegis.json"), None),
-        (
-            "aegis, locked",
-            OtpSource::Aegis,
-            include_bytes!("exports/aegis-locked.json"),
-            Some(PASSWORD),
-        ),
-        ("2fas", OtpSource::TwoFas, include_bytes!("exports/2fas.2fas"), None),
-        (
-            "2fas, locked",
-            OtpSource::TwoFas,
-            include_bytes!("exports/2fas-locked.2fas"),
-            Some(PASSWORD),
-        ),
-        ("ente", OtpSource::EnteAuth, include_bytes!("exports/ente.txt"), None),
-        (
-            "raivo",
-            OtpSource::Raivo,
-            include_bytes!("exports/raivo-otp-export.json"),
-            None,
-        ),
-        (
-            "links",
-            OtpSource::PlainLinks,
-            include_bytes!("exports/links.txt"),
-            None,
-        ),
-    ];
-    for (name, source, bytes, password) in files {
+    for (name, source, bytes, password) in SAMPLES {
         if password.is_some() {
             assert!(
                 matches!(read_file(name, bytes, None), Err(OtpError::NeedsPassword)),
@@ -159,6 +218,28 @@ fn every_export_gives_its_code() {
 
         let again = vault.import(&import, &all(&import, &vault), true).unwrap();
         assert_eq!((again.added, again.already_here), (0, 1), "{name}: a second time");
+    }
+}
+
+#[test]
+fn every_sample_cut_short_gives_an_error_or_an_import() {
+    for (name, source, bytes, password) in SAMPLES {
+        // A sample of another app is never taken for a locked export of andOTP: its own reader answers for it, with
+        // or without a password.
+        if source != OtpSource::AndOtp {
+            assert_eq!(read_file(name, bytes, Some("wrong")).unwrap().source(), source, "{name}");
+        }
+        for tenth in 0..=10 {
+            let cut = bytes.len() * tenth / 10;
+            // An error and an import are both fine; a panic fails the test.
+            let _ = read_file(name, &bytes[..cut], password);
+            let _ = read_file(name, &bytes[..cut], None);
+            if source != OtpSource::AndOtp
+                && let Ok(import) = read_file(name, &bytes[..cut], Some(PASSWORD))
+            {
+                assert_eq!(import.source(), source, "{name} cut at {cut}");
+            }
+        }
     }
 }
 
