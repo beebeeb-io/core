@@ -28,12 +28,13 @@ use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use rand::RngCore;
 use rand::rngs::OsRng;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 use zeroize::Zeroizing;
 
 use crate::OtpError;
-use crate::import::{MAX_FILE_BYTES, OurParts, Parsed, ParsedCode};
+use crate::import::{MAX_FILE_BYTES, OurParts, Parsed, ParsedCode, SkipReason, Skipped, phone_can_hold};
 use crate::item::{Bytes, GroupBody, ItemBody, Record, VaultData, to_json};
 use crate::time::now_ms;
 use crate::vault::OtpVault;
@@ -57,6 +58,8 @@ const LANES: u32 = 1;
 // What a file may ask of the phone that reads it.
 const MAX_MEMORY_KIB: u32 = 256 * 1024;
 const MAX_PASSES: u32 = 10;
+/// The same comma count as for the other JSON files.
+const MAX_COMMAS: usize = 500_000;
 const MAX_LANES: u32 = 4;
 
 /// How far into a file the name of the format is looked for.
@@ -230,10 +233,14 @@ fn parsed(content: Content<ItemBody, GroupBody>) -> Parsed {
     } = content;
     // The app can have been updated since the file was made.
     let mut unread = Vec::new();
+    let mut skipped = Vec::new();
     for Other { id, record } in others {
         match Record::read(&record) {
-            // The Trash is not in the file.
-            Record::Item(body) if body.trashed_at_ms.is_some() => {}
+            // The Trash is not restored, and a person sees that something was left out.
+            Record::Item(body) if body.trashed_at_ms.is_some() => {
+                let name = if body.service.is_empty() { body.account.as_str() } else { body.service.as_str() };
+                skipped.push(Skipped::new(name, SkipReason::DeletedThere));
+            }
             Record::Item(body) => codes.push(Entry { id, body }),
             Record::Group(body) => groups.push(Entry { id, body }),
             Record::Other => unread.push((id, record)),
@@ -279,7 +286,7 @@ fn parsed(content: Content<ItemBody, GroupBody>) -> Parsed {
         .collect();
     Parsed {
         codes,
-        skipped: Vec::new(),
+        skipped,
         group_order: groups.iter().map(|group| group.body.name.clone()).collect(),
         made_at_ms: Some(made_at_ms).filter(|at| *at > 0),
         our_groups: groups.into_iter().map(|Entry { id, body }| (id, body)).collect(),
@@ -387,6 +394,9 @@ impl Header {
         let params = Params::new(self.memory_kib, self.passes, self.lanes, Some(key.len()))
             .map_err(|_| OtpError::internal("argon2 settings"))?;
         // A phone that is short of memory gives an error here instead of ending the app.
+        if !phone_can_hold(u64::from(self.memory_kib) * 1024) {
+            return Err(OtpError::internal("memory"));
+        }
         let blocks = params.block_count();
         let mut memory: Zeroizing<Vec<Block>> = Zeroizing::new(Vec::new());
         memory
@@ -488,6 +498,11 @@ fn normalized(password: &str) -> Zeroizing<String> {
 
 // ---- Reading, for the import ----
 
+/// The error of the parser can name a part of a key, so it is dropped here.
+fn read_json<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, OtpError> {
+    serde_json::from_slice(bytes).map_err(|_| OtpError::Damaged)
+}
+
 /// Some mail and text programs put a byte order mark in front.
 fn without_mark(bytes: &[u8]) -> &[u8] {
     bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes)
@@ -503,14 +518,17 @@ pub(crate) fn sniff(bytes: &[u8]) -> bool {
 
 pub(crate) fn read(bytes: &[u8], password: Option<&str>) -> Result<Parsed, OtpError> {
     let bytes = without_mark(bytes);
-    let tag: Tag = serde_json::from_slice(bytes).map_err(|_| OtpError::Damaged)?;
+    if bytes.iter().filter(|byte| **byte == b',').count() > MAX_COMMAS {
+        return Err(OtpError::TooLarge);
+    }
+    let tag: Tag = read_json(bytes)?;
     if tag.format != FORMAT || tag.version == 0 {
         return Err(OtpError::Damaged);
     }
     if tag.version > u64::from(VERSION) {
         return Err(OtpError::NewerVersion);
     }
-    let file: File = serde_json::from_slice(bytes).map_err(|_| OtpError::Damaged)?;
+    let file: File = read_json(bytes)?;
     let header = Header::read(&file)?;
     let sealed = BASE64.decode(&file.sealed).map_err(|_| OtpError::Damaged)?;
     if sealed.len() < TAG_BYTES {

@@ -16,7 +16,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 use super::aegis::{Text, argon2id, check_version, contains, from_base64, from_json, json_start, mentions};
 use super::{Parsed, ParsedCode, SkipReason, Skipped};
-use crate::item::{MAX_RECORDS, OtpAlgorithm};
+use crate::item::MAX_RECORDS;
 use crate::{OtpError, uri};
 
 const VERSION: u32 = 1;
@@ -193,7 +193,8 @@ fn split_display(link: &str) -> (Zeroizing<String>, Display) {
 }
 
 /// Ente once wrote "null" for the options that an export of 2FAS leaves out, and makes such codes with the usual
-/// ones. A number that we do not support stays, so that its code is told as skipped.
+/// ones. A value that is not a number, and an algorithm that we do not know, stay: the reader of the link then tells
+/// that code as skipped, instead of it being made with another algorithm or other digits than the export says.
 fn is_readable(pair: &str) -> bool {
     let Some((name, value)) = pair.split_once('=') else {
         return true;
@@ -204,8 +205,6 @@ fn is_readable(pair: &str) -> bool {
         let value = value.trim_ascii();
         let number = value.strip_prefix(b"-").unwrap_or(value);
         !number.is_empty() && number.iter().all(u8::is_ascii_digit)
-    } else if is("algorithm") {
-        OtpAlgorithm::from_name(&String::from_utf8_lossy(&decode(value))).is_some()
     } else {
         true
     }

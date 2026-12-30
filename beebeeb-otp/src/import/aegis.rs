@@ -433,10 +433,19 @@ pub(super) fn json_start(bytes: &[u8]) -> &[u8] {
     bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes).trim_ascii_start()
 }
 
-/// Whether a field with this name is somewhere in the text. So a file that was cut off is still known as the one it
-/// was, and can be called damaged.
+/// Whether a field with this name is somewhere in the text, as a name and not as the text of a value: a quote, the
+/// name, a quote, then white space and a colon. So a file that was cut off is still known as the one it was, and a
+/// name that merely appears in a note or a label does not make a file of another app ours.
 pub(super) fn mentions(bytes: &[u8], field: &str) -> bool {
-    contains(bytes, format!("\"{field}\"").as_bytes())
+    let name = format!("\"{field}\"");
+    let name = name.as_bytes();
+    bytes.windows(name.len()).enumerate().any(|(at, window)| {
+        window == name
+            && bytes[at + name.len()..]
+                .iter()
+                .find(|byte| !byte.is_ascii_whitespace())
+                .is_some_and(|byte| *byte == b':')
+    })
 }
 
 pub(super) fn contains(bytes: &[u8], part: &[u8]) -> bool {
@@ -517,7 +526,7 @@ pub(super) fn argon2id(
 /// Android promises memory it does not have and ends the app once it is used, so a reservation says nothing there.
 /// More than half of what the phone has is too much. When the phone does not say what it has, we try.
 #[cfg(target_os = "android")]
-fn phone_can_hold(bytes: u64) -> bool {
+pub(crate) fn phone_can_hold(bytes: u64) -> bool {
     let Ok(text) = std::fs::read_to_string("/proc/meminfo") else {
         return true;
     };
@@ -529,6 +538,6 @@ fn phone_can_hold(bytes: u64) -> bool {
 }
 
 #[cfg(not(target_os = "android"))]
-fn phone_can_hold(_bytes: u64) -> bool {
+pub(crate) fn phone_can_hold(_bytes: u64) -> bool {
     true
 }

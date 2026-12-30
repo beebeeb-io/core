@@ -24,6 +24,8 @@ const STEAM_SCHEME: &str = "steam://";
 const KEY_ALGORITHM: &str = "SHA1";
 const KEY_DIGITS: &str = "6";
 const KEY_PERIOD: &str = "30";
+/// Far more columns than an export has, and low enough that one line cannot make a list of fields that takes memory.
+const MAX_CSV_FIELDS: usize = 100_000;
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -83,7 +85,7 @@ fn is_json(bytes: &[u8]) -> bool {
 fn sniff_csv(bytes: &[u8]) -> bool {
     let line = bytes.split(|&byte| byte == b'\n').next().unwrap_or(bytes);
     let mut csv = Csv::new(line);
-    match csv.record(&|_| true) {
+    match csv.record(&|_| true, MAX_CSV_FIELDS) {
         Ok(Some(header)) => header
             .iter()
             .any(|field| field.as_str().trim().eq_ignore_ascii_case("login_totp")),
@@ -141,12 +143,12 @@ fn read_json(bytes: &[u8]) -> Result<Parsed, OtpError> {
 
 fn read_csv(bytes: &[u8]) -> Result<Parsed, OtpError> {
     let mut csv = Csv::new(bytes);
-    let header = csv.record(&|_| true)?.ok_or(OtpError::Damaged)?;
+    let header = csv.record(&|_| true, MAX_CSV_FIELDS)?.ok_or(OtpError::Damaged)?;
     let columns = Columns::read(&header)?;
     let width = header.len();
     let mut parsed = Parsed::default();
     let mut groups: HashSet<String> = HashSet::new();
-    while let Some(record) = csv.record(&|index| columns.wanted(index))? {
+    while let Some(record) = csv.record(&|index| columns.wanted(index), width)? {
         if record.len() == 1 && record[0].as_str().is_empty() {
             continue;
         }
@@ -343,13 +345,17 @@ impl<'a> Csv<'a> {
         Self { bytes, at: 0 }
     }
 
-    /// One record, or `None` after the last. Fields for which `keep` is false are checked and left out.
-    fn record(&mut self, keep: &impl Fn(usize) -> bool) -> Result<Option<Vec<Field<'a>>>, OtpError> {
+    /// One record, or `None` after the last. Fields for which `keep` is false are checked and left out. A record
+    /// with more than `max` fields is `Damaged` before another one is made.
+    fn record(&mut self, keep: &impl Fn(usize) -> bool, max: usize) -> Result<Option<Vec<Field<'a>>>, OtpError> {
         if self.at >= self.bytes.len() {
             return Ok(None);
         }
         let mut fields = Vec::new();
         loop {
+            if fields.len() >= max {
+                return Err(OtpError::Damaged);
+            }
             let field = self.field(keep(fields.len()))?;
             fields.push(field);
             match self.bytes.get(self.at) {

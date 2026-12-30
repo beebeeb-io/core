@@ -8,7 +8,7 @@ use serde::Deserialize;
 use zeroize::Zeroizing;
 
 use super::aegis::{
-    FoundCode, Text, argon2id, check_version, from_base64, from_json, json_start, mentions, open_gcm_with,
+    FoundCode, Text, argon2id, check_version, contains, from_base64, from_json, json_start, mentions, open_gcm_with,
 };
 use super::{Parsed, ParsedCode, Skipped};
 use crate::{OtpError, uri};
@@ -55,7 +55,7 @@ pub(crate) fn sniff(bytes: &[u8]) -> bool {
     // Aegis, 2FAS and our own backup file also have a version and a list.
     if (contains_all(bytes, &[b"\"header\"", b"\"db\""]))
         || mentions(bytes, "services")
-        || mentions(bytes, "beebeeb-2fa-backup")
+        || contains(bytes, b"beebeeb-2fa-backup")
     {
         return false;
     }
@@ -145,10 +145,15 @@ fn starts_with_steam(link: &str) -> bool {
         .is_some_and(|start| start.eq_ignore_ascii_case(STEAM_SCHEME))
 }
 
-/// The key of a `steam://` link; empty when the link has no such start.
+/// The key of a `steam://` link; empty when the link has no such start. As in a Bitwarden export, the key ends where
+/// a path, a query or a fragment of the link begins.
 fn strip_steam(link: &str) -> &str {
     if starts_with_steam(link) {
-        link[STEAM_SCHEME.len()..].trim()
+        link[STEAM_SCHEME.len()..]
+            .trim()
+            .split(|c| matches!(c, '/' | '?' | '#'))
+            .next()
+            .unwrap_or("")
     } else {
         ""
     }
