@@ -123,14 +123,23 @@ fn add_entry(entry: &Entry, parsed: &mut Parsed) {
         return;
     }
     match uri::read(link) {
-        Ok(link) => parsed.codes.push(ParsedCode {
-            service: link.service,
-            account: if name.is_empty() { link.account } else { name.to_owned() },
-            note: note.to_owned(),
-            options: link.options,
-            secret: link.secret,
-            ..ParsedCode::default()
-        }),
+        Ok(link) => {
+            // Proton gives a code without an account the name of its issuer.
+            let is_issuer = link.account.is_empty() && name.eq_ignore_ascii_case(&link.service);
+            let account = if name.is_empty() || is_issuer {
+                link.account
+            } else {
+                name.to_owned()
+            };
+            parsed.codes.push(ParsedCode {
+                service: link.service,
+                account,
+                note: note.to_owned(),
+                options: link.options,
+                secret: link.secret,
+                ..ParsedCode::default()
+            });
+        }
         Err(failure) => {
             let skipped_name = if name.is_empty() { failure.name.as_str() } else { name };
             parsed

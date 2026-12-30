@@ -35,7 +35,7 @@ use zeroize::Zeroizing;
 
 use crate::OtpError;
 use crate::import::{MAX_FILE_BYTES, OurParts, Parsed, ParsedCode, SkipReason, Skipped, phone_can_hold};
-use crate::item::{Bytes, GroupBody, ItemBody, Record, VaultData, to_json};
+use crate::item::{Bytes, GroupBody, ItemBody, Record, VaultData, clean_line, to_json};
 use crate::time::now_ms;
 use crate::vault::OtpVault;
 
@@ -253,16 +253,17 @@ fn parsed(content: Content<ItemBody, GroupBody>) -> Parsed {
     for group in &mut groups {
         group.body.extra.0.remove("t");
     }
-    let names: HashMap<&str, &str> = groups
+    // Cleaned before it is copied into every code of the group: a made-up file can have a name of megabytes.
+    let names: HashMap<&str, String> = groups
         .iter()
-        .map(|group| (group.id.as_str(), group.body.name.as_str()))
+        .map(|group| (group.id.as_str(), clean_line(&group.body.name)))
         .collect();
     let codes = codes
         .into_iter()
         .map(|Entry { id, body }| {
             let group = body.group_id.as_deref().and_then(|group_id| names.get(group_id));
             ParsedCode {
-                group: group.map(|name| (*name).to_owned()),
+                group: group.cloned(),
                 favorite: body.favorite,
                 options: body.options,
                 secret: Zeroizing::new(body.secret.bytes().to_vec()),

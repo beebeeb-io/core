@@ -1,7 +1,7 @@
 //! The export of FreeOTP+.
 //!
-//! One JSON object: `tokenOrder` lists the tokens as `issuer:label` in the order the person put them; `tokens` holds
-//! each one. The key is a list of signed bytes: `[-128, 127]`.
+//! One JSON object: `tokenOrder` lists the tokens as `issuer:label` in the order the person put them, and one
+//! without an issuer as `:label` or as the label alone; `tokens` holds each one. The key is a list of signed bytes: `[-128, 127]`.
 
 use std::collections::HashMap;
 
@@ -32,7 +32,11 @@ struct Token {
     secret: Option<Vec<Text>>,
     issuer_ext: Text,
     issuer_int: Text,
+    issuer_alt: Text,
     label: Text,
+    label_alt: Text,
+    category: Text,
+    categories: Option<Vec<Text>>,
 }
 
 /// One token with its texts of our own, so that the code can borrow them while it is added.
@@ -47,6 +51,7 @@ struct Owned {
     digits: Zeroizing<String>,
     period: Zeroizing<String>,
     counter: Zeroizing<String>,
+    group: Option<String>,
 }
 
 pub(crate) fn sniff(bytes: &[u8]) -> bool {
@@ -66,10 +71,12 @@ pub(crate) fn read(bytes: &[u8], _password: Option<&str>) -> Result<Parsed, OtpE
     owned.sort_by_key(|token| token.place);
     let mut parsed = Parsed::default();
     for token in &owned {
+        parsed.group_order.extend(token.group.clone());
         FoundCode {
             service: &token.service,
             issuer: &token.issuer,
             account: &token.account,
+            group: token.group.clone(),
             kind: &token.kind,
             secret: &token.secret,
             algorithm: &token.algorithm,
@@ -84,16 +91,21 @@ pub(crate) fn read(bytes: &[u8], _password: Option<&str>) -> Result<Parsed, OtpE
 }
 
 fn own(token: &Token, places: &HashMap<String, usize>) -> Owned {
-    // The service is the issuer the person sees; the inner one is used when that is empty.
-    let ext = token.issuer_ext.as_str();
-    let service = if ext.is_empty() {
-        token.issuer_int.as_str()
-    } else {
-        ext
-    };
-    let label = token.label.as_str();
+    let (ext, int) = (token.issuer_ext.as_str(), token.issuer_int.as_str());
+    let raw_label = token.label.as_str();
+    // What the person sees: a name of their own (in files of older versions), else the outer issuer, else the inner one.
+    let service = [token.issuer_alt.as_str(), ext, int]
+        .into_iter()
+        .find(|name| !name.is_empty())
+        .unwrap_or("");
+    let renamed = token.label_alt.as_str();
+    let label = if renamed.is_empty() { raw_label } else { renamed };
+    // `tokenOrder` names a token by its inner issuer, else the outer one. Without an issuer it is ":label" or the label
+    // alone, by the version of the app.
+    let issuer = if int.is_empty() { ext } else { int };
     let place = places
-        .get(&format!("{service}:{label}"))
+        .get(&format!("{issuer}:{raw_label}"))
+        .or_else(|| places.get(raw_label).filter(|_| issuer.is_empty()))
         .copied()
         .unwrap_or(usize::MAX);
     Owned {
@@ -114,6 +126,15 @@ fn own(token: &Token, places: &HashMap<String, usize>) -> Owned {
         digits: Zeroizing::new(token.digits.as_str().to_owned()),
         period: Zeroizing::new(token.period.as_str().to_owned()),
         counter: Zeroizing::new(token.counter.as_str().to_owned()),
+        // A code has one group here, so of several categories the first counts.
+        group: token
+            .categories
+            .iter()
+            .flatten()
+            .map(Text::as_str)
+            .chain([token.category.as_str()])
+            .find(|name| !name.is_empty())
+            .map(str::to_owned),
     }
 }
 

@@ -14,6 +14,7 @@ use zeroize::Zeroizing;
 use super::Parsed;
 use super::aegis::{FoundCode, Text, check_version, from_base64, from_json, json_start, mentions, open_gcm};
 use crate::OtpError;
+use crate::item::clean_line;
 
 const SCHEMA: u32 = 4;
 const ROUNDS: u32 = 10_000;
@@ -83,7 +84,7 @@ pub(crate) fn read(bytes: &[u8], password: Option<&str>) -> Result<Parsed, OtpEr
 }
 
 fn unlock(sealed: &str, password: Option<&str>) -> Result<Zeroizing<Vec<u8>>, OtpError> {
-    let parts: Vec<&str> = sealed.split(':').collect();
+    let parts: Vec<&str> = sealed.splitn(4, ':').collect();
     let [text, salt, nonce] = parts[..] else {
         return Err(OtpError::Damaged);
     };
@@ -98,13 +99,15 @@ fn unlock(sealed: &str, password: Option<&str>) -> Result<Zeroizing<Vec<u8>>, Ot
 
 fn collect(mut services: Vec<Service>, groups: &[Group]) -> Parsed {
     let mut parsed = Parsed::default();
+    // Cleaned before they are copied into every code of their group: a made-up file can have a name of megabytes.
+    let names: Vec<String> = groups.iter().map(|group| clean_line(group.name.as_str())).collect();
     // The place of each group, from 1, with its name.
     let mut places: HashMap<String, (usize, &str)> = HashMap::new();
-    for (index, group) in groups.iter().enumerate() {
-        parsed.group_order.push(group.name.as_str().to_owned());
+    for (index, (group, name)) in groups.iter().zip(&names).enumerate() {
+        parsed.group_order.push(name.clone());
         places
             .entry(group.id.as_str().to_ascii_lowercase())
-            .or_insert((index + 1, group.name.as_str()));
+            .or_insert((index + 1, name.as_str()));
     }
     let place_of = |service: &Service| places.get(&service.group_id.as_str().to_ascii_lowercase()).copied();
     // As 2FAS shows them: first the codes without a group, then group by group, because on the iPhone the positions

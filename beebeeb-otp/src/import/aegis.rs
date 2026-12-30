@@ -23,7 +23,7 @@ use super::{Parsed, ParsedCode, SkipReason, Skipped};
 use crate::OtpError;
 use crate::base32;
 use crate::code::{MAX_DIGITS, MAX_PERIOD_SECS, MIN_DIGITS};
-use crate::item::{OtpAlgorithm, OtpKind, OtpOptions};
+use crate::item::{OtpAlgorithm, OtpKind, OtpOptions, clean_line};
 
 const FILE_VERSION: u32 = 1;
 const VAULT_VERSION: u32 = 3;
@@ -33,6 +33,8 @@ const PASSWORD_SLOT: &str = "1";
 /// to four times that memory, and to sixteen times that work for all slots together.
 const MAX_SCRYPT_MEMORY: u64 = 128 * 1024 * 1024;
 const MAX_SCRYPT_WORK: u64 = 16 * 32_768 * 8;
+/// Aegis writes 32 bytes. scrypt hashes the whole salt again for every 32 bytes of r * p * 128.
+const MAX_SALT_BYTES: usize = 64;
 
 /// Far more than an export of as many codes as an account holds.
 const MAX_COMMAS: usize = 500_000;
@@ -174,6 +176,9 @@ impl Slot {
     fn master_key(&self, password: &str, work_left: &mut u64) -> Result<Zeroizing<Vec<u8>>, OtpError> {
         let params = self.scrypt_params(work_left).ok_or(OtpError::Damaged)?;
         let salt = from_hex(self.salt.as_str())?;
+        if salt.len() > MAX_SALT_BYTES {
+            return Err(OtpError::Damaged);
+        }
         let mut key = Zeroizing::new([0u8; 32]);
         scrypt::scrypt(password.as_bytes(), &salt, &params, key.as_mut_slice()).map_err(|_| OtpError::Damaged)?;
         self.key_params.open(key.as_slice(), from_hex(self.key.as_str())?)
@@ -187,6 +192,10 @@ impl Slot {
         }
         let blocks = n.checked_mul(u64::from(r))?;
         if blocks.checked_mul(128)? > MAX_SCRYPT_MEMORY {
+            return None;
+        }
+        // scrypt also keeps r * p * 128 bytes, and fills them from the salt.
+        if u64::from(r).checked_mul(u64::from(p))?.checked_mul(128)? > MAX_SCRYPT_MEMORY {
             return None;
         }
         *work_left = work_left.checked_sub(blocks.checked_mul(u64::from(p))?)?;
@@ -206,7 +215,8 @@ fn collect(vault: Vault) -> Parsed {
     let mut parsed = Parsed::default();
     let mut places = HashMap::new();
     for (place, group) in vault.groups.unwrap_or_default().iter().enumerate() {
-        parsed.group_order.push(group.name.as_str().to_owned());
+        // Cleaned before it is copied into every code of the group: a made-up file can have a name of megabytes.
+        parsed.group_order.push(clean_line(group.name.as_str()));
         places.entry(group.uuid.as_str().to_ascii_lowercase()).or_insert(place);
     }
     for entry in &vault.entries {

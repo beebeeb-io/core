@@ -14,6 +14,7 @@ use zeroize::Zeroizing;
 use super::Parsed;
 use super::aegis::{FoundCode, Text, argon2id, from_json, json_start, mentions, open_gcm};
 use crate::OtpError;
+use crate::item::clean_line;
 
 const HEADER: &[u8; 16] = b"AUTHENTICATORPRO";
 const OLD_HEADER: &[u8; 16] = b"AuthenticatorPro";
@@ -76,8 +77,6 @@ struct AuthenticatorCategory {
     category_id: Text,
     #[serde(rename = "AuthenticatorSecret")]
     authenticator_secret: Text,
-    #[serde(rename = "Ranking")]
-    ranking: Text,
 }
 
 pub(super) fn sniff(bytes: &[u8]) -> bool {
@@ -115,22 +114,25 @@ fn collect(backup: Backup) -> Result<Parsed, OtpError> {
     let mut parsed = Parsed::default();
     let mut categories = backup.categories.unwrap_or_default();
     categories.sort_by_cached_key(|category| ranking(&category.ranking));
-    let mut names: HashMap<&str, &str> = HashMap::new();
-    for category in &categories {
-        let name = category.name.as_str();
+    // The place of each category in the order of the person, with its name. Cleaned before it is copied into every code
+    // of the category: a made-up file can have a name of megabytes.
+    let mut names: HashMap<&str, (usize, String)> = HashMap::new();
+    for (place, category) in categories.iter().enumerate() {
+        let name = clean_line(category.name.as_str());
         if name.is_empty() {
             continue;
         }
-        parsed.group_order.push(name.to_owned());
-        names.entry(category.id.as_str()).or_insert(name);
+        parsed.group_order.push(name.clone());
+        names.entry(category.id.as_str()).or_insert((place, name));
     }
     let mut links = backup.authenticator_categories.unwrap_or_default();
-    links.sort_by_cached_key(|link| ranking(&link.ranking));
-    // The group of a code is the first category, by ranking, that names its secret.
+    // The ranking of a link is the place of the code inside that category; here the order of the categories counts.
+    links.sort_by_cached_key(|link| names.get(link.category_id.as_str()).map(|(place, _)| *place));
+    // The group of a code is the first category, in that order, that names its secret.
     let mut group_of: HashMap<&str, &str> = HashMap::new();
     for link in &links {
-        if let Some(name) = names.get(link.category_id.as_str()) {
-            group_of.entry(link.authenticator_secret.as_str()).or_insert(name);
+        if let Some((_, name)) = names.get(link.category_id.as_str()) {
+            group_of.entry(link.authenticator_secret.as_str()).or_insert(name.as_str());
         }
     }
     let mut authenticators = backup.authenticators.ok_or(OtpError::Damaged)?;

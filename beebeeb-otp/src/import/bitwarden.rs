@@ -16,7 +16,7 @@ use zeroize::Zeroizing;
 use super::aegis::{FoundCode, Text, contains, from_json, json_start, mentions};
 use super::{Parsed, ParsedCode, SkipReason, Skipped};
 use crate::OtpError;
-use crate::item::MAX_RECORDS;
+use crate::item::{MAX_RECORDS, clean_line};
 use crate::uri;
 
 const STEAM_SCHEME: &str = "steam://";
@@ -26,6 +26,10 @@ const KEY_DIGITS: &str = "6";
 const KEY_PERIOD: &str = "30";
 /// Far more columns than an export has, and low enough that one line cannot make a list of fields that takes memory.
 const MAX_CSV_FIELDS: usize = 100_000;
+/// Bitwarden Authenticator on Android names these six columns and writes nine values in every row: after them come the
+/// issuer, the period and the digits once more.
+const AUTHENTICATOR_COLUMNS: [&str; 6] = ["folder", "favorite", "type", "name", "login_uri", "login_totp"];
+const AUTHENTICATOR_WIDTH: usize = 9;
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -104,16 +108,18 @@ fn read_json(bytes: &[u8]) -> Result<Parsed, OtpError> {
     let backup: Backup = from_json(bytes)?;
     let folders = backup.folders.unwrap_or_default();
     let mut parsed = Parsed::default();
-    let mut names: HashMap<&str, &str> = HashMap::new();
+    let mut names: HashMap<&str, String> = HashMap::new();
     for folder in &folders {
-        let name = folder.name.as_str();
+        // Cleaned before it is copied into every code of the folder: a made-up file can have a name of megabytes.
+        let name = clean_line(folder.name.as_str());
         if name.is_empty() {
             continue;
         }
-        parsed.group_order.push(name.to_owned());
+        parsed.group_order.push(name.clone());
         names.entry(folder.id.as_str()).or_insert(name);
     }
-    let items = backup.items.ok_or(OtpError::Damaged)?;
+    // "items" only deeper in the file: the export of another app, Proton Pass for example.
+    let items = backup.items.ok_or(OtpError::NotRecognized)?;
     for item in &items {
         let Some(login) = item.login.as_ref() else {
             continue;
@@ -129,7 +135,7 @@ fn read_json(bytes: &[u8]) -> Result<Parsed, OtpError> {
             skip(&mut parsed, name, SkipReason::DeletedThere)?;
             continue;
         }
-        let group = names.get(item.folder_id.as_str()).map(|name| (*name).to_owned());
+        let group = names.get(item.folder_id.as_str()).cloned();
         let entry = Entry {
             service,
             account,
@@ -146,13 +152,19 @@ fn read_csv(bytes: &[u8]) -> Result<Parsed, OtpError> {
     let header = csv.record(&|_| true, MAX_CSV_FIELDS)?.ok_or(OtpError::Damaged)?;
     let columns = Columns::read(&header)?;
     let width = header.len();
+    let is_authenticator = width == AUTHENTICATOR_COLUMNS.len()
+        && header
+            .iter()
+            .zip(AUTHENTICATOR_COLUMNS)
+            .all(|(field, name)| field.as_str().trim().eq_ignore_ascii_case(name));
+    let widest = if is_authenticator { AUTHENTICATOR_WIDTH } else { width };
     let mut parsed = Parsed::default();
     let mut groups: HashSet<String> = HashSet::new();
-    while let Some(record) = csv.record(&|index| columns.wanted(index), width)? {
+    while let Some(record) = csv.record(&|index| columns.wanted(index), widest)? {
         if record.len() == 1 && record[0].as_str().is_empty() {
             continue;
         }
-        if record.len() != width {
+        if record.len() != width && record.len() != widest {
             return Err(OtpError::Damaged);
         }
         let totp = record[columns.totp].as_str().trim();
@@ -205,16 +217,31 @@ fn add_totp(parsed: &mut Parsed, entry: Entry<'_>, totp: &str) -> Result<(), Otp
     }
     if uri::is_link(totp) {
         match uri::read(totp) {
-            // Only the kind, options and key come from the link; the names are the item's.
-            Ok(link) => parsed.codes.push(ParsedCode {
-                service: entry.service.to_owned(),
-                account: entry.account.to_owned(),
-                group: entry.group.clone(),
-                favorite: entry.favorite,
-                options: link.options,
-                secret: link.secret,
-                ..ParsedCode::default()
-            }),
+            // The names are the item's. Bitwarden Authenticator on Android writes no username: there the account is only
+            // in the link.
+            Ok(link) => {
+                let service = if entry.service.trim().is_empty() {
+                    link.service
+                } else {
+                    entry.service.to_owned()
+                };
+                let account = if !entry.account.trim().is_empty() {
+                    entry.account.to_owned()
+                } else if link.account.eq_ignore_ascii_case(service.trim()) {
+                    String::new()
+                } else {
+                    link.account
+                };
+                parsed.codes.push(ParsedCode {
+                    service,
+                    account,
+                    group: entry.group.clone(),
+                    favorite: entry.favorite,
+                    options: link.options,
+                    secret: link.secret,
+                    ..ParsedCode::default()
+                });
+            }
             Err(failure) => {
                 let name = [entry.service, entry.account]
                     .into_iter()
