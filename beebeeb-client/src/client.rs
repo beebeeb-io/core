@@ -181,6 +181,9 @@ pub struct Client {
     /// Where a host's upload service keeps the keys that wait for the members of a shared folder.
     #[cfg(all(feature = "store", feature = "uploads"))]
     pub(crate) waiting_keys: Mutex<std::sync::Weak<Mutex<beebeeb_store::Store>>>,
+    /// Goes up with every shared folder that was converted, for a run of those keys under way.
+    #[cfg(all(feature = "store", feature = "uploads"))]
+    pub(crate) conversions: AtomicU64,
 }
 
 /// What a native client declares. The request builder attaches it only to the
@@ -272,6 +275,8 @@ impl Client {
             row_keys: Mutex::default(),
             #[cfg(all(feature = "store", feature = "uploads"))]
             waiting_keys: Mutex::default(),
+            #[cfg(all(feature = "store", feature = "uploads"))]
+            conversions: AtomicU64::new(0),
         })
     }
 

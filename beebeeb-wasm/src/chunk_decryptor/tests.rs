@@ -165,6 +165,7 @@ fn wasm_decryptor_roundtrip_and_v2_format() {
         mime_type: None,
         chunk_format: expected,
         version,
+        taken_ms: None,
     };
     let last = beebeeb_core::chunk_stream::open_recorded_chunk(&fk, file_id, &committed, 2, true, &frames[2]).unwrap();
     assert_eq!(last, data[32..]);

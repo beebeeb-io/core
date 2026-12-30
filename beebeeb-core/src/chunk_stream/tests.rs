@@ -395,6 +395,7 @@ fn decryptor_pull_roundtrip() {
         mime_type: None,
         chunk_format: exp(),
         version: Some(first_commitment(&frames[0].data)),
+        taken_ms: None,
     };
     let mut dec =
         ChunkDecryptor::from_reader_for_current_version(&m, "decpull", &record, chunk_size, Cursor::new(body)).unwrap();

@@ -21,6 +21,7 @@ pub mod media;
 pub mod metadata_wire;
 pub mod offers;
 pub mod path_safety;
+pub mod photo_days;
 pub mod photo_preview;
 pub mod product_keys;
 pub mod records;

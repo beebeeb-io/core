@@ -91,6 +91,7 @@ impl DownloadService {
                     mime_type: None,
                     chunk_format: ExpectedChunkFormat::Unrecorded,
                     version: None,
+                    taken_ms: None,
                 },
                 content_key: derive_file_key(session_key.master_key(), file_id.as_bytes()),
             };

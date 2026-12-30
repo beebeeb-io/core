@@ -79,6 +79,7 @@ fn what_a_record_saw_of_its_asset_crosses_the_platform() {
                     mime_type: None,
                     modified_ms: Some(7),
                     size_bytes: Some(9),
+                    taken_ms: None,
                 }],
                 next_cursor: None,
             })

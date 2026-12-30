@@ -31,10 +31,9 @@
 //! - only an authentication failure of the purpose-bound owner copy falls through to the legacy
 //!   proof; any other failure aborts.
 //!
-//! Deviation from web, by design: a folder that needs the custody upgrade (it has active flag-off
-//! invites and no custody record, shared folders on) is refused with
-//! [`ShareFlowError::FolderNeedsUpgrade`]; web runs the upgrade (`folder-custody-upgrade.ts`), which
-//! is not ported. Web takes the same refusal when its upgrade runner is absent. Nothing is written.
+//! A folder that needs the custody upgrade (it has active flag-off invites and no custody record,
+//! shared folders on) is refused with [`ShareFlowError::FolderNeedsUpgrade`] and nothing is written:
+//! the host runs [`super::folder_upgrade::FolderUpgrade`] and starts this flow again.
 //!
 //! A host with a tree of its own names the rows it shows ([`FolderShare::take_only`]): only those
 //! get a key, whatever else the server lists. A file that came through a file request gets none there
@@ -69,7 +68,7 @@ pub struct FolderInviteInput<'a> {
 }
 
 /// Which rows below the folder its members get the keys of.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub enum FolderRows {
     /// Every row the server lists there: for a host that keeps no tree.
     #[default]
@@ -79,7 +78,7 @@ pub enum FolderRows {
 }
 
 /// The rows a device shows below a folder: by id, the folder a row is in and whether it is one.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct ShownRows(HashMap<String, (String, bool)>);
 
 impl FromIterator<(String, String, bool)> for ShownRows {

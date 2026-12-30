@@ -24,6 +24,7 @@ desktop), to WebAssembly (web), and to native mobile bindings (iOS, Android).
 | `beebeeb-store` | Native SQLite state, transfer queues, and cache metadata. |
 | `beebeeb-records` | Small encrypted records that stay the same on every device: sealing and a sync engine without network or storage. |
 | `beebeeb-otp` | Two-factor codes for the Beebeeb 2FA app: making them, the exports of other apps, the encrypted vault, backup files and sync. |
+| `beebeeb-continue` | "Continue as" for the Mac apps in Rust: the card a signed-in app leaves for our other apps, and the walk through both flows. |
 | `beebeeb-transfer` | Transport-independent upload and download drivers. |
 | `beebeeb-sync` | Legacy desktop sync prototype; do not use it for a new product. |
 | `beebeeb-upload` | Legacy token-based upload client retained for compatibility. |

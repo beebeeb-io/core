@@ -406,6 +406,26 @@ impl ShareServiceHandle {
             .map_err(map_share_error)
     }
 
+    /// Converts a folder this account shared before shared folders were kept with the account. Shares
+    /// nothing that was not shared. Call it when a sent folder invite has no record, at most once per
+    /// start.
+    pub fn convert_shared_folder(
+        &self,
+        folder_id: String,
+        custody_seen: Vec<String>,
+        custody_unreadable: bool,
+        custody: Box<dyn FolderCustodyCallback>,
+    ) -> Result<(), ServiceError> {
+        self.root
+            .runtime
+            .block_on(self.root.client.convert_shared_folder(
+                &folder_id,
+                CustodyMemory::new(custody_seen, custody_unreadable),
+                |id| record_custody(&*custody, id),
+            ))
+            .map_err(map_share_error)
+    }
+
     /// Yes or no to an incoming invite (claim, decline) or to a claim of one of yours (approve,
     /// deny). `item_id` and `email` are those of the invite the person was shown (`ShareInviteData`):
     /// only that item's key is ever shared, only with that address, and a claim cannot be approved
@@ -815,6 +835,7 @@ mod share_error_tests {
     use beebeeb_api::ApiError;
     use beebeeb_client::ClientError;
     use beebeeb_core::api_error::ServerError;
+    use beebeeb_core::share_flow::folder_upgrade::FOLDER_ROWS_UNOPENED;
 
     #[test]
     fn share_failures_keep_their_codes_and_typed_cases() {
@@ -826,6 +847,16 @@ mod share_error_tests {
             map_share_error(ShareFlowError::FolderNeedsUpgrade.into()),
             ServiceError::ShareRefused { code } if code == "folder_needs_upgrade"
         ));
+        for (error, expected) in [
+            (ShareFlowError::FolderKeyUnverified, "folder_key_unverified"),
+            (ShareFlowError::Refused(FOLDER_ROWS_UNOPENED), "folder_rows_unopened"),
+            (ShareFlowError::FolderTooLarge, "folder_too_large"),
+        ] {
+            assert!(matches!(
+                map_share_error(error.into()),
+                ServiceError::ShareRefused { code } if code == expected
+            ));
+        }
         assert!(matches!(
             map_share_error(ShareFlowError::RateLimited { retry_after_secs: 17 }.into()),
             ServiceError::RetryAfter { seconds: 17 }

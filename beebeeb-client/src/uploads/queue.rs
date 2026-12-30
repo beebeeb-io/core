@@ -170,6 +170,7 @@ impl UploadService {
             name: request.name,
             mime_type: request.mime_type,
             parent_id: request.parent_id,
+            taken_ms: request.taken_ms,
             shared_folder_id: request.shared_folder_id,
             shared_way,
             wifi_only: request.wifi_only,

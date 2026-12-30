@@ -215,6 +215,7 @@ pub fn decrypt_chunk_frame(
         mime_type: None,
         chunk_format,
         version,
+        taken_ms: None,
     };
     beebeeb_core::chunk_stream::open_recorded_chunk(&fk, file_id, &record, index, is_last, frame)
         .map_err(|e| JsError::new(&e.to_string()))

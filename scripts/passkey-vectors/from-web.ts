@@ -29,6 +29,10 @@ async function sha256(parts: Uint8Array[]): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.digest('SHA-256', buf))
 }
 const fixed = (label: string, i: number) => sha256([new TextEncoder().encode(`passkey-vault-vector/${label}/${i}`)])
+// The part of a credential that web reads: its PRF result. A copy, because web wipes the bytes it was given.
+const credentialWith = (prf: Uint8Array) => ({
+  getClientExtensionResults: () => ({ prf: { results: { first: prf.slice().buffer } } }),
+})
 
 const prfInput = new Uint8Array(vault.prfExtensionInputs().prf.eval.first as Uint8Array)
 const hmacSalt = await sha256([new TextEncoder().encode('WebAuthn PRF'), new Uint8Array([0]), prfInput])
@@ -37,7 +41,8 @@ const rows = []
 for (let i = 0; i < 6; i++) {
   const prf = await fixed('prf', i)
   const master = await fixed('master', i)
-  const wrapKey: Uint8Array = await vault.getVaultWrapKey(`cred-${i}`, prf, false)
+  const wrapKey: Uint8Array | null = await vault.getVaultWrapKey(credentialWith(prf))
+  if (!wrapKey) throw new Error(`web gave no wrap key for row ${i}`)
   const blob: Uint8Array = await vault.encryptVaultBlob(wrapKey, master)
   const opened: Uint8Array | null = await vault.decryptVaultBlob(wrapKey, blob)
   if (!opened || hex(opened) !== hex(master)) throw new Error(`web did not open its own row ${i}`)

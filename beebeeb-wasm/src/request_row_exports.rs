@@ -78,8 +78,9 @@ impl WasmRequestContentReader {
 /// chunkFormat, seal, renameTarget}`. `content` is a decrypt-only
 /// `WasmRequestContentReader` for the row's content key; no raw key reaches JS,
 /// so a request-row result offers no sealing path. The seal is `"bound"` or
-/// `"unbound"` (§15), and `renameTarget` is `{origin, pin}` or null when the
-/// name is upper-repair (read-only). Renames go through `sealRequestRename`.
+/// `"unbound"` (§15), and `renameTarget` is `{origin, pin, versionId,
+/// versionCounter, takenMs?}` or null when the name is upper-repair (read-only).
+/// Renames go through `sealRequestRename`.
 ///
 /// `request_wrap_context` is the context the owner wrapped the request private
 /// key under: empty for every request created so far (the server mints the
@@ -158,6 +159,9 @@ pub fn resolve_request_row(
                     .map(|version| JsValue::from_f64(version.counter as f64))
                     .unwrap_or(JsValue::NULL),
             )?;
+            if let Some(taken_ms) = target.taken_ms() {
+                set(&rt, "takenMs", JsValue::from_f64(taken_ms as f64))?;
+            }
             rt.into()
         }
         None => JsValue::NULL,
@@ -180,6 +184,8 @@ pub fn resolve_request_row(
 /// - a pin of 0 on a v2 row drops the recorded 2, turns frame-0 detection back
 ///   on, and lets a server serve the uploader's old no-AAD name blob under `C`
 ///   as a one-frame v1 file.
+///
+/// `taken_ms` is `renameTarget.takenMs`; without it the new name has no day.
 #[wasm_bindgen(js_name = sealRequestRename)]
 pub fn seal_request_rename(
     master_key: &[u8],
@@ -187,16 +193,29 @@ pub fn seal_request_rename(
     pin: u8,
     filename: &str,
     mime_type: Option<String>,
+    taken_ms: Option<f64>,
 ) -> Result<String, JsError> {
     let master = master_key_from_slice(master_key)?;
+    let taken_ms = taken_ms
+        .map(super::version_seal_exports::taken_ms_from_js)
+        .transpose()?;
     let pin =
         beebeeb_core::chunk_stream::ExpectedChunkFormat::from_u8(pin).map_err(|e| JsError::new(&e.to_string()))?;
-    beebeeb_core::rename::encrypt_name_for_request_rename(&master, item_id, pin, filename, mime_type.as_deref())
-        .map_err(|e| JsError::new(&e.to_string()))
+    beebeeb_core::rename::encrypt_name_for_request_rename_with_day(
+        &master,
+        item_id,
+        pin,
+        None,
+        taken_ms,
+        filename,
+        mime_type.as_deref(),
+    )
+    .map_err(|e| JsError::new(&e.to_string()))
 }
 
-/// Protected request-row rename preserving the resolver's version fields.
+/// Protected request-row rename preserving the resolver's version fields and day.
 #[wasm_bindgen(js_name = sealRequestRenameWithVersion)]
+#[allow(clippy::too_many_arguments)]
 pub fn seal_request_rename_with_version(
     master_key: &[u8],
     item_id: &str,
@@ -205,16 +224,21 @@ pub fn seal_request_rename_with_version(
     version_counter: f64,
     filename: &str,
     mime_type: Option<String>,
+    taken_ms: Option<f64>,
 ) -> Result<String, JsError> {
     let master = master_key_from_slice(master_key)?;
+    let taken_ms = taken_ms
+        .map(super::version_seal_exports::taken_ms_from_js)
+        .transpose()?;
     let pin =
         beebeeb_core::chunk_stream::ExpectedChunkFormat::from_u8(pin).map_err(|e| JsError::new(&e.to_string()))?;
     let version = super::version_commitment_from_js(version_id, version_counter)?;
-    beebeeb_core::rename::encrypt_name_for_request_rename_with_version(
+    beebeeb_core::rename::encrypt_name_for_request_rename_with_day(
         &master,
         item_id,
         pin,
         Some(version),
+        taken_ms,
         filename,
         mime_type.as_deref(),
     )

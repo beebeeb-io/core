@@ -28,6 +28,7 @@ const FOLDER_LINKS_PATH: &str = "/api/v1/shares/folder-links";
 const ACCESS_LEVELS: [&str; 3] = ["view", "add", "edit"];
 
 /// What a folder link is made from. `None` means "not set" for every option, as in web.
+#[derive(Clone)]
 pub struct FolderLinkInput<'a> {
     pub folder_id: &'a str,
     pub app_url: &'a str,

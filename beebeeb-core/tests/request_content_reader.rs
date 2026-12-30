@@ -52,6 +52,7 @@ fn committed_reader(version: &[u8; 12]) -> RequestContentReader {
         mime_type: None,
         chunk_format: ExpectedChunkFormat::V2,
         version: Some(VersionCommitment::new(*version, 1).unwrap()),
+        taken_ms: None,
     };
     RequestContentReader::for_metadata(FileKey::from_bytes(KEY), ID, &record)
 }

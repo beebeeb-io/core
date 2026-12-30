@@ -71,6 +71,7 @@ pub(crate) fn metadata_record(metadata: NameMetadataDto) -> Result<NameMetadata,
         mime_type: None,
         chunk_format,
         version,
+        taken_ms: None,
     })
 }
 

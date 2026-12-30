@@ -122,7 +122,7 @@ impl Client {
             .map(|(entry, name)| FileRecord {
                 shared_root_id: Some(root_id.clone()),
                 ..match name {
-                    Some(metadata) => file_record(entry, metadata.name, metadata.mime_type),
+                    Some(metadata) => file_record(entry, metadata.name, metadata.mime_type, metadata.taken_ms),
                     None => unopened_record(entry),
                 }
             })

@@ -6,7 +6,7 @@ use beebeeb_core::system_folders::{SYSTEM_FOLDER_MANAGED_CODE, SYSTEM_FOLDER_MAN
 #[cfg(feature = "store")]
 use beebeeb_core::{
     chunk_stream::VersionCommitment,
-    encrypt::{decrypt_file_metadata, encrypt_name_for_version},
+    encrypt::{add_name_day, decrypt_file_metadata, encrypt_name_for_version},
     kdf::derive_file_key,
 };
 use serde_json::Value;
@@ -41,6 +41,8 @@ pub struct FileRecord {
     /// For an item somebody else shares with this account: what they shared, that item itself or
     /// the folder it is in. Such an item is read-only here. `None` for the account's own.
     pub shared_root_id: Option<String>,
+    /// When the photo or video was taken, in milliseconds since 1970, from the encrypted record.
+    pub taken_ms: Option<i64>,
     wire: FileEntry,
 }
 
@@ -196,6 +198,7 @@ pub fn local_remember_listed(
                     .and_then(Value::as_i64)
                     .and_then(|px| i32::try_from(px).ok()),
                 preview_sealed: text("preview_sealed"),
+                taken_ms: record.taken_ms,
             }
         })
         .collect();
@@ -244,6 +247,7 @@ fn stored_record(row: &beebeeb_store::Node) -> Result<FileRecord, FileServiceErr
         managed_by: row.managed_by.clone(),
         storage_country: None,
         shared_root_id: None,
+        taken_ms: node.taken_ms,
     })
 }
 
@@ -338,6 +342,7 @@ impl FileRecord {
             managed_by: None,
             storage_country: None,
             shared_root_id: None,
+            taken_ms: None,
             wire,
         }
     }
@@ -565,7 +570,7 @@ impl Client {
         let metadata = crate::row_keys::open(master, id, encrypted, &material)?.metadata;
         Ok(FileRecord {
             shared_root_id: material.shared_id().map(str::to_owned),
-            ..file_record(row, metadata.name, metadata.mime_type)
+            ..file_record(row, metadata.name, metadata.mime_type, metadata.taken_ms)
         })
     }
 
@@ -576,7 +581,7 @@ impl Client {
             Some(metadata) => metadata,
             None => session.open_name(&entry.id, encrypted)?,
         };
-        Ok(file_record(entry, metadata.name, metadata.mime_type))
+        Ok(file_record(entry, metadata.name, metadata.mime_type, metadata.taken_ms))
     }
 
     /// `shared_folder_id` is the shared folder the person was shown: `parent_id` itself or a folder
@@ -948,6 +953,10 @@ impl Client {
                     restored.chunk_format,
                     commitment,
                 )?;
+                let sealed = match current.taken_ms.or(restored.taken_ms) {
+                    Some(taken_ms) => add_name_day(&key, &sealed, taken_ms)?,
+                    None => sealed,
+                };
                 (Some(sealed), Some(counter))
             }
             None if current.version.is_none() && remembered.is_none() => (None, None),
@@ -984,15 +993,15 @@ impl Client {
 pub(crate) fn open_record_with(key: &MasterKey, entry: FileEntry) -> Result<FileRecord, FileServiceError> {
     let encrypted = entry.name_encrypted.as_deref().ok_or(FileServiceError::InvalidRecord)?;
     let metadata = decrypt_name_metadata(key, &entry.id, encrypted)?;
-    Ok(file_record(entry, metadata.name, metadata.mime_type))
+    Ok(file_record(entry, metadata.name, metadata.mime_type, metadata.taken_ms))
 }
 
 fn unopened_record(entry: FileEntry) -> FileRecord {
     let kind = if entry.is_folder { "folder" } else { "file" };
-    file_record(entry, format!("Encrypted {kind}"), None)
+    file_record(entry, format!("Encrypted {kind}"), None, None)
 }
 
-fn file_record(entry: FileEntry, name: String, mime_type: Option<String>) -> FileRecord {
+fn file_record(entry: FileEntry, name: String, mime_type: Option<String>, taken_ms: Option<i64>) -> FileRecord {
     let managed_by = entry.extra.get("managed_by").and_then(Value::as_str).map(str::to_owned);
     let storage_country = entry
         .extra
@@ -1012,6 +1021,7 @@ fn file_record(entry: FileEntry, name: String, mime_type: Option<String>) -> Fil
         managed_by,
         storage_country,
         shared_root_id: None,
+        taken_ms,
         wire: entry,
     }
 }

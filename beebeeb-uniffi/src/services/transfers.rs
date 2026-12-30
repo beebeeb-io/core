@@ -112,6 +112,10 @@ pub struct UploadEnqueueData {
     /// folder above it. The file's key goes to its members only when this says so.
     #[uniffi(default = None)]
     pub shared_folder_id: Option<String>,
+    /// When the picture was taken, in milliseconds. It goes into the encrypted record of the file. Without it the
+    /// file itself is asked when the upload begins.
+    #[uniffi(default = None)]
+    pub taken_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -198,6 +202,7 @@ impl UploadServiceHandle {
     pub(crate) fn configured_request(&self, data: UploadEnqueueData) -> Result<(UploadRequest, i64), ServiceError> {
         let mut request = UploadRequest::new(data.source_path, data.name, data.mime_type, data.parent_id);
         request.shared_folder_id = data.shared_folder_id;
+        request.taken_ms = data.taken_ms;
         self.configured(request)
     }
 

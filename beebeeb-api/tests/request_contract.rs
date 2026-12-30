@@ -102,7 +102,7 @@ fn capabilities_go_only_on_the_requests_whose_server_behaviour_they_gate() {
         .unwrap();
     assert_eq!(commit.header("X-Beebeeb-Capabilities"), declared);
 
-    // And `version-metadata-v1` on the two metadata writes.
+    // And `version-metadata-v1` on the three metadata writes.
     let rename = files::update("f")
         .build(
             &builder,
@@ -113,6 +113,10 @@ fn capabilities_go_only_on_the_requests_whose_server_behaviour_they_gate() {
         )
         .unwrap();
     assert_eq!(rename.header("X-Beebeeb-Capabilities"), declared);
+    let dates = files::move_client_dates()
+        .build(&builder, &files::MoveClientDates { rows: Vec::new() })
+        .unwrap();
+    assert_eq!(dates.header("X-Beebeeb-Capabilities"), declared);
     let submit = sync::submit()
         .build(&builder, &sync::Submit { ops: Vec::new() })
         .unwrap();

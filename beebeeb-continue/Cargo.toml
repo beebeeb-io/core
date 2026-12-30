@@ -1,0 +1,28 @@
+[package]
+name = "beebeeb-continue"
+description = "Continue as: signing in to one Beebeeb app on a Mac with the account of another one"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+beebeeb-core = { path = "../beebeeb-core", default-features = false }
+serde = { workspace = true }
+serde_json = { workspace = true }
+base64 = "0.23"
+sha2 = "0.10"
+uuid = { version = "1", features = ["v4", "serde"] }
+url = "2"
+zeroize = { version = "1", features = ["derive"] }
+getrandom = "0.4"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = { version = "3.7", features = ["OSX_10_15"] }
+security-framework-sys = { version = "2.17", features = ["OSX_10_15"] }
+core-foundation = "0.10"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
+objc2-local-authentication = { version = "0.3", default-features = false, features = ["std", "LAContext"] }
+
+[lib]
+path = "src/lib.rs"

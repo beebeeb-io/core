@@ -82,6 +82,9 @@ pub struct AssetData {
     pub modified_ms: Option<i64>,
     #[uniffi(default = None)]
     pub size_bytes: Option<u64>,
+    /// When the picture was taken, in milliseconds. It goes into the encrypted record of the file.
+    #[uniffi(default = None)]
+    pub taken_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -122,6 +125,7 @@ impl AssetSource for AssetSourceAdapter {
                     mime_type: asset.mime_type,
                     modified_ms: asset.modified_ms,
                     size_bytes: asset.size_bytes,
+                    taken_ms: asset.taken_ms,
                 })
                 .collect(),
             next_cursor: value.next_cursor,

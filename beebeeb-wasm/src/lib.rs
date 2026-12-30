@@ -992,6 +992,9 @@ struct NameMetadataJs {
     chunk_format: u8,
     version_id: Option<String>,
     version_counter: Option<u64>,
+    /// When the photo or video was taken, in milliseconds since 1970 (UTC). An
+    /// f64, so that it always arrives as a number and never as a BigInt.
+    taken_ms: Option<f64>,
 }
 
 impl From<encrypt::NameMetadata> for NameMetadataJs {
@@ -1006,6 +1009,7 @@ impl From<encrypt::NameMetadata> for NameMetadataJs {
             chunk_format: m.chunk_format.as_u8(),
             version_id,
             version_counter,
+            taken_ms: m.taken_ms.map(|ms| ms as f64),
         }
     }
 }
@@ -4255,6 +4259,9 @@ fn name_value(name: &beebeeb_core::owned_keys::ResolvedName) -> Result<JsValue, 
                 },
             )?;
             set(&obj, "chunkFormat", JsValue::from_f64(meta.chunk_format.as_u8() as f64))?;
+            if let Some(taken_ms) = meta.taken_ms {
+                set(&obj, "takenMs", JsValue::from_f64(taken_ms as f64))?;
+            }
         }
         beebeeb_core::owned_keys::ResolvedName::Plaintext(text) => {
             set(&obj, "plaintext", JsValue::from_str(text))?;
@@ -4271,7 +4278,7 @@ fn name_value(name: &beebeeb_core::owned_keys::ResolvedName) -> Result<JsValue, 
 /// authenticate content chunk 0 (`firstChunkFrame`) and is refused without one.
 ///
 /// Returns `{ key: Uint8Array, contentKey: Uint8Array | null, origin: string,
-/// name: {name?, mimeType?, plaintext?, chunkFormat}, writeTarget:
+/// name: {name?, mimeType?, plaintext?, chunkFormat, takenMs?}, writeTarget:
 /// WasmWriteTarget | null }`. `origin` is "derived", "derived_binary",
 /// "derived_upper_repair", "owner_wrap" or "folder_wrap". `contentKey` is set
 /// only for an SF-0002 split row (name and content under different

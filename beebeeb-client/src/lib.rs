@@ -51,6 +51,8 @@ pub mod downloads;
 pub mod file_provider;
 #[cfg(feature = "files")]
 pub mod files;
+#[cfg(feature = "store")]
+pub mod photo_dates;
 #[cfg(all(
     feature = "store",
     feature = "uploads",
@@ -87,6 +89,8 @@ pub mod test_support;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_photo_dates;
 #[cfg(test)]
 mod tests_svc_archives;
 #[cfg(test)]

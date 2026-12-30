@@ -2,8 +2,9 @@
 //!
 //! A file, a new folder and what is moved in are under the account's own key, so members cannot
 //! open them until that key is sealed under the folder's (L7) and sent. What is still to be sent is
-//! kept in the store before any request, survives a restart, and is tried again for a week. It
-//! never fails the upload, the new folder or the move.
+//! kept in the store before any request, survives a restart, and is tried again for a week, or
+//! for as long as its folder still has to be converted. It never fails the upload, the new folder or
+//! the move.
 //!
 //! A key is sealed only for the shared folder the person was shown when they added the item, only
 //! while this account shares it, and only into a place that is proven to be in it: the shared folder
@@ -15,7 +16,7 @@
 //! An item somebody else added elsewhere and that is moved in goes by the owner's own copy of its key.
 //! A file that came through a file request has no key to send, and nothing waits for it.
 
-use std::collections::HashSet;
+use std::{collections::HashSet, sync::atomic::Ordering};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use beebeeb_api::{
@@ -74,6 +75,9 @@ pub(super) struct PendingKey {
     pub(super) shown: HashSet<String>,
     #[serde(default)]
     pub(super) waits: u32,
+    /// When it last waited for its folder to be converted: the week starts again from there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    converting_at: Option<i64>,
 }
 
 impl PendingKey {
@@ -92,6 +96,7 @@ impl PendingKey {
             is_folder,
             shown: HashSet::new(),
             waits: 0,
+            converting_at: None,
         }
     }
 }
@@ -225,6 +230,14 @@ fn row_key(master: &MasterKey, row: &FileEntry) -> RowKey {
     key.map_or(RowKey::Missing, RowKey::Known)
 }
 
+/// How a try to publish a key went that was no error.
+enum Published {
+    /// The entry is done: the key was sent, or nobody waits for it.
+    Ended,
+    /// The folder is shared and has no key of its own on the server: its owner converts it first.
+    MustConvert,
+}
+
 impl Client {
     /// The store a host publishes from ([`UploadService::publish_for_client`]).
     pub(super) fn waiting_key_store(&self) -> Option<Arc<Mutex<Store>>> {
@@ -259,6 +272,37 @@ impl Client {
             let pending = PendingKey::new(folder_id, parent_id, shared_folder_id, way, true);
             // The folder exists: a store that cannot be written does not undo that.
             let _ = enqueue(&mut store, &pending, chrono::Utc::now().timestamp_millis());
+        }
+    }
+
+    /// Gives every key that waits for the shared folder `folder_id` its turn now: the folder was
+    /// just converted, so what put them off is over.
+    pub(crate) fn wake_folder_keys(&self, folder_id: &str) {
+        let Some(store) = self.waiting_key_store() else {
+            return;
+        };
+        let Ok(mut store) = store.lock() else {
+            return;
+        };
+        // A run that has one of them now sees this, and asks again instead of putting it off.
+        self.conversions.fetch_add(1, Ordering::AcqRel);
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        for transfer in store.transfers(Some(PUBLISH_KIND)).unwrap_or_default() {
+            if transfer.state != TransferState::Queued {
+                continue;
+            }
+            let Ok(mut pending) = serde_json::from_slice::<PendingKey>(&transfer.payload) else {
+                continue;
+            };
+            if pending.shared_folder_id != folder_id {
+                continue;
+            }
+            pending.waits = 0;
+            pending.converting_at = pending.converting_at.map(|_| now_ms);
+            if let Ok(payload) = serde_json::to_vec(&pending) {
+                // The folder is converted: a store that cannot be written only leaves the key its wait.
+                let _ = store.wake_transfer(transfer.id, &payload, now_ms);
+            }
         }
     }
 }
@@ -345,20 +389,49 @@ impl UploadService {
     /// Sends at most `limit` keys whose turn comes before `turn_ms`, each once.
     async fn send_waiting(&self, now_ms: i64, turn_ms: i64, limit: usize) -> Result<(), UploadServiceError> {
         let lease_until = turn_ms.checked_add(RUN_LEASE_MS).ok_or(UploadServiceError::State)?;
-        for _ in 0..limit {
-            let claimed = self
-                .store
-                .lock()
-                .map_err(|_| UploadServiceError::State)?
-                .claim_transfer_kind(PUBLISH_KIND, turn_ms, lease_until)
-                .map_err(|_| UploadServiceError::State)?;
+        // The rest of what waits for a folder that must be converted first is put off without a
+        // request, and takes no turn from the keys of another folder.
+        let mut unconverted = HashSet::new();
+        let mut conversions = self.client.conversions.load(Ordering::Acquire);
+        let mut tries = 0;
+        while tries < limit {
+            let claimed = {
+                let mut store = self.store.lock().map_err(|_| UploadServiceError::State)?;
+                let converted = self.client.conversions.load(Ordering::Acquire);
+                if converted != conversions {
+                    conversions = converted;
+                    unconverted.clear();
+                }
+                store
+                    .claim_transfer_kind(PUBLISH_KIND, turn_ms, lease_until)
+                    .map_err(|_| UploadServiceError::State)?
+            };
             let Some(transfer) = claimed else {
                 break;
             };
             let pending = serde_json::from_slice::<PendingKey>(&transfer.payload).ok();
+            let mut must_convert = false;
             let outcome = match &pending {
-                Some(pending) => self.publish_key(transfer.id, pending).await,
-                None => Err(unread()),
+                Some(pending) if unconverted.contains(&pending.shared_folder_id) => {
+                    must_convert = true;
+                    Err(unread())
+                }
+                Some(pending) => {
+                    tries += 1;
+                    match self.publish_key(transfer.id, pending).await {
+                        Ok(Published::Ended) => Ok(()),
+                        Ok(Published::MustConvert) => {
+                            unconverted.insert(pending.shared_folder_id.clone());
+                            must_convert = true;
+                            Err(unread())
+                        }
+                        Err(error) => Err(error),
+                    }
+                }
+                None => {
+                    tries += 1;
+                    Err(unread())
+                }
             };
             let mut store = self.store.lock().map_err(|_| UploadServiceError::State)?;
             let Err(error) = outcome else {
@@ -372,19 +445,38 @@ impl UploadService {
                 || matches!(&error, ClientError::Api(ApiError::Server(server)) if server.status == 401);
             let stops = passes.is_some() || signed_out;
             // Given up only after a try the server answered: a phone that was off for a week, or
-            // that met a busy server or an ended session, has not tried yet.
-            let expired = !stops && now_ms.saturating_sub(transfer.created_at) >= PUBLISH_FOR_MS;
-            // Read again: a move may have changed what it is for in the meantime.
+            // that met a busy server or an ended session, has not tried yet. One that only waits for
+            // its folder to be converted is not given up: it ends when the folder is not shared any more,
+            // and its week starts when that wait is over.
+            // The entry is read again: a move may have changed what it is for in the meantime.
             let pending = store
                 .transfer(transfer.id)
                 .map_err(|_| UploadServiceError::State)?
                 .and_then(|transfer| serde_json::from_slice::<PendingKey>(&transfer.payload).ok());
+            let converting_at = pending.as_ref().and_then(|pending| pending.converting_at);
+            let since = converting_at.map_or(transfer.created_at, |at| at.max(transfer.created_at));
+            let expired = !stops && !must_convert && now_ms.saturating_sub(since) >= PUBLISH_FOR_MS;
             let Some(mut pending) = pending.filter(|_| !expired) else {
                 store
                     .mark_transfer_failed(transfer.id, "the key was not published", now_ms)
                     .map_err(|_| UploadServiceError::State)?;
                 continue;
             };
+            if must_convert {
+                pending.converting_at = Some(now_ms);
+            }
+            // Converted during this try: the answer is an old one, and it is asked for again.
+            if must_convert && self.client.conversions.load(Ordering::Acquire) != conversions {
+                pending.waits = 0;
+                let payload = serde_json::to_vec(&pending).map_err(|_| UploadServiceError::State)?;
+                store
+                    .update_transfer_payload(transfer.id, &payload, now_ms)
+                    .map_err(|_| UploadServiceError::State)?;
+                store
+                    .release_transfer(transfer.id, now_ms)
+                    .map_err(|_| UploadServiceError::State)?;
+                continue;
+            }
             let after_ms = wait_ms(pending.waits, passes.flatten(), FIRST_WAIT_MS, LONGEST_WAIT_MS);
             pending.waits = pending.waits.saturating_add(1);
             let payload = serde_json::to_vec(&pending).map_err(|_| UploadServiceError::State)?;
@@ -403,16 +495,17 @@ impl UploadService {
     }
 
     /// Publishes the key of one item, and of what is in it for a folder that was moved. Done as
-    /// well when the item is not in that folder any more, when the shared folder it was added to is
-    /// not shared any more, and when its folder has to be converted by the owner first: that
-    /// conversion sends every key.
-    async fn publish_key(&self, entry: i64, pending: &PendingKey) -> Result<(), ClientError> {
+    /// well when the item is not in that folder any more, and when the shared folder it was added to
+    /// is not shared any more. A folder that is shared and has no key of its own on the server, or
+    /// that the server says must be converted, keeps the entry: the conversion renews only the keys
+    /// that are there, and is started where the device's custody memory is, never from here.
+    async fn publish_key(&self, entry: i64, pending: &PendingKey) -> Result<Published, ClientError> {
         let session_key = self.client.held_key()?;
         let generation = session_key.generation();
         // Every answer is asked for again: a share may have ended since the last one.
         self.client.forget_folders(generation);
         let Some(item) = there(self.client.read_file_row(generation, &pending.item_id).await)? else {
-            return Ok(());
+            return Ok(Published::Ended);
         };
         if item.is_folder != pending.is_folder {
             return Err(unread());
@@ -422,17 +515,22 @@ impl UploadService {
             .as_deref()
             .is_some_and(|parent| parent.eq_ignore_ascii_case(&pending.parent_id));
         if item.is_trashed || !still_there {
-            return Ok(());
+            return Ok(Published::Ended);
         }
         if self.is_shown_outside(pending)? {
             return Err(unread());
         }
         let id = pending.shared_folder_id.clone();
         let Some(custody) = self.client.custody_now(generation, &id).await? else {
-            return Ok(());
+            // A link is only made over the folder's own key, so an invite is all that can be there.
+            return Ok(if self.is_invited_now(generation, &id).await? {
+                Published::MustConvert
+            } else {
+                Published::Ended
+            });
         };
-        if !self.is_shared_now(generation, &id).await? {
-            return Ok(());
+        if !self.is_linked_now(generation, &id).await? && !self.is_invited_now(generation, &id).await? {
+            return Ok(Published::Ended);
         }
         let master = session_key.master_key();
         let custody = STANDARD.decode(custody).map_err(|_| unread())?;
@@ -455,10 +553,10 @@ impl UploadService {
                 .send_tree(&root, item.id, &pending.shown, &mut keys, &mut complete)
                 .await?
         {
-            return Ok(());
+            return Ok(Published::Ended);
         }
         if !self.send_keys(&root, keys).await? || complete {
-            return Ok(());
+            return Ok(Published::Ended);
         }
         Err(unread())
     }
@@ -592,7 +690,8 @@ impl UploadService {
     }
 
     /// Sends sealed keys to the shared folder. `false` when it takes none: it is not shared any
-    /// more, its owner has to convert it first, or the entry ended.
+    /// more, or the entry ended. A folder that has to be converted first is an error, so the entry
+    /// waits for that.
     async fn send_keys(
         &self,
         root: &SharedRoot<'_>,
@@ -613,7 +712,7 @@ impl UploadService {
             Err(ClientError::Api(ApiError::Server(error)))
                 if error.status == 409 && error.is_code("upgrade_required") =>
             {
-                Ok(false)
+                Err(unread())
             }
             answer => answer.map(|published| published.is_some()),
         }
@@ -704,22 +803,23 @@ impl UploadService {
         Ok(if proven { Place::In } else { Place::Unproven })
     }
 
-    /// Whether the folder has a link or an invite that was not taken back. When one ends is the
-    /// server's to say, never this device's clock.
-    async fn is_shared_now(&self, generation: u64, folder_id: &str) -> Result<bool, ClientError> {
+    /// Whether the folder has a link that was not taken back. When one ends is the server's to say,
+    /// never this device's clock.
+    async fn is_linked_now(&self, generation: u64, folder_id: &str) -> Result<bool, ClientError> {
         let links = self
             .client
             .execute_for_generation(&folder_links::list(Some(folder_id)), &(), generation)
             .await;
-        let linked = there(links)?.is_some_and(|answer| {
+        Ok(there(links)?.is_some_and(|answer| {
             answer
                 .links
                 .iter()
                 .any(|link| link.folder_id == folder_id && link.extra.get("revoked_at").is_none_or(Value::is_null))
-        });
-        if linked {
-            return Ok(true);
-        }
+        }))
+    }
+
+    /// [`Self::is_linked_now`] for an invite.
+    async fn is_invited_now(&self, generation: u64, folder_id: &str) -> Result<bool, ClientError> {
         let sent = self
             .client
             .execute_for_generation(&invites::sent(), &(), generation)

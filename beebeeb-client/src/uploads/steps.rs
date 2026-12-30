@@ -28,6 +28,15 @@ fn refuses_to_finish(error: &beebeeb_api::ApiError) -> bool {
     )
 }
 
+/// The record just sealed for `file_id`, with the day in it. A day the record cannot hold is left out: it never stops an
+/// upload.
+fn with_day(master_key: &MasterKey, file_id: &str, sealed: String, taken_ms: Option<i64>) -> String {
+    let Some(taken_ms) = taken_ms else {
+        return sealed;
+    };
+    add_owner_name_day(master_key, file_id, &sealed, taken_ms).unwrap_or(sealed)
+}
+
 impl UploadService {
     pub(super) async fn initialize(
         &self,
@@ -43,6 +52,14 @@ impl UploadService {
         if current_source != record.source_identity {
             record.source_identity = current_source;
             self.emit(UploadEvent::SourceChanged { id });
+        }
+        if record.taken_ms.is_none()
+            && matches!(
+                storage_kind(&record.name, record.mime_type.as_deref()),
+                StorageKind::Photo | StorageKind::Video
+            )
+        {
+            record.taken_ms = beebeeb_core::taken_day::of_file(&record.source_path, &record.name);
         }
         // Every upload but the backup pass's own asks core's Backups rule
         // first: a new file is a create in its folder, a new version is a
@@ -92,14 +109,15 @@ impl UploadService {
         } else {
             let item = NewItemId::resume(session_key.master_key(), &record.file_id, &record.item_tag)
                 .map_err(|_| UploadServiceError::Encryption)?;
-            encrypt_name_for_new_item(
+            let sealed = encrypt_name_for_new_item(
                 session_key.master_key(),
                 &item,
                 &record.name,
                 record.mime_type.as_deref(),
                 ExpectedChunkFormat::V2,
             )
-            .map_err(|_| UploadServiceError::Encryption)?
+            .map_err(|_| UploadServiceError::Encryption)?;
+            with_day(session_key.master_key(), &record.file_id, sealed, record.taken_ms)
         };
         // Any plan allows the smallest chunk.
         let small_chunk = record.small_chunks.then_some(SMALL_CHUNK_BYTES);
@@ -120,6 +138,7 @@ impl UploadService {
                 .replacement
                 .as_ref()
                 .map(|replacement| replacement.base_version_number),
+            // The server is not told when a photo was taken.
             created_at: None,
             conflict_created: false,
             version_metadata_encrypted: record
@@ -268,7 +287,7 @@ impl UploadService {
             )
             .map_err(|_| UploadServiceError::Encryption)?;
             #[allow(deprecated)]
-            beebeeb_core::encrypt::encrypt_name_with_version(
+            let sealed = beebeeb_core::encrypt::encrypt_name_with_version(
                 session_key.master_key(),
                 &record.file_id,
                 &record.name,
@@ -276,11 +295,18 @@ impl UploadService {
                 current.chunk_format,
                 version,
             )
-            .map_err(|_| UploadServiceError::Encryption)
+            .map_err(|_| UploadServiceError::Encryption)?;
+            // A new version keeps the day of the file; one without a day gets that of the new content.
+            Ok(with_day(
+                session_key.master_key(),
+                &record.file_id,
+                sealed,
+                current.taken_ms.or(record.taken_ms),
+            ))
         } else {
             let item = NewItemId::resume(session_key.master_key(), &record.file_id, &record.item_tag)
                 .map_err(|_| UploadServiceError::Encryption)?;
-            encrypt_name_for_new_item_version(
+            let sealed = encrypt_name_for_new_item_version(
                 session_key.master_key(),
                 &item,
                 &record.name,
@@ -288,7 +314,13 @@ impl UploadService {
                 ExpectedChunkFormat::V2,
                 version,
             )
-            .map_err(|_| UploadServiceError::Encryption)
+            .map_err(|_| UploadServiceError::Encryption)?;
+            Ok(with_day(
+                session_key.master_key(),
+                &record.file_id,
+                sealed,
+                record.taken_ms,
+            ))
         }
     }
 

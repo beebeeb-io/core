@@ -274,6 +274,7 @@ pub(crate) fn one_photo(path: &Path) -> AssetSnapshot {
             mime_type: Some("image/jpeg".into()),
             modified_ms: Some(1_000),
             size_bytes: Some(5),
+            taken_ms: None,
         }],
         next_cursor: None,
     }
@@ -931,6 +932,7 @@ fn photos(path: &Path, count: usize) -> AssetSnapshot {
                 mime_type: Some("image/jpeg".into()),
                 modified_ms: None,
                 size_bytes: None,
+                taken_ms: None,
             })
             .collect(),
         next_cursor: None,

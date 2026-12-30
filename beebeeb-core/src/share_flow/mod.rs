@@ -22,6 +22,8 @@
 //!   minted while an active invite has no provable owner copy, L7 or legacy child wraps by the
 //!   folder's custody state, and `folder_key_id` on the invite.
 //!   [`folder::FolderShare::link`] is a live folder link over the same custody key.
+//! - [`folder_upgrade`]: the custody record for a folder shared by an earlier invite: its key stays,
+//!   every child wrap becomes L7, in one call.
 //! - [`request`]: a file request (a per-request X25519 keypair, `R_priv` wrapped under the master key).
 //! - [`bundle`]: one link over an ordered set of files (the file-link token leg, many items).
 //! - [`link`]: a double-encrypted public link. A random client key `K_c` wraps the file key
@@ -46,6 +48,7 @@ pub mod access;
 pub mod bundle;
 pub mod folder;
 pub mod folder_keys;
+pub mod folder_upgrade;
 pub mod link;
 pub mod member;
 pub mod request;
@@ -55,6 +58,8 @@ pub mod safety;
 mod error_tests;
 #[cfg(test)]
 mod folder_tests;
+#[cfg(test)]
+mod folder_upgrade_tests;
 #[cfg(test)]
 mod safety_tests;
 #[cfg(test)]

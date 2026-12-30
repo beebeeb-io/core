@@ -1,5 +1,6 @@
 use aes_gcm::aead::{Aead, Payload};
 use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
+use chrono::{DateTime, Datelike, SecondsFormat, Utc};
 use rand::RngCore;
 
 use beebeeb_types::{CipherSuite, EncryptedBlob};
@@ -117,6 +118,9 @@ pub const METADATA_CHUNK_FORMAT_FIELD: &str = "chunk_format";
 pub const METADATA_VERSION_ID_FIELD: &str = "version_id";
 /// Monotonic per-file version counter committed by protected metadata.
 pub const METADATA_VERSION_COUNTER_FIELD: &str = "version_counter";
+/// When the photo or video was taken: RFC 3339 in UTC, whole seconds, always
+/// 20 characters (`2025-06-15T15:06:40Z`). Absent = no day is known.
+pub const METADATA_TAKEN_AT_FIELD: &str = "taken_at";
 
 /// [`encrypt_name`] that also records the file's chunk format **inside the
 /// encrypted metadata** (task 1908 review round 2, P1-1), so readers can pin
@@ -219,10 +223,14 @@ pub fn encrypt_name_for_target(
     filename: &str,
     mime_type: Option<&str>,
 ) -> Result<String, CoreError> {
-    match target.version() {
-        Some(version) => encrypt_name_for_version(target.key(), filename, mime_type, target.pin(), version),
-        None => encrypt_name_for(target.key(), filename, mime_type, target.pin()),
-    }
+    seal_name_with_day(
+        target.key(),
+        filename,
+        mime_type,
+        target.pin(),
+        target.version(),
+        target.taken_ms(),
+    )
 }
 
 /// Seal metadata for a replacement version through a resolved target. The
@@ -248,7 +256,41 @@ pub fn encrypt_name_for_target_version(
             version.counter
         )));
     }
-    encrypt_name_for_version(target.key(), filename, mime_type, target.pin(), version)
+    seal_name_with_day(
+        target.key(),
+        filename,
+        mime_type,
+        target.pin(),
+        Some(version),
+        target.taken_ms(),
+    )
+}
+
+/// The sealer for a row whose current record is known: [`encrypt_name_for_version`]
+/// with a commitment, else [`encrypt_name_for`], and the day of that record in both.
+pub(crate) fn seal_name_with_day(
+    file_key: &FileKey,
+    filename: &str,
+    mime_type: Option<&str>,
+    pin: crate::chunk_stream::ExpectedChunkFormat,
+    version: Option<crate::chunk_stream::VersionCommitment>,
+    taken_ms: Option<i64>,
+) -> Result<String, CoreError> {
+    let format = match version {
+        Some(_) => crate::chunk_stream::ChunkFormat::V2,
+        None => crate::chunk_stream::chunk_format_for_pin(pin),
+    };
+    let seal = metadata_seal_for(format);
+    seal_name_envelope(
+        file_key,
+        filename,
+        mime_type,
+        pin,
+        version,
+        taken_ms,
+        seal,
+        random_nonce(),
+    )
 }
 
 #[cfg(test)]
@@ -261,7 +303,16 @@ pub(crate) fn encrypt_name_sealed(
     seal: MetadataSeal,
 ) -> Result<String, CoreError> {
     let file_key = crate::kdf::derive_file_key(master_key, file_id.as_bytes());
-    seal_name_envelope(&file_key, filename, mime_type, chunk_format, None, seal, random_nonce())
+    seal_name_envelope(
+        &file_key,
+        filename,
+        mime_type,
+        chunk_format,
+        None,
+        None,
+        seal,
+        random_nonce(),
+    )
 }
 
 /// Seal the name/MIME envelope under a per-file key, by the rule of the `pin`
@@ -307,16 +358,26 @@ pub fn encrypt_name_for_version(
     version: crate::chunk_stream::VersionCommitment,
 ) -> Result<String, CoreError> {
     let seal = metadata_seal_for(crate::chunk_stream::ChunkFormat::V2);
-    seal_name_envelope(file_key, filename, mime_type, pin, Some(version), seal, random_nonce())
+    seal_name_envelope(
+        file_key,
+        filename,
+        mime_type,
+        pin,
+        Some(version),
+        None,
+        seal,
+        random_nonce(),
+    )
 }
 
 /// Metadata keys core owns; `extras` may never carry them.
-const RESERVED_METADATA_FIELDS: [&str; 5] = [
+const RESERVED_METADATA_FIELDS: [&str; 6] = [
     "name",
     "mime_type",
     METADATA_CHUNK_FORMAT_FIELD,
     METADATA_VERSION_ID_FIELD,
     METADATA_VERSION_COUNTER_FIELD,
+    METADATA_TAKEN_AT_FIELD,
 ];
 
 /// Largest serialized `extras` object a name envelope accepts (a scan's OCR
@@ -339,8 +400,9 @@ fn check_name_extras(extras: &serde_json::Map<String, serde_json::Value>) -> Res
 /// [`encrypt_name_for_next_version`] that also seals additive `extras` (a
 /// scan's OCR note and summary) inside the encrypted metadata, next to the name
 /// and the version commitment. An extras key core owns (`name`, `mime_type`,
-/// `chunk_format`, `version_id`, `version_counter`) is refused, and so is an
-/// oversize object. Empty or `None` extras give exactly the plain seal.
+/// `chunk_format`, `version_id`, `version_counter`, `taken_at`) is refused, and
+/// so is an oversize object. Empty or `None` extras give exactly the plain seal.
+/// The day in `current` is kept.
 pub fn encrypt_name_for_next_version_with_extras(
     file_key: &FileKey,
     filename: &str,
@@ -377,12 +439,13 @@ pub fn encrypt_name_for_next_version_with_extras(
         pin,
         Some(version),
         extras,
+        current.and_then(|c| c.taken_ms),
         seal,
         random_nonce(),
     )
 }
 
-/// Rename a file while carrying its format and version commitment forward
+/// Rename a file while carrying its format, version commitment and day forward
 /// unchanged. A replace uses [`encrypt_name_for_version`] with the successor
 /// commitment instead.
 pub fn encrypt_name_carrying_version(
@@ -398,6 +461,7 @@ pub fn encrypt_name_carrying_version(
         mime_type,
         current.chunk_format,
         current.version,
+        current.taken_ms,
         seal,
         random_nonce(),
     )
@@ -434,22 +498,34 @@ fn encrypt_name_for_nonce(
     nonce: [u8; NONCE_LEN],
 ) -> Result<String, CoreError> {
     let seal = metadata_seal_for(crate::chunk_stream::chunk_format_for_pin(pin));
-    seal_name_envelope(file_key, filename, mime_type, pin, None, seal, nonce)
+    seal_name_envelope(file_key, filename, mime_type, pin, None, None, seal, nonce)
 }
 
 /// The one name sealer: [`encrypt_name_for_nonce`] (every pin-ruled writer and
 /// vector seam) and, in the crate's tests, [`encrypt_name_sealed`] (an explicit
 /// seal) both end here. The key choice and the blob framing exist once.
+#[allow(clippy::too_many_arguments)]
 fn seal_name_envelope(
     file_key: &FileKey,
     filename: &str,
     mime_type: Option<&str>,
     chunk_format: crate::chunk_stream::ExpectedChunkFormat,
     version: Option<crate::chunk_stream::VersionCommitment>,
+    taken_ms: Option<i64>,
     seal: MetadataSeal,
     nonce: [u8; NONCE_LEN],
 ) -> Result<String, CoreError> {
-    seal_name_envelope_extras(file_key, filename, mime_type, chunk_format, version, None, seal, nonce)
+    seal_name_envelope_extras(
+        file_key,
+        filename,
+        mime_type,
+        chunk_format,
+        version,
+        None,
+        taken_ms,
+        seal,
+        nonce,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -460,10 +536,21 @@ fn seal_name_envelope_extras(
     chunk_format: crate::chunk_stream::ExpectedChunkFormat,
     version: Option<crate::chunk_stream::VersionCommitment>,
     extras: Option<&serde_json::Map<String, serde_json::Value>>,
+    taken_ms: Option<i64>,
     seal: MetadataSeal,
     nonce: [u8; NONCE_LEN],
 ) -> Result<String, CoreError> {
-    let plaintext = name_plaintext(filename, mime_type, chunk_format, version, extras);
+    let plaintext = name_plaintext(filename, mime_type, chunk_format, version, extras, taken_ms);
+    seal_name_text(file_key, &plaintext, seal, nonce)
+}
+
+/// Seal a finished record: the key choice and the blob framing.
+fn seal_name_text(
+    file_key: &FileKey,
+    plaintext: &str,
+    seal: MetadataSeal,
+    nonce: [u8; NONCE_LEN],
+) -> Result<String, CoreError> {
     // The blob `encrypt_metadata` builds (no AAD), with the caller's nonce.
     let frame = match seal {
         MetadataSeal::Legacy => seal_raw_with_nonce(file_key, &nonce, plaintext.as_bytes(), &[])?,
@@ -519,6 +606,7 @@ pub fn encrypt_name_with_version_and_nonce(
         mime_type,
         chunk_format,
         Some(version),
+        None,
         MetadataSeal::Subkey,
         nonce,
     )
@@ -540,14 +628,16 @@ pub fn encrypt_name_for_with_nonce(
 }
 
 /// The name/MIME envelope plaintext: `{"name":..,"mime_type":..}` plus
-/// `"chunk_format":2` for a v2 pin (nothing recorded otherwise). Built only in
-/// [`seal_name_envelope`], the sealer every name writer shares.
+/// `"chunk_format":2` for a v2 pin (nothing recorded otherwise), the version and
+/// the day, each only when there is one. Built in [`seal_name_envelope`], the
+/// sealer every name writer shares, and in [`add_name_day`] for a bare name.
 fn name_plaintext(
     filename: &str,
     mime_type: Option<&str>,
     chunk_format: crate::chunk_stream::ExpectedChunkFormat,
     version: Option<crate::chunk_stream::VersionCommitment>,
     extras: Option<&serde_json::Map<String, serde_json::Value>>,
+    taken_ms: Option<i64>,
 ) -> String {
     let mut meta = serde_json::json!({
         "name": filename,
@@ -567,7 +657,107 @@ fn name_plaintext(
         meta[METADATA_VERSION_ID_FIELD] = serde_json::json!(encode_version_id(&version.version_id));
         meta[METADATA_VERSION_COUNTER_FIELD] = serde_json::json!(version.counter);
     }
+    if let Some(taken) = taken_ms.and_then(taken_text) {
+        meta[METADATA_TAKEN_AT_FIELD] = serde_json::json!(taken);
+    }
     meta.to_string()
+}
+
+/// Length of every [`METADATA_TAKEN_AT_FIELD`] value.
+const TAKEN_AT_LEN: usize = 20;
+
+fn is_taken_year(moment: &DateTime<Utc>) -> bool {
+    (1900..=2200).contains(&moment.year())
+}
+
+/// The text a record holds for a day, or `None` outside the years 1900 to 2200.
+fn taken_text(ms: i64) -> Option<String> {
+    DateTime::from_timestamp_millis(ms)
+        .filter(is_taken_year)
+        .map(|moment| moment.to_rfc3339_opts(SecondsFormat::Secs, true))
+}
+
+/// The day in a record. A value [`taken_text`] would not write is no day, never
+/// an error: a strange value may not keep a file from opening.
+fn parse_taken(value: &serde_json::Value) -> Option<i64> {
+    let text = value.as_str().filter(|text| text.len() == TAKEN_AT_LEN)?;
+    let moment = DateTime::parse_from_rfc3339(text).ok()?.with_timezone(&Utc);
+    is_taken_year(&moment).then(|| moment.timestamp_millis())
+}
+
+/// Put the day into a record that exists and has none yet. Every other field
+/// stays as it is, also one this core does not know, and the record is sealed
+/// again under the same key.
+///
+/// - a record that has a day comes back as the same text, whatever the day given;
+/// - an old bare name becomes a record with that name and the day;
+/// - a name that was never sealed, a key that does not open it and a day outside
+///   the years 1900 to 2200 are [`CoreError::InvalidInput`]. Nothing falls back
+///   to a plain seal.
+pub fn add_name_day(file_key: &FileKey, name_encrypted: &str, taken_ms: i64) -> Result<String, CoreError> {
+    refuse_plaintext_file_name(name_encrypted)?;
+    add_day_under(file_key, name_encrypted, taken_ms)?.ok_or_else(name_does_not_open)
+}
+
+/// [`add_name_day`] for a row of the account itself: the keys are tried in the
+/// order of [`decrypt_name_metadata`], and the record is sealed under the one
+/// that opened it, so no row changes its key.
+pub fn add_owner_name_day(
+    master_key: &crate::kdf::MasterKey,
+    item_id: &str,
+    name_encrypted: &str,
+    taken_ms: i64,
+) -> Result<String, CoreError> {
+    refuse_plaintext_file_name(name_encrypted)?;
+    let key_from_string = crate::kdf::derive_file_key(master_key, item_id.as_bytes());
+    if let Some(sealed) = add_day_under(&key_from_string, name_encrypted, taken_ms)? {
+        return Ok(sealed);
+    }
+    if let Ok(id) = item_id.parse::<uuid::Uuid>() {
+        let key = crate::kdf::derive_file_key(master_key, id.as_bytes());
+        if let Some(sealed) = add_day_under(&key, name_encrypted, taken_ms)? {
+            return Ok(sealed);
+        }
+    }
+    Err(name_does_not_open())
+}
+
+fn name_does_not_open() -> CoreError {
+    CoreError::InvalidInput("the name does not open under this key".into())
+}
+
+/// `None` when `file_key` does not open the record.
+fn add_day_under(file_key: &FileKey, name_encrypted: &str, taken_ms: i64) -> Result<Option<String>, CoreError> {
+    let opened = open_name_record_under(file_key, name_encrypted).map_err(|error| match error {
+        CoreError::Decryption => name_does_not_open(),
+        other => other,
+    })?;
+    let Some((plaintext, record)) = opened else {
+        return Ok(None);
+    };
+    if record.taken_ms.is_some() {
+        return Ok(Some(name_encrypted.to_string()));
+    }
+    let taken = taken_text(taken_ms)
+        .ok_or_else(|| CoreError::InvalidInput("the day is outside the years 1900 to 2200".into()))?;
+    let mut value = serde_json::from_str::<serde_json::Value>(&plaintext).unwrap_or_default();
+    let with_day = match value.as_object_mut() {
+        Some(fields) if fields.get("name").is_some_and(|name| name.is_string()) => {
+            fields.insert(METADATA_TAKEN_AT_FIELD.into(), taken.into());
+            value.to_string()
+        }
+        // An old bare name: the whole text is the name (`unwrap_metadata_json`).
+        _ => name_plaintext(
+            &record.name,
+            None,
+            record.chunk_format,
+            record.version,
+            None,
+            Some(taken_ms),
+        ),
+    };
+    let seal = metadata_seal_for(crate::chunk_stream::chunk_format_for_pin(record.chunk_format));
+    seal_name_text(file_key, &with_day, seal, random_nonce()).map(Some)
 }
 
 // ── Metadata sealing: name/MIME envelope + thumbnails (task 1908 round 3, P1-B) ──
@@ -851,6 +1041,9 @@ pub struct NameMetadata {
     /// stored metadata predates replay protection and is readable but
     /// unprotected.
     pub version: Option<crate::chunk_stream::VersionCommitment>,
+    /// When the photo or video was taken, in milliseconds. A display fact: no
+    /// key, pin or version depends on it.
+    pub taken_ms: Option<i64>,
 }
 
 impl NameMetadata {
@@ -948,6 +1141,7 @@ fn legacy_plaintext_metadata(name: &str) -> NameMetadata {
         mime_type: None,
         chunk_format: crate::chunk_stream::ExpectedChunkFormat::Unrecorded,
         version: None,
+        taken_ms: None,
     }
 }
 
@@ -1007,11 +1201,16 @@ fn parse_name_metadata(decrypted: &str) -> Result<NameMetadata, CoreError> {
             ));
         }
     };
+    let taken_ms = parsed
+        .as_ref()
+        .and_then(|value| value.get(METADATA_TAKEN_AT_FIELD))
+        .and_then(parse_taken);
     Ok(NameMetadata {
         name,
         mime_type,
         chunk_format,
         version,
+        taken_ms,
     })
 }
 
@@ -1038,8 +1237,17 @@ fn decode_version_id(encoded: &str) -> Result<[u8; crate::chunk_stream::VERSION_
 /// metadata is valid only under the purpose subkey; raw-key fallback remains
 /// solely for old unpinned, uncommitted records.
 fn decrypt_file_metadata_under(file_key: &FileKey, name_encrypted: &str) -> Result<Option<NameMetadata>, CoreError> {
+    Ok(open_name_record_under(file_key, name_encrypted)?.map(|(_, metadata)| metadata))
+}
+
+/// [`decrypt_file_metadata_under`] with the text that was opened beside it.
+fn open_name_record_under(
+    file_key: &FileKey,
+    name_encrypted: &str,
+) -> Result<Option<(String, NameMetadata)>, CoreError> {
     if let Some(plaintext) = decrypt_envelope_plaintext_under(&derive_name_key(file_key), name_encrypted) {
-        return parse_name_metadata(&plaintext).map(Some);
+        let metadata = parse_name_metadata(&plaintext)?;
+        return Ok(Some((plaintext, metadata)));
     }
     let Some(plaintext) = decrypt_envelope_plaintext_under(file_key, name_encrypted) else {
         return Ok(None);
@@ -1048,7 +1256,7 @@ fn decrypt_file_metadata_under(file_key: &FileKey, name_encrypted: &str) -> Resu
     if metadata.chunk_format == crate::chunk_stream::ExpectedChunkFormat::V2 || metadata.version.is_some() {
         return Err(CoreError::Decryption);
     }
-    Ok(Some(metadata))
+    Ok(Some((plaintext, metadata)))
 }
 
 /// Decrypt a `name_encrypted` value from the server back to a plaintext
@@ -1585,6 +1793,7 @@ mod next_version_tests {
             mime_type: None,
             chunk_format: ExpectedChunkFormat::Unrecorded,
             version: None,
+            taken_ms: None,
         };
         assert!(encrypt_name_for_next_version(&key, "n", None, Some(&legacy), vc(2)).is_err());
         let sealed = encrypt_name_for_next_version(&key, "n", None, Some(&legacy), vc(1)).unwrap();
@@ -1654,6 +1863,10 @@ mod next_version_tests {
         assert!(encrypt_name_for_next_version_with_extras(&key, "a", None, None, vc(2), Some(&e)).is_err());
     }
 }
+
+/// The day a photo was taken, in the record beside the name.
+#[cfg(test)]
+mod taken_day_tests;
 
 /// Task 1958: `encrypt_name_for`, the rename writer under a GIVEN per-file key.
 #[cfg(test)]

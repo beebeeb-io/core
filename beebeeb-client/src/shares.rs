@@ -5,7 +5,10 @@
 //! A received link is read and saved on a client of its own ([`Client::anonymous`]).
 
 use base64::Engine;
-use beebeeb_api::routes::{file_requests, folder_links, invites, shares};
+use beebeeb_api::{
+    ApiError,
+    routes::{file_requests, folder_links, invites, shares},
+};
 use beebeeb_core::{
     auth_flow::{HttpRequest, HttpResponse, Method, RequestAuth},
     contact_keys::normalize_email,
@@ -17,6 +20,7 @@ use beebeeb_core::{
             CreatedFolderLink, FolderInviteInput, FolderLinkInput, FolderRows, FolderSend, FolderShare, FolderStep,
         },
         folder_keys::{CustodyMemory, canonical_folder_id},
+        folder_upgrade::{FolderUpgrade, UpgradeStep},
         link::{CreateLink, CreatedLink, LinkOptions, LinkStep},
         member::{self, InviteOutcome, InviteStep, MemberInvite, PeerKeyExpectation, SealedApproval, ShareTarget},
         request::{CreateRequest, CreatedRequest, RequestOptions},
@@ -26,7 +30,7 @@ use beebeeb_core::{
 use serde_json::Value;
 
 use crate::contacts::{ContactServiceError, ContactTrust, PinnedPeer, observe_address_key};
-use crate::{Client, ClientError};
+use crate::{Client, ClientError, SessionKey, TransportError};
 
 /// The expiry a file request gets when its caller sets none. A link has no default: one created
 /// without `expires_in_hours` does not expire.
@@ -48,8 +52,8 @@ pub enum ShareServiceError {
     /// not, is under its sender's. It is not shared from here, and nothing was sent.
     #[error("the key of this item is not available to share it")]
     KeyUnavailable,
-    /// The app could not record that it saw a folder's custody record, so the request that would use
-    /// the folder's key was not sent.
+    /// The app could not record that it saw a folder's custody record, so no request that would use
+    /// the folder's key was sent after it. A conversion is stored on the server by then.
     #[error("the folder's custody could not be recorded on this device")]
     CustodyNotRecorded,
     /// The recipient's key could not be checked against the remembered one, so nothing was sealed.
@@ -352,7 +356,8 @@ impl Client {
 
     /// A person share of a folder by email: the contact's key as for [`Self::invite_by_email`], the
     /// custody arguments as for [`Self::create_folder_link`]. Only what this device shows in the folder
-    /// is shared; before its first sync ended nothing is ([`ClientError::State`]).
+    /// is shared; before its first sync ended nothing is ([`ClientError::State`]). A folder shared by
+    /// an earlier invite is converted on the way, as [`Self::convert_shared_folder`] does.
     pub async fn invite_to_folder(
         &self,
         store: &std::sync::Mutex<beebeeb_store::Store>,
@@ -370,29 +375,31 @@ impl Client {
             PinnedPeer::KeyChanged { contact_id, public_key } => return Ok(key_changed(contact_id, public_key)),
         };
         let session_key = self.held_key()?;
-        let input = FolderInviteInput {
-            folder_id,
-            email: &email,
-            shared_folders_write,
-            custody,
-            peer_key,
-        };
         let rows = {
             let store = store.lock().map_err(|_| ClientError::State)?;
             shown_rows(&store, folder_id)?
         };
-        let (mut flow, step) = FolderShare::invite(input, session_key.master_key())?;
-        flow.take_only(rows);
-        match self
-            .run_folder_share(
-                &mut flow,
-                step,
-                session_key.generation(),
-                &mut record_custody_seen,
-                |key| observe_address_key(store, &email, key),
-            )
-            .await?
-        {
+        let start = |custody| {
+            let input = FolderInviteInput {
+                folder_id,
+                email: &email,
+                shared_folders_write,
+                custody,
+                peer_key,
+            };
+            FolderShare::invite(input, session_key.master_key())
+        };
+        let folder = FolderToShare {
+            folder_id,
+            rows,
+            custody,
+        };
+        let (flow, ended) = self
+            .share_folder(folder, &session_key, start, &mut record_custody_seen, |key| {
+                observe_address_key(store, &email, key)
+            })
+            .await?;
+        match ended {
             FolderStep::Done(outcome) => {
                 self.settle_invite(store, &email, outcome, contact_id, left_out(&flow))
                     .await
@@ -570,7 +577,8 @@ impl Client {
     /// `link` carries the link key after `#key=`.
     ///
     /// Every row the server lists below the folder is shared: for a host that keeps no tree. One
-    /// that does uses [`Self::create_shown_folder_link`].
+    /// that does uses [`Self::create_shown_folder_link`]. A folder shared by an earlier invite is
+    /// converted on the way, as [`Self::convert_shared_folder`] does.
     pub async fn create_folder_link(
         &self,
         input: FolderLinkInput<'_>,
@@ -606,22 +614,132 @@ impl Client {
         mut record_custody_seen: impl FnMut(&str) -> Result<(), ShareServiceError>,
     ) -> Result<(CreatedFolderLink, u32), ShareServiceError> {
         let session_key = self.held_key()?;
-        let (mut flow, step) = FolderShare::link(input, session_key.master_key())?;
-        flow.take_only(rows);
-        match self
-            .run_folder_share(
-                &mut flow,
-                step,
-                session_key.generation(),
-                &mut record_custody_seen,
+        let folder = FolderToShare {
+            folder_id: input.folder_id,
+            rows,
+            custody: input.custody.clone(),
+        };
+        let start = |custody| {
+            let input = FolderLinkInput {
+                custody,
+                ..input.clone()
+            };
+            FolderShare::link(input, session_key.master_key())
+        };
+        let (flow, ended) = self
+            .share_folder(folder, &session_key, start, &mut record_custody_seen, |_| {
                 // A link is sealed for nobody.
-                |_| Ok(ContactTrust::Trusted),
-            )
-            .await?
-        {
+                Ok(ContactTrust::Trusted)
+            })
+            .await?;
+        match ended {
             FolderStep::LinkCreated(created) => Ok((created, left_out(&flow))),
             // A link flow never ends in an invite's outcome.
             _ => Err(ShareFlowError::WrongState.into()),
+        }
+    }
+
+    /// Gives a folder shared by an earlier invite its custody record, with the key its members hold,
+    /// and seals every key the folder has again under it (core
+    /// `share_flow::folder_upgrade::FolderUpgrade`). From then on the folder takes the keys of what
+    /// is added later. Nobody gets anything they did not have. A folder that has its record already
+    /// ends well too. The custody arguments are as for [`Self::create_folder_link`]:
+    /// `record_custody_seen` gets the folder before this returns.
+    pub async fn convert_shared_folder(
+        &self,
+        folder_id: &str,
+        custody: CustodyMemory,
+        mut record_custody_seen: impl FnMut(&str) -> Result<(), ShareServiceError>,
+    ) -> Result<(), ShareServiceError> {
+        self.person_call(crate::LockedAction::ShareFiles)?;
+        let _turn = self.sealing_turn().await?;
+        let session_key = self.held_key()?;
+        self.upgrade_folder(folder_id, &session_key, custody, &mut record_custody_seen)
+            .await
+            .map(drop)
+    }
+
+    /// [`Self::convert_shared_folder`] for a caller that did the lock's check and may hold the
+    /// sealing turn: it takes none. Returns the folder's id for the caller's own custody memory.
+    async fn upgrade_folder(
+        &self,
+        folder_id: &str,
+        session_key: &SessionKey,
+        custody: CustodyMemory,
+        record_custody_seen: &mut impl FnMut(&str) -> Result<(), ShareServiceError>,
+    ) -> Result<String, ShareServiceError> {
+        let generation = session_key.generation();
+        let (mut flow, mut step) = FolderUpgrade::start(folder_id, session_key.master_key(), custody)?;
+        loop {
+            match step {
+                UpgradeStep::Send(FolderSend {
+                    request,
+                    mark_custody_seen,
+                }) => {
+                    if let Some(seen) = mark_custody_seen {
+                        record_custody_seen(&seen)?;
+                    }
+                    let has_rows = request.path.starts_with("/api/v1/shared-folders/");
+                    let response = match self.execute_share_flow(request, generation).await {
+                        // More rows than one call of this client carries: as the server's own 413.
+                        Err(
+                            ClientError::Api(ApiError::RequestBodyTooLarge { .. } | ApiError::ResponseTooLarge { .. })
+                            | ClientError::Transport(TransportError::ResponseTooLarge),
+                        ) if has_rows => return Err(ShareFlowError::FolderTooLarge.into()),
+                        answer => answer?,
+                    };
+                    step = flow.on_response(response)?;
+                }
+                UpgradeStep::Done { mark_custody_seen, .. } => {
+                    let recorded = record_custody_seen(&mark_custody_seen);
+                    // The server has the record, whether or not this device could note it.
+                    self.forget_folders(generation);
+                    #[cfg(all(feature = "store", feature = "uploads"))]
+                    self.wake_folder_keys(&mark_custody_seen);
+                    return recorded.map(|()| mark_custody_seen);
+                }
+            }
+        }
+    }
+
+    /// Runs a folder flow to its end. A folder that has to be converted first is, once, and the flow
+    /// starts again once. `remember` as for [`Self::create_invite_inner`].
+    async fn share_folder(
+        &self,
+        folder: FolderToShare<'_>,
+        session_key: &SessionKey,
+        start: impl Fn(CustodyMemory) -> Result<(FolderShare, FolderStep), ShareFlowError>,
+        record_custody_seen: &mut impl FnMut(&str) -> Result<(), ShareServiceError>,
+        remember: impl Fn(&[u8; 32]) -> Result<ContactTrust, ContactServiceError>,
+    ) -> Result<(FolderShare, FolderStep), ShareServiceError> {
+        let FolderToShare {
+            folder_id,
+            rows,
+            mut custody,
+        } = folder;
+        let mut converted = false;
+        loop {
+            let (mut flow, step) = start(custody.clone())?;
+            flow.take_only(rows.clone());
+            let ended = self
+                .run_folder_share(
+                    &mut flow,
+                    step,
+                    session_key.generation(),
+                    record_custody_seen,
+                    &remember,
+                )
+                .await;
+            match ended {
+                Err(ShareServiceError::Flow(ShareFlowError::FolderNeedsUpgrade)) if !converted => {
+                    converted = true;
+                    let seen = self
+                        .upgrade_folder(folder_id, session_key, custody.clone(), record_custody_seen)
+                        .await?;
+                    custody.seen.insert(seen);
+                }
+                ended => return ended.map(|step| (flow, step)),
+            }
         }
     }
 
@@ -649,7 +767,8 @@ impl Client {
                 record_custody_seen(&folder_id)?;
             }
             let response = self.execute_share_flow(request, generation).await?;
-            let full = response.status == 409 && response.body["code"] == "too_many_links";
+            let full = response.status == 409
+                && [&response.body["code"], &response.body["error"]].contains(&&Value::from("too_many_links"));
             step = match flow.on_response(response) {
                 Err(_) if full => return Err(ShareServiceError::TooManyLinks),
                 next => next?,
@@ -867,6 +986,13 @@ fn key_changed(contact_id: String, public_key: Vec<u8>) -> InviteAnswer {
         contact_id: Some(contact_id),
         public_key,
     }
+}
+
+/// What each start of a folder flow gets.
+struct FolderToShare<'a> {
+    folder_id: &'a str,
+    rows: FolderRows,
+    custody: CustodyMemory,
 }
 
 /// What this device shows in the folder it shares.

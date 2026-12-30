@@ -18,6 +18,7 @@ fn pin(chunk_format: u8) -> NameMetadataDto {
         chunk_format,
         version_id: None,
         version_counter: None,
+        taken_ms: None,
     }
 }
 
