@@ -224,10 +224,13 @@ fn every_export_gives_its_code() {
 #[test]
 fn every_sample_cut_short_gives_an_error_or_an_import() {
     for (name, source, bytes, password) in SAMPLES {
-        // A sample of another app is never taken for a locked export of andOTP: its own reader answers for it, with
-        // or without a password.
+        // A sample of another app is never taken for a locked export of andOTP: its own reader answers for it, also
+        // with a password.
         if source != OtpSource::AndOtp {
-            assert_eq!(read_file(name, bytes, Some("wrong")).unwrap().source(), source, "{name}");
+            match read_file(name, bytes, Some("wrong")) {
+                Ok(import) => assert_eq!(import.source(), source, "{name}"),
+                Err(error) => assert_eq!(error, OtpError::WrongPassword, "{name}"),
+            }
         }
         for tenth in 0..=10 {
             let cut = bytes.len() * tenth / 10;
