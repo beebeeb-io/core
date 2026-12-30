@@ -227,10 +227,8 @@ fn add_totp(parsed: &mut Parsed, entry: Entry<'_>, totp: &str) -> Result<(), Otp
                 };
                 let account = if !entry.account.trim().is_empty() {
                     entry.account.to_owned()
-                } else if link.account.eq_ignore_ascii_case(service.trim()) {
-                    String::new()
                 } else {
-                    link.account
+                    account_in_link(link.account, service.trim())
                 };
                 parsed.codes.push(ParsedCode {
                     service,
@@ -263,6 +261,29 @@ fn add_totp(parsed: &mut Parsed, entry: Entry<'_>, totp: &str) -> Result<(), Otp
         return add_found(parsed, entry, "steam", key, "", "", "");
     }
     add_found(parsed, entry, "totp", totp, KEY_ALGORITHM, KEY_DIGITS, KEY_PERIOD)
+}
+
+/// Bitwarden Authenticator on Android writes the label of its link with the escapes of HTML, and the issuer without.
+fn account_in_link(account: String, service: &str) -> String {
+    let plain = account
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&");
+    if plain.eq_ignore_ascii_case(service) {
+        return String::new();
+    }
+    if plain == account || service.is_empty() {
+        return plain;
+    }
+    // With the escapes the label did not start with the issuer, so the issuer is still in front.
+    let rest = plain
+        .get(..service.len())
+        .filter(|start| start.eq_ignore_ascii_case(service))
+        .and_then(|_| plain.get(service.len()..)?.strip_prefix(':'))
+        .map(|rest| rest.trim().to_owned());
+    rest.unwrap_or(plain)
 }
 
 fn add_found(
