@@ -30,6 +30,11 @@ if [[ "${BEEBEEB_LEGACY_BINDINGS:-0}" == "1" ]]; then
     GENERATOR_FEATURES="cli,legacy-bindings"
     echo "WARNING: building the default surface plus legacy-bindings for an old app"
 fi
+if [[ "${BEEBEEB_OTP:-0}" == "1" ]]; then
+    LIBRARY_FEATURE_ARGS+=(--features otp)
+    GENERATOR_FEATURES="$GENERATOR_FEATURES,otp"
+    echo "Adding the two-factor codes of the Beebeeb 2FA app (feature otp)"
+fi
 
 # ---------------------------------------------------------------------------
 # 1. Prerequisite checks
@@ -71,6 +76,9 @@ cargo ndk \
 echo ""
 echo "Built .so files:"
 find jniLibs -name "*.so" | sort
+
+source "$SCRIPT_DIR/scripts/leave-out-folders.sh"
+leave_out_folders "$SCRIPT_DIR" jniLibs
 
 # ---------------------------------------------------------------------------
 # 3. Build the library in debug mode for uniffi-bindgen (host target)

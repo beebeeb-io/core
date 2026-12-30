@@ -1,0 +1,26 @@
+{
+    "encrypted": false,
+    "folders": [],
+    "items": [
+        {
+            "name": "GitHub",
+            "type": 1,
+            "folderId": null,
+            "favorite": false,
+            "login": {
+                "username": "anna@example.com",
+                "totp": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+            }
+        },
+        {
+            "name": "Example Site",
+            "type": 1,
+            "folderId": null,
+            "favorite": false,
+            "login": {
+                "username": "anna@example.com",
+                "password": "not-read"
+            }
+        }
+    ]
+}

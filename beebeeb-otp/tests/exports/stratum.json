@@ -1,0 +1,18 @@
+{
+    "Authenticators": [
+        {
+            "Type": 2,
+            "Issuer": "GitHub",
+            "Username": "anna@example.com",
+            "Secret": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+            "Algorithm": 0,
+            "Digits": 6,
+            "Period": 30,
+            "Counter": 0,
+            "Ranking": 0,
+            "Icon": null
+        }
+    ],
+    "Categories": [],
+    "AuthenticatorCategories": []
+}

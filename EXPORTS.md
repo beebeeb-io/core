@@ -1005,6 +1005,32 @@ own keys, and the records key (`beebeeb/records/v1/<slug>`), which seals its rec
 - **Another account.** Read `generation()` before the key and compare it again before something made with the key is sent or
   stored. When it changed, drop the key and ask again.
 
+## Two-factor codes (UniFFI feature `otp`)
+
+Additive, and off by default: without the feature no symbol of it is in the library and `beebeeb-otp` is not linked. Build with
+`BEEBEEB_OTP=1`. What each function promises, with every type, is in `beebeeb-otp/README.md`; Rust calls that crate itself. No
+WASM export.
+
+| UniFFI | Meaning |
+|---|---|
+| `otp_new_vault_key`, `otp_new_device_id`, `otp_default_options`, `otp_spaced`, `otp_check_backup_password` | What needs no vault. |
+| `OtpNewCode::from_key`, `from_link`, `details`, `options`, `preview` | A code before it is saved. |
+| `OtpScan::new`, `feed` | The camera: one code, or a long export in parts. |
+| `otp_import_sources`, `otp_read_file`, `OtpImport::source`, `rows`, `skipped` | The files of other apps and our own backup file. |
+| `OtpVault::open`, `otp_start_over`, `refresh`, `snapshot` | The encrypted file on the phone. |
+| `OtpVault::codes_at`, `code_at`, `next_counter_code`, `setup_key` | Codes, and the setup key to show. |
+| `OtpVault::add`, `edit`, `set_favorite`, `move_item`, `remember_site`, `use_earlier`, `clear_earlier`, `import` | Changing codes. |
+| `OtpVault::add_group`, `rename_group`, `move_group`, `delete_group`, `set_group` | Groups. |
+| `OtpVault::move_to_trash`, `restore`, `delete_forever`, `empty_trash`, `clean_trash`, `erase_all` | The Trash, and everything on this phone. |
+| `OtpVault::make_backup`, `backup_saved`, `backup_state`, `account_risk` | The backup file. |
+| `OtpVault::sync_state`, `sync_on`, `sync_off`, `sync_run`, `keep_after_emptied`, `remove_from_account_request`, `removed_from_account`, `OtpSyncRun::next` | Sync, with `AuthHttpRequest` and `AuthHttpResponse`. |
+| `OtpVault::pass_run`, `forget_pass`, `OtpPassRun::next`, `OtpSnapshot.from_pass`, `pass_user_id` | The one-time codes the person keeps in Beebeeb Pass, to see and copy. |
+
+- **Raw secrets on this surface.** The vault key crosses as bytes, because the app keeps it in the Keychain or the Keystore; setup
+  keys, links, codes and passwords cross as text, because a person types or reads them. They are `SecretBytes` and `SecretString`,
+  wiped in Rust and never in `Debug` or an error. The account master key does not cross: `sync_run`, `removed_from_account` and
+  `pass_run` take a `MasterKeyHandle`.
+
 ## The files of a product's work, and sending an upload
 
 Rust only: no symbol in Swift, Kotlin or WASM, and it stays that way, because `WorkFiles` works while the screen is locked.
@@ -1138,6 +1164,8 @@ New, keys:
 New, signing in and approving:
 - `PasskeyStepUpFlow`, `take_confirm_token`, `attach_confirm_token_to`, `auth_can_submit`
 - `device_socket_path`, `is_device_request_qr`, `masked_address`, `ApprovalFlow.on_unanswered`
+- `device_received_frame` (wasm `AuthDeviceRequest.receivedFrame()`): send it once `DeviceRequestFlow.on_frame` gave `Approved`.
+  A `DeviceRequestFlow` goes on over a new socket: send `init_frame` again from the same object; `Waiting` can come more than once
 - `passkey_assertion_options_json`, `passkey_assertion_finish_from_json`, `passkey_open_from_json`, `session_answer_meaning`
 
 New, sign-up and recovery:

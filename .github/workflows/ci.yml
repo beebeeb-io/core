@@ -157,6 +157,10 @@ jobs:
       - name: cargo test beebeeb-uniffi --features legacy-bindings
         run: cargo test -p beebeeb-uniffi --features legacy-bindings
 
+      # The functions for two-factor codes are off by default, so the step above does not compile them.
+      - name: cargo test beebeeb-uniffi --features otp
+        run: cargo test -p beebeeb-uniffi --features otp
+
   # Windows is a shipped platform (desktop). Core 0.3.0 did not compile there and no job could see it
   # (#74 round 8): every crate and target must build on Windows, and the crates with platform file code
   # (the trusted publish path in core, used by client and transfer) run their tests there too.

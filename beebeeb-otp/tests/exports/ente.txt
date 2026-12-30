@@ -1,0 +1,1 @@
+otpauth://totp/GitHub:anna%40example.com?algorithm=SHA1&digits=6&issuer=GitHub&period=30&secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&codeDisplay=%7B%22pinned%22%3Atrue%2C%22trashed%22%3Afalse%2C%22lastUsedAt%22%3A0%2C%22tapCount%22%3A0%2C%22tags%22%3A%5B%22Work%22%5D%2C%22note%22%3A%22work%22%2C%22position%22%3A0%7D

@@ -14,6 +14,8 @@ use super::step_up::{StepUp, StepUpPurpose, StepUpStep};
 use super::*;
 use crate::opaque_protocol as op;
 
+#[path = "device_resume_tests.rs"]
+mod device_resume_tests;
 #[path = "key_copy_tests.rs"]
 mod key_copy_tests;
 
@@ -444,14 +446,22 @@ fn deny_posts_the_code_and_maps_not_found() {
 fn the_approval_payload_is_serialized_into_one_presized_buffer() {
     let token = "tok-\"quoted\"-\u{1}-value";
     let master = [7u8; 32];
-    let buf = device::approval_plaintext(token, &master).unwrap();
-    let initial_cap = 64 + 6 * token.len() + b64().encode(master).len();
+    let email = "anna@northwind.example";
+    let buf = device::approval_plaintext(token, &master, Some(email)).unwrap();
+    let initial_cap = 64 + 6 * token.len() + b64().encode(master).len() + 6 * email.len();
     // The buffer was never reallocated, so no freed copy of the payload exists.
     assert_eq!(buf.capacity(), initial_cap, "the payload buffer reallocated");
     let v: Value = serde_json::from_slice(&buf).unwrap();
     assert!(v["session_token"].as_str() == Some(token), "token round-trips");
     assert!(v["master_key_b64"].as_str() == Some(b64().encode(master).as_str()));
-    assert_eq!(v.as_object().unwrap().len(), 2);
+    assert_eq!(v["email"], email);
+    assert_eq!(v.as_object().unwrap().len(), 3);
+    let unnamed: Value = serde_json::from_slice(&device::approval_plaintext(token, &master, None).unwrap()).unwrap();
+    assert_eq!(
+        unnamed.as_object().unwrap().len(),
+        2,
+        "no account named, no email field"
+    );
 }
 
 #[test]

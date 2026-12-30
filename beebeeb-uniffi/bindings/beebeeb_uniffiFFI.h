@@ -2274,6 +2274,11 @@ RustBuffer uniffi_beebeeb_uniffi_fn_method_approvalflow_on_response(uint64_t ptr
 void uniffi_beebeeb_uniffi_fn_method_approvalflow_on_unanswered(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_METHOD_APPROVALFLOW_SET_ACCOUNT_EMAIL
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_METHOD_APPROVALFLOW_SET_ACCOUNT_EMAIL
+void uniffi_beebeeb_uniffi_fn_method_approvalflow_set_account_email(uint64_t ptr, RustBuffer email, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_METHOD_APPROVALFLOW_START
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_METHOD_APPROVALFLOW_START
 RustBuffer uniffi_beebeeb_uniffi_fn_method_approvalflow_start(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -4828,6 +4833,12 @@ RustBuffer uniffi_beebeeb_uniffi_fn_func_archive_text(RustBuffer key, RustBuffer
 int8_t uniffi_beebeeb_uniffi_fn_func_auth_can_submit(RustBuffer email, uint32_t password_len, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DEVICE_RECEIVED_FRAME
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DEVICE_RECEIVED_FRAME
+RustBuffer uniffi_beebeeb_uniffi_fn_func_device_received_frame(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DEVICE_SOCKET_PATH
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DEVICE_SOCKET_PATH
 RustBuffer uniffi_beebeeb_uniffi_fn_func_device_socket_path(RustCallStatus *_Nonnull out_status
@@ -5891,6 +5902,12 @@ uint16_t uniffi_beebeeb_uniffi_checksum_func_archive_text(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_AUTH_CAN_SUBMIT
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_AUTH_CAN_SUBMIT
 uint16_t uniffi_beebeeb_uniffi_checksum_func_auth_can_submit(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DEVICE_RECEIVED_FRAME
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DEVICE_RECEIVED_FRAME
+uint16_t uniffi_beebeeb_uniffi_checksum_func_device_received_frame(void
     
 );
 #endif
@@ -7931,6 +7948,12 @@ uint16_t uniffi_beebeeb_uniffi_checksum_method_approvalflow_on_response(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_APPROVALFLOW_ON_UNANSWERED
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_APPROVALFLOW_ON_UNANSWERED
 uint16_t uniffi_beebeeb_uniffi_checksum_method_approvalflow_on_unanswered(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_APPROVALFLOW_SET_ACCOUNT_EMAIL
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_APPROVALFLOW_SET_ACCOUNT_EMAIL
+uint16_t uniffi_beebeeb_uniffi_checksum_method_approvalflow_set_account_email(void
     
 );
 #endif

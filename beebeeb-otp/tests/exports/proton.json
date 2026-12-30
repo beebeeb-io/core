@@ -1,0 +1,13 @@
+{
+    "version": 1,
+    "entries": [
+        {
+            "content": {
+                "uri": "otpauth://totp/GitHub:anna%40example.com?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=GitHub&algorithm=SHA1&digits=6&period=30",
+                "entry_type": "Totp",
+                "name": "anna@example.com"
+            },
+            "note": "work"
+        }
+    ]
+}

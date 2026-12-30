@@ -31,6 +31,8 @@ mod linking;
 mod live_rules;
 mod lock;
 mod offers;
+#[cfg(feature = "otp")]
+mod otp;
 mod passkey;
 mod plan_state;
 mod platform_services;

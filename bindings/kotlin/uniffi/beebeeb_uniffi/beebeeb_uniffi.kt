@@ -1068,6 +1068,8 @@ external fun uniffi_beebeeb_uniffi_checksum_func_archive_text(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_auth_can_submit(
 ): Short
+external fun uniffi_beebeeb_uniffi_checksum_func_device_received_frame(
+): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_device_socket_path(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_func_is_device_request_qr(
@@ -1747,6 +1749,8 @@ external fun uniffi_beebeeb_uniffi_checksum_method_approvalflow_on_lookup_respon
 external fun uniffi_beebeeb_uniffi_checksum_method_approvalflow_on_response(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_approvalflow_on_unanswered(
+): Short
+external fun uniffi_beebeeb_uniffi_checksum_method_approvalflow_set_account_email(
 ): Short
 external fun uniffi_beebeeb_uniffi_checksum_method_approvalflow_start(
 ): Short
@@ -3274,6 +3278,8 @@ external fun uniffi_beebeeb_uniffi_fn_method_approvalflow_on_response(`ptr`: Lon
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_method_approvalflow_on_unanswered(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
+external fun uniffi_beebeeb_uniffi_fn_method_approvalflow_set_account_email(`ptr`: Long,`email`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
 external fun uniffi_beebeeb_uniffi_fn_method_approvalflow_start(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_clone_devicerequestflow(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -4292,6 +4298,8 @@ external fun uniffi_beebeeb_uniffi_fn_func_archive_text(`key`: RustBuffer.ByValu
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_auth_can_submit(`email`: RustBuffer.ByValue,`passwordLen`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): Byte
+external fun uniffi_beebeeb_uniffi_fn_func_device_received_frame(uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_device_socket_path(uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_beebeeb_uniffi_fn_func_is_device_request_qr(`text`: RustBuffer.ByValue,`appOrigins`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -4761,6 +4769,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_auth_can_submit() != 156.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_beebeeb_uniffi_checksum_func_device_received_frame() != 23173.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_func_device_socket_path() != 59133.toShort()) {
@@ -5783,13 +5794,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_beebeeb_uniffi_checksum_method_approvalflow_on_unanswered() != 1168.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_approvalflow_set_account_email() != 56882.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_approvalflow_start() != 54742.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_devicerequestflow_init_frame() != 14599.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_devicerequestflow_init_frame() != 21185.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_beebeeb_uniffi_checksum_method_devicerequestflow_on_frame() != 57307.toShort()) {
+    if (lib.uniffi_beebeeb_uniffi_checksum_method_devicerequestflow_on_frame() != 10833.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_beebeeb_uniffi_checksum_method_passkeystepupflow_attach_confirm_token() != 36008.toShort()) {
@@ -9484,6 +9498,12 @@ public interface ApprovalFlowInterface {
      */
     fun `onUnanswered`()
     
+    /**
+     * The email of the account that approves, before `approve`. It reaches the new device inside the sealed
+     * payload; `bb` refuses a sign-in without it.
+     */
+    fun `setAccountEmail`(`email`: kotlin.String)
+    
     fun `start`(): AuthHttpRequest
     
     companion object
@@ -9705,6 +9725,23 @@ open class ApprovalFlow: Disposable, AutoCloseable, ApprovalFlowInterface
     UniffiLib.uniffi_beebeeb_uniffi_fn_method_approvalflow_on_unanswered(
         it,
         _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * The email of the account that approves, before `approve`. It reaches the new device inside the sealed
+     * payload; `bb` refuses a sign-in without it.
+     */
+    @Throws(AuthFlowFfiException::class)override fun `setAccountEmail`(`email`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(AuthFlowFfiException) { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_method_approvalflow_set_account_email(
+        it,
+        FfiConverterString.lower(`email`),_status)
 }
     }
     
@@ -15531,8 +15568,15 @@ public object FfiConverterTypeDeviceLinkHandle: FfiConverter<DeviceLinkHandle, L
 
 public interface DeviceRequestFlowInterface {
     
+    /**
+     * The first frame on every socket of this request. When a socket closes before an answer, open a new one
+     * and send this again from the same object: the request goes on. Never log it.
+     */
     fun `initFrame`(`deviceName`: kotlin.String?, `client`: kotlin.String, `clientVersion`: kotlin.String, `os`: kotlin.String): kotlin.String
     
+    /**
+     * `Waiting` can come again on a new socket, with the same code or another: show the one it gives.
+     */
     fun `onFrame`(`text`: kotlin.String): DeviceRequestEventFfi
     
     companion object
@@ -15642,7 +15686,11 @@ open class DeviceRequestFlow: Disposable, AutoCloseable, DeviceRequestFlowInterf
         }
     }
 
-    override fun `initFrame`(`deviceName`: kotlin.String?, `client`: kotlin.String, `clientVersion`: kotlin.String, `os`: kotlin.String): kotlin.String {
+    
+    /**
+     * The first frame on every socket of this request. When a socket closes before an answer, open a new one
+     * and send this again from the same object: the request goes on. Never log it.
+     */override fun `initFrame`(`deviceName`: kotlin.String?, `client`: kotlin.String, `clientVersion`: kotlin.String, `os`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithHandle {
     uniffiRustCall() { _status ->
@@ -15656,6 +15704,9 @@ open class DeviceRequestFlow: Disposable, AutoCloseable, DeviceRequestFlowInterf
     
 
     
+    /**
+     * `Waiting` can come again on a new socket, with the same code or another: show the one it gives.
+     */
     @Throws(AuthFlowFfiException::class)override fun `onFrame`(`text`: kotlin.String): DeviceRequestEventFfi {
             return FfiConverterTypeDeviceRequestEventFfi.lift(
     callWithHandle {
@@ -63025,6 +63076,19 @@ public typealias FfiConverterTypeSecretString = FfiConverterString
     UniffiLib.uniffi_beebeeb_uniffi_fn_func_auth_can_submit(
     
         FfiConverterString.lower(`email`),FfiConverterUInt.lower(`passwordLen`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * What the device that asks sends on its socket once `DeviceRequestFlow.on_frame` gave `Approved`.
+         */ fun `deviceReceivedFrame`(): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_beebeeb_uniffi_fn_func_device_received_frame(
+    
+        _status)
 }
     )
     }

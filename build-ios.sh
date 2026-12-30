@@ -4,7 +4,9 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CRATE_DIR="$SCRIPT_DIR/beebeeb-uniffi"
 BINDINGS_DIR="$CRATE_DIR/bindings"
-TARGET_DIR="$SCRIPT_DIR/target"
+TARGET_DIR="${CARGO_TARGET_DIR:-$SCRIPT_DIR/target}"
+[[ "$TARGET_DIR" = /* ]] || TARGET_DIR="$PWD/$TARGET_DIR"
+export CARGO_TARGET_DIR="$TARGET_DIR"
 OUTPUT_XCFW="$SCRIPT_DIR/BeebeebCore.xcframework"
 OUTPUT_SWIFT="$SCRIPT_DIR/BeebeebCore.swift"
 LIBRARY_FEATURE_ARGS=()
@@ -13,6 +15,11 @@ if [[ "${BEEBEEB_LEGACY_BINDINGS:-0}" == "1" ]]; then
   LIBRARY_FEATURE_ARGS=(--features legacy-bindings)
   GENERATOR_FEATURES="cli,legacy-bindings"
   echo "WARNING: building the default surface plus legacy-bindings for an old app"
+fi
+if [[ "${BEEBEEB_OTP:-0}" == "1" ]]; then
+  LIBRARY_FEATURE_ARGS+=(--features otp)
+  GENERATOR_FEATURES="$GENERATOR_FEATURES,otp"
+  echo "Adding the two-factor codes of the Beebeeb 2FA app (feature otp)"
 fi
 
 echo "=== Beebeeb iOS xcframework build ==="
@@ -79,6 +86,9 @@ echo ""
 echo "[strip] Stripping debug + local symbols from staticlibs..."
 strip -x -S "$DEVICE_LIB" 2>/dev/null || true
 strip -x -S "$SIM_FAT_LIB" 2>/dev/null || true
+
+source "$SCRIPT_DIR/scripts/leave-out-folders.sh"
+leave_out_folders "$SCRIPT_DIR" "$DEVICE_LIB" "$SIM_FAT_LIB"
 
 # Copy headers into a staging dir (xcodebuild -create-xcframework requires a headers dir)
 HEADERS_DIR="$TARGET_DIR/xcframework-headers"

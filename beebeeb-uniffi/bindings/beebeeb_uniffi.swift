@@ -1869,6 +1869,12 @@ public protocol ApprovalFlowProtocol: AnyObject, Sendable {
      */
     func onUnanswered() throws 
     
+    /**
+     * The email of the account that approves, before `approve`. It reaches the new device inside the sealed
+     * payload; `bb` refuses a sign-in without it.
+     */
+    func setAccountEmail(email: String) throws 
+    
     func start() throws  -> AuthHttpRequest
     
 }
@@ -2012,6 +2018,18 @@ open func onResponse(response: AuthHttpResponse)throws  -> ApproveStepFfi  {
 open func onUnanswered()throws   {try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
     uniffi_beebeeb_uniffi_fn_method_approvalflow_on_unanswered(
             self.uniffiCloneHandle(),$0
+    )
+}
+}
+    
+    /**
+     * The email of the account that approves, before `approve`. It reaches the new device inside the sealed
+     * payload; `bb` refuses a sign-in without it.
+     */
+open func setAccountEmail(email: String)throws   {try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_approvalflow_set_account_email(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(email),$0
     )
 }
 }
@@ -5307,8 +5325,15 @@ public func FfiConverterTypeDeviceLinkHandle_lower(_ value: DeviceLinkHandle) ->
 
 public protocol DeviceRequestFlowProtocol: AnyObject, Sendable {
     
+    /**
+     * The first frame on every socket of this request. When a socket closes before an answer, open a new one
+     * and send this again from the same object: the request goes on. Never log it.
+     */
     func initFrame(deviceName: String?, client: String, clientVersion: String, os: String)  -> String
     
+    /**
+     * `Waiting` can come again on a new socket, with the same code or another: show the one it gives.
+     */
     func onFrame(text: String) throws  -> DeviceRequestEventFfi
     
 }
@@ -5372,6 +5397,10 @@ public convenience init() {
     
 
     
+    /**
+     * The first frame on every socket of this request. When a socket closes before an answer, open a new one
+     * and send this again from the same object: the request goes on. Never log it.
+     */
 open func initFrame(deviceName: String?, client: String, clientVersion: String, os: String) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_beebeeb_uniffi_fn_method_devicerequestflow_init_frame(
@@ -5384,6 +5413,9 @@ open func initFrame(deviceName: String?, client: String, clientVersion: String, 
 })
 }
     
+    /**
+     * `Waiting` can come again on a new socket, with the same code or another: show the one it gives.
+     */
 open func onFrame(text: String)throws  -> DeviceRequestEventFfi  {
     return try  FfiConverterTypeDeviceRequestEventFfi_lift(try rustCallWithError(FfiConverterTypeAuthFlowFfiError_lift) {
     uniffi_beebeeb_uniffi_fn_method_devicerequestflow_on_frame(
@@ -46187,6 +46219,15 @@ public func authCanSubmit(email: String, passwordLen: UInt32) -> Bool  {
 })
 }
 /**
+ * What the device that asks sends on its socket once `DeviceRequestFlow.on_frame` gave `Approved`.
+ */
+public func deviceReceivedFrame() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_beebeeb_uniffi_fn_func_device_received_frame($0
+    )
+})
+}
+/**
  * Where a device that asks opens its socket, relative to the API base.
  */
 public func deviceSocketPath() -> String  {
@@ -47400,6 +47441,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_func_auth_can_submit() != 156) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_func_device_received_frame() != 23173) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_func_device_socket_path() != 59133) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -48420,13 +48464,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_beebeeb_uniffi_checksum_method_approvalflow_on_unanswered() != 1168) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_beebeeb_uniffi_checksum_method_approvalflow_set_account_email() != 56882) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_beebeeb_uniffi_checksum_method_approvalflow_start() != 54742) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_method_devicerequestflow_init_frame() != 14599) {
+    if (uniffi_beebeeb_uniffi_checksum_method_devicerequestflow_init_frame() != 21185) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_beebeeb_uniffi_checksum_method_devicerequestflow_on_frame() != 57307) {
+    if (uniffi_beebeeb_uniffi_checksum_method_devicerequestflow_on_frame() != 10833) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_passkeystepupflow_attach_confirm_token() != 36008) {

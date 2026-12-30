@@ -194,8 +194,9 @@ impl AuthStepUp {
     }
 }
 
-/// The requesting side of sign in with another device: `initFrame(...)` is the first socket
-/// frame, `onFrame(text)` reads each server frame.
+/// The requesting side of sign in with another device: `initFrame(...)` is the first frame on every
+/// socket of the request, `onFrame(text)` reads each server frame. When a socket closes before an answer,
+/// open a new one and go on with the same object. Never log `initFrame(...)`.
 #[wasm_bindgen(js_name = AuthDeviceRequest)]
 pub struct AuthDeviceRequest {
     inner: af::device::DeviceRequest,
@@ -208,6 +209,12 @@ impl AuthDeviceRequest {
         Self {
             inner: af::device::DeviceRequest::new(),
         }
+    }
+
+    /// What to send on the socket once `onFrame` gave `approved`.
+    #[wasm_bindgen(js_name = receivedFrame)]
+    pub fn received_frame() -> String {
+        af::device::RECEIVED_FRAME.to_owned()
     }
 
     #[wasm_bindgen(js_name = initFrame)]
@@ -227,7 +234,8 @@ impl AuthDeviceRequest {
     }
 
     /// `{kind: "waiting", userCode, verificationUri, expiresIn}` or
-    /// `{kind: "approved", sessionToken, masterKey: Uint8Array}`.
+    /// `{kind: "approved", sessionToken, masterKey: Uint8Array}`. `waiting` can come again on a new socket,
+    /// with the same code or another: show the one it gives.
     #[wasm_bindgen(js_name = onFrame)]
     pub fn on_frame(&mut self, text: &str) -> Result<JsValue, JsError> {
         match self.inner.on_frame(text).map_err(err)? {
