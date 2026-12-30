@@ -60,7 +60,10 @@ pub(crate) fn sniff(bytes: &[u8]) -> bool {
         return false;
     }
     let Ok(export) = from_json::<Export>(bytes) else {
-        return false;
+        // Cut off or torn: the names of its fields still say which export it was, so that it can be called damaged.
+        return mentions(bytes, "version")
+            && mentions(bytes, "content")
+            && (mentions(bytes, "salt") || (mentions(bytes, "entries") && mentions(bytes, "entry_type")));
     };
     if export.version.as_str().is_empty() {
         return false;

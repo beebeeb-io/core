@@ -84,10 +84,12 @@ impl OtpImport {
         let mut highest: HashMap<Mark, OtpOptions> = HashMap::new();
         for (index, code) in self.parsed.codes.iter().enumerate() {
             let mut options = code.options;
+            // Other apps write down the counter of the code they showed last; ours is that of the next one. FreeOTP+ raises its
+            // counter after it shows a code, so its file already has the next one.
             if let OtpKind::Hotp { counter } = &mut options.kind
                 && !is_ours
+                && self.source != Source::FreeOtp
             {
-                // Other apps write down the counter of the code they showed last; ours is that of the next one.
                 *counter = counter.saturating_add(1);
             }
             let mark = mark(&code.secret, &options);
