@@ -12,6 +12,9 @@
 //!
 //! In the CSV the first line names the columns; `name`, `login_totp`, `folder`, `favorite` and `login_username` are
 //! read. A row without `login_totp` is passed over, and the fields that are not read are checked and dropped.
+//!
+//! Bitwarden Authenticator on Android has a CSV of its own, and puts no quotes around a name with a comma or a quote in
+//! it. A row that is no good CSV because of that is read by `LooseRow`.
 
 use std::collections::{HashMap, HashSet};
 
@@ -292,41 +295,158 @@ fn read_csv(bytes: &[u8]) -> Result<Parsed, OtpError> {
             .iter()
             .zip(AUTHENTICATOR_COLUMNS)
             .all(|(field, name)| field.as_str().trim().eq_ignore_ascii_case(name));
-    let widest = if is_authenticator { AUTHENTICATOR_WIDTH } else { width };
-    let mut parsed = Parsed::default();
-    let mut groups: HashSet<String> = HashSet::new();
-    while let Some(record) = csv.record(&|index| columns.wanted(index), widest)? {
+    if is_authenticator {
+        return read_authenticator(csv, &columns);
+    }
+    let mut rows = Rows::default();
+    while let Some(record) = csv.record(&|index| columns.wanted(index), width)? {
         if record.len() == 1 && record[0].as_str().is_empty() {
             continue;
         }
-        if record.len() != width && record.len() != widest {
+        if record.len() != width {
             return Err(OtpError::Damaged);
         }
-        let totp = record[columns.totp].as_str().trim();
-        if totp.is_empty() {
+        rows.add_record(&record, &columns)?;
+    }
+    Ok(rows.parsed)
+}
+
+/// The list of Bitwarden Authenticator on Android, line by line: a row never runs on in the next line, and one that
+/// cannot be read is skipped without the others.
+fn read_authenticator(mut csv: Csv<'_>, columns: &Columns) -> Result<Parsed, OtpError> {
+    let mut rows = Rows::default();
+    while let Some(line) = csv.line() {
+        if line.trim_ascii().is_empty() {
             continue;
         }
-        let service = record[columns.name].as_str();
-        let account = columns.username.map_or("", |index| record[index].as_str());
-        let favorite = columns.favorite.is_some_and(|index| record[index].as_str().trim() == "1");
-        let folder = columns.folder.map_or("", |index| record[index].as_str());
+        let text = Zeroizing::new(String::from_utf8_lossy(line).into_owned());
+        let record = Csv { bytes: line, at: 0 }.record(&|index| columns.wanted(index), AUTHENTICATOR_WIDTH);
+        match record {
+            Ok(Some(record))
+                if [AUTHENTICATOR_COLUMNS.len(), AUTHENTICATOR_WIDTH].contains(&record.len())
+                    // A name that is a single quote gives a row of the right width with the link in the wrong place.
+                    && (starts_link(record[columns.totp].as_str().trim()) || link_places(&text).next().is_none()) =>
+            {
+                rows.add_record(&record, columns)?;
+            }
+            _ => {
+                let row = LooseRow::read(&text);
+                match row.link {
+                    Some(link) => rows.add(row.folder, row.favorite, row.name, "", link)?,
+                    None => skip(&mut rows.parsed, row.name, SkipReason::BadKey)?,
+                }
+            }
+        }
+    }
+    Ok(rows.parsed)
+}
+
+/// A row of Bitwarden Authenticator with a name that has a comma or a quote in it:
+/// `folder,favorite,type,name,,link,name,period,digits`. The link is written with escapes, so it ends at the first comma.
+struct LooseRow<'a> {
+    folder: &'a str,
+    favorite: &'a str,
+    /// Empty when it is not certain: the names in the link count then. Without a link it is only there to say which row
+    /// was skipped.
+    name: &'a str,
+    /// `None` when there is no link, more than one, or one that is cut off.
+    link: Option<&'a str>,
+}
+
+impl<'a> LooseRow<'a> {
+    fn read(line: &'a str) -> Self {
+        let mut values = line.splitn(4, ',');
+        let mut next = || values.next().unwrap_or_default();
+        let (folder, favorite, kind, rest) = (next(), next(), next(), next());
+        let mut places = link_places(rest);
+        let place = places.next();
+        let is_only_link = places.next().is_none()
+            && [folder, favorite, kind]
+                .into_iter()
+                .all(|value| link_places(value).next().is_none());
+        let found = place
+            .filter(|_| is_only_link)
+            .and_then(|at| Some((rest[..at].strip_suffix(",,")?, rest[at..].split_once(',')?)));
+        let (name, link) = match found {
+            // The name is in the row twice. When both are the same, neither was cut in the wrong place.
+            Some((name, (link, after))) if name_after_link(after) == Some(name) => (name, Some(link)),
+            Some((_, (link, _))) => ("", Some(link)),
+            None => {
+                // Not further than the column after the name: what comes there can be a part of a key.
+                let before = &rest[..place.unwrap_or(rest.len())];
+                let name = before.split_once(",,").or_else(|| before.split_once(','));
+                (name.map_or(before, |(name, _)| name), None)
+            }
+        };
+        Self {
+            folder,
+            favorite,
+            name,
+            link,
+        }
+    }
+}
+
+/// The name in `name,period,digits`.
+fn name_after_link(after: &str) -> Option<&str> {
+    let mut values = after.rsplitn(3, ',');
+    let (digits, period) = (values.next()?, values.next()?);
+    let name = values.next()?;
+    (digits.parse::<u32>().is_ok() && period.parse::<u32>().is_ok()).then_some(name)
+}
+
+/// Where a link starts in the text.
+fn link_places(text: &str) -> impl Iterator<Item = usize> + '_ {
+    text.char_indices()
+        .filter(|&(at, first)| !first.is_whitespace() && starts_link(&text[at..]))
+        .map(|(at, _)| at)
+}
+
+/// Whether the text starts like one of the links that Bitwarden Authenticator writes.
+fn starts_link(text: &str) -> bool {
+    uri::is_link(text) || strip_prefix_ignore_case(text, STEAM_SCHEME).is_some()
+}
+
+/// The codes of a CSV, and the folders that were seen.
+#[derive(Default)]
+struct Rows {
+    parsed: Parsed,
+    groups: HashSet<String>,
+}
+
+impl Rows {
+    fn add_record(&mut self, record: &[Field<'_>], columns: &Columns) -> Result<(), OtpError> {
+        let text = |column: Option<usize>| column.map_or("", |index| record[index].as_str());
+        self.add(
+            text(columns.folder),
+            text(columns.favorite),
+            text(Some(columns.name)),
+            text(columns.username),
+            text(Some(columns.totp)),
+        )
+    }
+
+    fn add(&mut self, folder: &str, favorite: &str, service: &str, account: &str, totp: &str) -> Result<(), OtpError> {
+        let totp = totp.trim();
+        if totp.is_empty() {
+            return Ok(());
+        }
         let group = if folder.trim().is_empty() {
             None
         } else {
-            if groups.insert(folder.to_owned()) {
-                parsed.group_order.push(folder.to_owned());
+            if self.groups.insert(folder.to_owned()) {
+                self.parsed.group_order.push(folder.to_owned());
             }
             Some(folder.to_owned())
         };
         let entry = Entry {
             service,
             account,
-            favorite,
+            favorite: favorite.trim() == "1",
             group,
         };
-        add_totp(&mut parsed, entry, totp)?;
+        add_totp(&mut self.parsed, entry, totp)
     }
-    Ok(parsed)
 }
 
 /// One item of the export, as it is used to add its code.
@@ -526,6 +646,17 @@ impl<'a> Csv<'a> {
     fn new(bytes: &'a [u8]) -> Self {
         let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
         Self { bytes, at: 0 }
+    }
+
+    /// The bytes up to the end of the line, or `None` after the last. Between `\r` and `\n` there is an empty line.
+    fn line(&mut self) -> Option<&'a [u8]> {
+        let rest = self.bytes.get(self.at..).filter(|rest| !rest.is_empty())?;
+        let end = rest
+            .iter()
+            .position(|byte| matches!(byte, b'\r' | b'\n'))
+            .unwrap_or(rest.len());
+        self.at += end + 1;
+        rest.get(..end)
     }
 
     /// One record, or `None` after the last. Fields for which `keep` is false are checked and left out. A record

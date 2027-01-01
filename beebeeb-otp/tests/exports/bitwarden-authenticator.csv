@@ -1,0 +1,3 @@
+folder,favorite,type,name,login_uri,login_totp
+,,1,Smith, Jones & Co,,otpauth://totp/Smith%2C%20Jones%20%26amp%3B%20Co%3Aanna%40example.com?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&algorithm=SHA1&digits=6&period=30&issuer=Smith%2C%20Jones%20%26%20Co,Smith, Jones & Co,30,6
+,,1,The "Blue" Shop,,otpauth://totp/The%20%26quot%3BBlue%26quot%3B%20Shop%3Aanna%40example.com?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZA&algorithm=SHA256&digits=8&period=30&issuer=The%20%22Blue%22%20Shop,The "Blue" Shop,30,8

@@ -1,0 +1,18 @@
+{
+    "tokenOrder": [
+        "GitHub:anna@example.com"
+    ],
+    "tokens": [
+        {
+            "type": "HOTP",
+            "algo": "SHA1",
+            "digits": 6,
+            "period": 30,
+            "counter": 1,
+            "secret": [49, 50, 51, 52, 53, 54, 55, 56, 57, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 48],
+            "issuerExt": "GitHub",
+            "issuerInt": "GitHub",
+            "label": "anna@example.com"
+        }
+    ]
+}

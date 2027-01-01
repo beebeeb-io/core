@@ -10,8 +10,8 @@ use std::path::PathBuf;
 use beebeeb_otp::code::{code_at, hotp};
 use beebeeb_otp::vault::OtpVault;
 use beebeeb_otp::{
-    OtpAlgorithm, OtpDetails, OtpError, OtpImport, OtpKind, OtpNewCode, OtpOptions, OtpSource, new_device_id,
-    new_vault_key, read_file,
+    OtpAlgorithm, OtpDetails, OtpError, OtpImport, OtpKind, OtpNewCode, OtpOptions, OtpSkipReason, OtpSource,
+    new_device_id, new_vault_key, read_file,
 };
 
 /// "12345678901234567890", the key of both RFCs.
@@ -236,6 +236,70 @@ fn every_export_gives_its_code() {
         let again = vault.import(&import, &all(&import, &vault), true).unwrap();
         assert_eq!((again.added, again.already_here), (0, 1), "{name}: a second time");
     }
+}
+
+/// Bitwarden Authenticator on Android writes its names without quotes around them.
+#[test]
+fn a_name_with_a_comma_or_a_quote_stays_whole() {
+    let import = read_file("", include_bytes!("exports/bitwarden-authenticator.csv"), None).unwrap();
+    assert_eq!(import.source(), OtpSource::Bitwarden);
+    assert!(import.skipped().is_empty());
+
+    let folder = Folder::new();
+    let vault = OtpVault::open(&folder.vault(), &new_vault_key(), &new_device_id()).unwrap();
+    assert_eq!(vault.import(&import, &all(&import, &vault), true).unwrap().added, 2);
+    let codes = vault.codes_at(AT_59_SECONDS);
+    for (service, expected) in [("Smith, Jones & Co", "287082"), ("The \"Blue\" Shop", "46119246")] {
+        let items = vault.snapshot().items;
+        let item = items.iter().find(|item| item.service == service).expect(service);
+        assert_eq!(item.account, "anna@example.com", "{service}");
+        let code = codes.iter().find(|code| code.id == item.id).expect(service);
+        assert_eq!(code.code, expected, "{service}");
+    }
+}
+
+/// A row without a certain link is skipped under its own name; the rows around it are read.
+#[test]
+fn a_bad_row_of_bitwarden_authenticator_is_skipped_alone() {
+    let link = |name: &str| format!("otpauth://totp/{name}?secret={KEY}&issuer={name}");
+    let file = [
+        "folder,favorite,type,name,login_uri,login_totp".to_owned(),
+        format!(",,1,First,,{},First,30,6", link("First")),
+        format!(",,1,Two, links,,{},{},Two, links,30,6", link("A"), link("B")),
+        ",,1,\"Cut, off,,otpauth://totp/Cut".to_owned(),
+        // The names in the row differ, so the one in the link counts.
+        format!(",,1,Not, sure,,{},Not,30,6", link("Sure")),
+        format!(",,1,\",,{},\",30,6", link("%22")),
+    ]
+    .join("\n");
+    let import = read_file("", file.as_bytes(), None).unwrap();
+    let skipped: Vec<_> = import.skipped().into_iter().map(|row| (row.name, row.reason)).collect();
+    assert_eq!(
+        skipped,
+        [
+            ("Two, links".to_owned(), OtpSkipReason::BadKey),
+            ("\"Cut, off".to_owned(), OtpSkipReason::BadKey)
+        ]
+    );
+    let folder = Folder::new();
+    let vault = OtpVault::open(&folder.vault(), &new_vault_key(), &new_device_id()).unwrap();
+    let services: Vec<String> = import.rows(&vault).into_iter().map(|row| row.service).collect();
+    assert_eq!(services, ["First", "Sure", "\""]);
+}
+
+/// The file of FreeOTP+ holds the counter of the next code.
+#[test]
+fn a_counter_code_of_freeotp_goes_on_where_it_was() {
+    let import = read_file("", include_bytes!("exports/freeotp-counter.json"), None).unwrap();
+    assert_eq!(import.source(), OtpSource::FreeOtp);
+    assert!(import.skipped().is_empty());
+
+    let folder = Folder::new();
+    let vault = OtpVault::open(&folder.vault(), &new_vault_key(), &new_device_id()).unwrap();
+    assert_eq!(vault.import(&import, &all(&import, &vault), true).unwrap().added, 1);
+    let id = vault.snapshot().items[0].id.clone();
+    assert_eq!(vault.next_counter_code(&id).unwrap().code, "287082");
+    assert_eq!(vault.next_counter_code(&id).unwrap().code, "359152");
 }
 
 #[test]
