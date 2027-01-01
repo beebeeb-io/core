@@ -184,9 +184,14 @@ impl<'a> LooseVaultRow<'a> {
     fn read(line: &'a str) -> Option<Self> {
         let (favorite, rest) = line.strip_prefix(',')?.split_once(',')?;
         let (name, rest) = rest.strip_prefix("login,")?.split_once(VAULT_MIDDLE)?;
-        let (username, totp) = rest.rsplit_once(",,")?;
+        // A link may have commas of its own; a bare key has none.
+        let (username, totp) = link_places(rest)
+            .next()
+            .and_then(|at| Some((rest[..at].strip_suffix(",,")?, &rest[at..])))
+            .or_else(|| rest.rsplit_once(",,"))?;
         // A link before the last place, or the middle twice: the name could end somewhere else.
         let is_certain = !rest.contains(VAULT_MIDDLE)
+            && link_places(line).nth(1).is_none()
             && [name, username]
                 .into_iter()
                 .all(|value| link_places(value).next().is_none());
@@ -228,7 +233,8 @@ struct Rows {
 
 impl Rows {
     /// Reads the next line when it is a row of the iPhone app that is no good CSV. `false`, with nothing read, for any
-    /// other line: a good row, or one of a vault with a line break inside its quotes.
+    /// other line: a good row, or one of a vault with a line break inside its quotes. The iPhone app ends every row with a
+    /// line break and puts an empty line between two rows, so a line without them is never taken for one of its rows.
     fn add_loose(&mut self, csv: &mut Csv<'_>, columns: &Columns, width: usize) -> Result<bool, OtpError> {
         let start = csv.at;
         let Some(line) = csv.line() else {
@@ -237,7 +243,8 @@ impl Rows {
         let is_good = Csv { bytes: line, at: 0 }
             .record(&|index| columns.wanted(index), width)
             .is_ok_and(|record| record.is_none_or(|record| record.len() == width));
-        let row = if is_good {
+        let is_whole = csv.bytes.get(csv.at - 1) == Some(&b'\n') && matches!(csv.bytes.get(csv.at), None | Some(b'\n'));
+        let row = if is_good || !is_whole {
             None
         } else {
             std::str::from_utf8(line).ok().and_then(LooseVaultRow::read)

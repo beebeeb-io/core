@@ -302,8 +302,14 @@ fn a_name_with_a_comma_or_a_quote_stays_whole_on_the_iphone() {
         format!(",,login,\"Blue\" Shop,,,0,,Anna, home,,{KEY}"),
         String::new(),
         format!(",,login,\",,,0,,,,{link}"),
+        String::new(),
         format!(",,login,Two, links {link},,,0,,,,{link}"),
+        String::new(),
+        format!(",,login,Comma,,,0,,carl,,{link}&issuer=Foo,, Inc"),
+        String::new(),
         format!(",,login,\"Vault, item\",\"a note\nof two lines\",,0,https://example.com,bob,\"not,read\",{KEY}"),
+        // A key of a vault may have a line break in it.
+        format!(",,login,Broken key,,,0,,dora,,\"{}\n{}\"", &KEY[..8], &KEY[8..]),
     ]
     .join("\n");
     let import = read_file("", file.as_bytes(), None).unwrap();
@@ -321,12 +327,34 @@ fn a_name_with_a_comma_or_a_quote_stays_whole_on_the_iphone() {
         ("Smith, Jones & Co", "anna@example.com"),
         ("\"Blue\" Shop", "Anna, home"),
         ("\"", "a"),
+        ("Comma", "carl"),
         ("Vault, item", "bob"),
+        ("Broken key", "dora"),
     ];
     assert_eq!(
         names,
         expected.map(|(service, account)| (service.to_owned(), account.to_owned()))
     );
+}
+
+/// The end of a vault that is cut off inside a password: no part of it becomes a name or a key.
+#[test]
+fn a_password_that_is_cut_off_is_never_read() {
+    let file = "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n\
+        ,,login,GitHub,,,0,,bob,\"pa,,GEZDGNBV";
+    assert!(matches!(read_file("", file.as_bytes(), None), Err(OtpError::Damaged)));
+}
+
+/// The older file of Stratum has no check, but one that starts well was opened with the right password.
+#[test]
+fn an_old_stratum_file_that_is_damaged_inside_does_not_blame_the_password() {
+    let mut bytes = include_bytes!("exports/stratum-old-locked.stratum").to_vec();
+    bytes[52 + 48] ^= 1;
+    assert!(matches!(read_file("", &bytes, Some(PASSWORD)), Err(OtpError::Damaged)));
+    assert!(matches!(
+        read_file("", &bytes, Some("wrong")),
+        Err(OtpError::WrongPassword)
+    ));
 }
 
 /// A right password never says that a good file is damaged, and a file that is damaged does not blame the password.

@@ -7,7 +7,7 @@
 //!
 //! The older locked file starts with the 16 bytes `AuthenticatorPro`, then a salt of 20 and an IV of 16 bytes and the
 //! sealed JSON. The key is PBKDF2 with SHA-1 of the password, 64,000 rounds; the cipher AES-256-CBC with PKCS#7. It has
-//! no check of its own, so a wrong password and a damaged file look the same there: both are `WrongPassword`.
+//! no check of its own: what does not open, or opens to something else than JSON, is `WrongPassword`.
 
 use std::collections::HashMap;
 
@@ -118,7 +118,8 @@ fn unlock(rest: &[u8], password: Option<&str>) -> Result<Zeroizing<Vec<u8>>, Otp
     open_gcm(key.as_slice(), nonce, sealed.to_vec(), tag)
 }
 
-/// The older locked file. What is no backup after opening was opened with a wrong password.
+/// The older locked file. What does not even start as a backup after opening was opened with a wrong password; one that
+/// starts well and goes wrong later is damaged.
 fn read_old(rest: &[u8], password: Option<&str>) -> Result<Backup, OtpError> {
     if rest.len() <= OLD_SALT_BYTES + OLD_IV_BYTES {
         return Err(OtpError::Damaged);
@@ -130,7 +131,7 @@ fn read_old(rest: &[u8], password: Option<&str>) -> Result<Backup, OtpError> {
     pbkdf2_hmac::<Sha1>(password.as_bytes(), salt, OLD_ROUNDS, key.as_mut_slice());
     let opened = open_cbc(&key, iv, sealed.to_vec())?;
     from_json(&opened).map_err(|error| match error {
-        OtpError::Damaged => OtpError::WrongPassword,
+        OtpError::Damaged | OtpError::TooLarge if !opened.starts_with(b"{\"") => OtpError::WrongPassword,
         error => error,
     })
 }
