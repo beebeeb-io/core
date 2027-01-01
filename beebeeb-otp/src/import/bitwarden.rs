@@ -10,13 +10,9 @@
 //! is right, and in `data` the JSON as above. An export that is encrypted without a password is bound to the account it
 //! came from, and nothing else can open it: `NotRecognized`.
 //!
-//! In the CSV the first line names the columns; `name`, `login_totp`, `folder`, `favorite` and `login_username` are
-//! read. A row without `login_totp` is passed over, and the fields that are not read are checked and dropped.
-//!
-//! Bitwarden Authenticator on Android has a CSV of its own, and puts no quotes around a name with a comma or a quote in
-//! it. A row that is no good CSV because of that is read by `LooseRow`.
+//! The CSV is read in `bitwarden_csv.rs`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use hkdf::Hkdf;
 use pbkdf2::pbkdf2_hmac;
@@ -24,30 +20,25 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
-use super::aegis::{FoundCode, Text, argon2id, contains, from_base64, from_json, json_start, mentions};
+use super::aegis::{FoundCode, Text, argon2id, from_base64, from_json, json_start, mentions};
+use super::bitwarden_csv::{read_csv, sniff_csv};
 use super::cbc::open_cbc_checked;
 use super::{Parsed, ParsedCode, SkipReason, Skipped};
 use crate::OtpError;
 use crate::item::{MAX_RECORDS, clean_line};
 use crate::uri;
 
-const STEAM_SCHEME: &str = "steam://";
+pub(super) const STEAM_SCHEME: &str = "steam://";
 /// A bare key in base32 is a time-based code with SHA-1, six digits and thirty seconds.
 const KEY_ALGORITHM: &str = "SHA1";
 const KEY_DIGITS: &str = "6";
 const KEY_PERIOD: &str = "30";
-/// Far more columns than an export has, and low enough that one line cannot make a list of fields that takes memory.
-const MAX_CSV_FIELDS: usize = 100_000;
-/// Bitwarden Authenticator on Android names these six columns and writes nine values in every row: after them come the
-/// issuer, the period and the digits once more.
-const AUTHENTICATOR_COLUMNS: [&str; 6] = ["folder", "favorite", "type", "name", "login_uri", "login_totp"];
-const AUTHENTICATOR_WIDTH: usize = 9;
 /// `kdfType` of an export with a password on it.
 const KDF_PBKDF2: u32 = 0;
 const KDF_ARGON2ID: u32 = 1;
 /// AES-256-CBC with HMAC-SHA256: the number in front of a sealed text.
 const SEALED_KIND: &str = "2";
-/// More than Bitwarden lets anybody set, and low enough that a made-up file cannot keep a phone busy for hours.
+/// More than Bitwarden lets anybody set, and low enough that a made-up file cannot keep a phone busy for long.
 const MAX_PBKDF2_ROUNDS: u32 = 10_000_000;
 const MAX_ARGON2_ROUNDS: u32 = 20;
 const MAX_ARGON2_LANES: u32 = 16;
@@ -223,20 +214,6 @@ impl Sealed {
     }
 }
 
-/// The first line read as a header record: a column named `login_totp` makes it ours.
-fn sniff_csv(bytes: &[u8]) -> bool {
-    let line = bytes.split(|&byte| byte == b'\n').next().unwrap_or(bytes);
-    let mut csv = Csv::new(line);
-    match csv.record(&|_| true, MAX_CSV_FIELDS) {
-        Ok(Some(header)) => header
-            .iter()
-            .any(|field| field.as_str().trim().eq_ignore_ascii_case("login_totp")),
-        Ok(None) => false,
-        // A torn first line still says which export it was meant to be.
-        Err(_) => contains(line, b"login_totp"),
-    }
-}
-
 fn read_json(bytes: &[u8]) -> Result<Parsed, OtpError> {
     // The flag is read on its own first, so an encrypted file of any shape is answered the same way.
     let envelope: Envelope = from_json(bytes)?;
@@ -285,179 +262,15 @@ fn read_json(bytes: &[u8]) -> Result<Parsed, OtpError> {
     Ok(parsed)
 }
 
-fn read_csv(bytes: &[u8]) -> Result<Parsed, OtpError> {
-    let mut csv = Csv::new(bytes);
-    let header = csv.record(&|_| true, MAX_CSV_FIELDS)?.ok_or(OtpError::Damaged)?;
-    let columns = Columns::read(&header)?;
-    let width = header.len();
-    let is_authenticator = width == AUTHENTICATOR_COLUMNS.len()
-        && header
-            .iter()
-            .zip(AUTHENTICATOR_COLUMNS)
-            .all(|(field, name)| field.as_str().trim().eq_ignore_ascii_case(name));
-    if is_authenticator {
-        return read_authenticator(csv, &columns);
-    }
-    let mut rows = Rows::default();
-    while let Some(record) = csv.record(&|index| columns.wanted(index), width)? {
-        if record.len() == 1 && record[0].as_str().is_empty() {
-            continue;
-        }
-        if record.len() != width {
-            return Err(OtpError::Damaged);
-        }
-        rows.add_record(&record, &columns)?;
-    }
-    Ok(rows.parsed)
-}
-
-/// The list of Bitwarden Authenticator on Android, line by line: a row never runs on in the next line, and one that
-/// cannot be read is skipped without the others.
-fn read_authenticator(mut csv: Csv<'_>, columns: &Columns) -> Result<Parsed, OtpError> {
-    let mut rows = Rows::default();
-    while let Some(line) = csv.line() {
-        if line.trim_ascii().is_empty() {
-            continue;
-        }
-        let text = Zeroizing::new(String::from_utf8_lossy(line).into_owned());
-        let record = Csv { bytes: line, at: 0 }.record(&|index| columns.wanted(index), AUTHENTICATOR_WIDTH);
-        match record {
-            Ok(Some(record))
-                if [AUTHENTICATOR_COLUMNS.len(), AUTHENTICATOR_WIDTH].contains(&record.len())
-                    // A name that is a single quote gives a row of the right width with the link in the wrong place.
-                    && (starts_link(record[columns.totp].as_str().trim()) || link_places(&text).next().is_none()) =>
-            {
-                rows.add_record(&record, columns)?;
-            }
-            _ => {
-                let row = LooseRow::read(&text);
-                match row.link {
-                    Some(link) => rows.add(row.folder, row.favorite, row.name, "", link)?,
-                    None => skip(&mut rows.parsed, row.name, SkipReason::BadKey)?,
-                }
-            }
-        }
-    }
-    Ok(rows.parsed)
-}
-
-/// A row of Bitwarden Authenticator with a name that has a comma or a quote in it:
-/// `folder,favorite,type,name,,link,name,period,digits`. The link is written with escapes, so it ends at the first comma.
-struct LooseRow<'a> {
-    folder: &'a str,
-    favorite: &'a str,
-    /// Empty when it is not certain: the names in the link count then. Without a link it is only there to say which row
-    /// was skipped.
-    name: &'a str,
-    /// `None` when there is no link, more than one, or one that is cut off.
-    link: Option<&'a str>,
-}
-
-impl<'a> LooseRow<'a> {
-    fn read(line: &'a str) -> Self {
-        let mut values = line.splitn(4, ',');
-        let mut next = || values.next().unwrap_or_default();
-        let (folder, favorite, kind, rest) = (next(), next(), next(), next());
-        let mut places = link_places(rest);
-        let place = places.next();
-        let is_only_link = places.next().is_none()
-            && [folder, favorite, kind]
-                .into_iter()
-                .all(|value| link_places(value).next().is_none());
-        let found = place
-            .filter(|_| is_only_link)
-            .and_then(|at| Some((rest[..at].strip_suffix(",,")?, rest[at..].split_once(',')?)));
-        let (name, link) = match found {
-            // The name is in the row twice. When both are the same, neither was cut in the wrong place.
-            Some((name, (link, after))) if name_after_link(after) == Some(name) => (name, Some(link)),
-            Some((_, (link, _))) => ("", Some(link)),
-            None => {
-                // Not further than the column after the name: what comes there can be a part of a key.
-                let before = &rest[..place.unwrap_or(rest.len())];
-                let name = before.split_once(",,").or_else(|| before.split_once(','));
-                (name.map_or(before, |(name, _)| name), None)
-            }
-        };
-        Self {
-            folder,
-            favorite,
-            name,
-            link,
-        }
-    }
-}
-
-/// The name in `name,period,digits`.
-fn name_after_link(after: &str) -> Option<&str> {
-    let mut values = after.rsplitn(3, ',');
-    let (digits, period) = (values.next()?, values.next()?);
-    let name = values.next()?;
-    (digits.parse::<u32>().is_ok() && period.parse::<u32>().is_ok()).then_some(name)
-}
-
-/// Where a link starts in the text.
-fn link_places(text: &str) -> impl Iterator<Item = usize> + '_ {
-    text.char_indices()
-        .filter(|&(at, first)| !first.is_whitespace() && starts_link(&text[at..]))
-        .map(|(at, _)| at)
-}
-
-/// Whether the text starts like one of the links that Bitwarden Authenticator writes.
-fn starts_link(text: &str) -> bool {
-    uri::is_link(text) || strip_prefix_ignore_case(text, STEAM_SCHEME).is_some()
-}
-
-/// The codes of a CSV, and the folders that were seen.
-#[derive(Default)]
-struct Rows {
-    parsed: Parsed,
-    groups: HashSet<String>,
-}
-
-impl Rows {
-    fn add_record(&mut self, record: &[Field<'_>], columns: &Columns) -> Result<(), OtpError> {
-        let text = |column: Option<usize>| column.map_or("", |index| record[index].as_str());
-        self.add(
-            text(columns.folder),
-            text(columns.favorite),
-            text(Some(columns.name)),
-            text(columns.username),
-            text(Some(columns.totp)),
-        )
-    }
-
-    fn add(&mut self, folder: &str, favorite: &str, service: &str, account: &str, totp: &str) -> Result<(), OtpError> {
-        let totp = totp.trim();
-        if totp.is_empty() {
-            return Ok(());
-        }
-        let group = if folder.trim().is_empty() {
-            None
-        } else {
-            if self.groups.insert(folder.to_owned()) {
-                self.parsed.group_order.push(folder.to_owned());
-            }
-            Some(folder.to_owned())
-        };
-        let entry = Entry {
-            service,
-            account,
-            favorite: favorite.trim() == "1",
-            group,
-        };
-        add_totp(&mut self.parsed, entry, totp)
-    }
-}
-
 /// One item of the export, as it is used to add its code.
-struct Entry<'a> {
-    service: &'a str,
-    account: &'a str,
-    favorite: bool,
-    group: Option<String>,
+pub(super) struct Entry<'a> {
+    pub(super) service: &'a str,
+    pub(super) account: &'a str,
+    pub(super) favorite: bool,
+    pub(super) group: Option<String>,
 }
 
-fn skip(parsed: &mut Parsed, name: &str, reason: SkipReason) -> Result<(), OtpError> {
+pub(super) fn skip(parsed: &mut Parsed, name: &str, reason: SkipReason) -> Result<(), OtpError> {
     if parsed.codes.len() + parsed.skipped.len() >= MAX_RECORDS {
         return Err(OtpError::TooMany);
     }
@@ -466,7 +279,7 @@ fn skip(parsed: &mut Parsed, name: &str, reason: SkipReason) -> Result<(), OtpEr
 }
 
 /// Adds the code of `totp`: an `otpauth://` link, a `steam://` key or a bare key in base32.
-fn add_totp(parsed: &mut Parsed, entry: Entry<'_>, totp: &str) -> Result<(), OtpError> {
+pub(super) fn add_totp(parsed: &mut Parsed, entry: Entry<'_>, totp: &str) -> Result<(), OtpError> {
     if parsed.codes.len() + parsed.skipped.len() >= MAX_RECORDS {
         return Err(OtpError::TooMany);
     }
@@ -567,182 +380,8 @@ fn add_found(
     Ok(())
 }
 
-fn strip_prefix_ignore_case<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
+pub(super) fn strip_prefix_ignore_case<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
     text.get(..prefix.len())
         .filter(|start| start.eq_ignore_ascii_case(prefix))
         .and_then(|_| text.get(prefix.len()..))
-}
-
-/// The column places the reader needs from the header of a CSV export.
-struct Columns {
-    name: usize,
-    totp: usize,
-    folder: Option<usize>,
-    favorite: Option<usize>,
-    username: Option<usize>,
-}
-
-impl Columns {
-    fn read(header: &[Field<'_>]) -> Result<Self, OtpError> {
-        let (mut name, mut totp, mut folder, mut favorite, mut username) = (None, None, None, None, None);
-        for (index, field) in header.iter().enumerate() {
-            let column = field.as_str().trim();
-            if column.eq_ignore_ascii_case("name") {
-                name.get_or_insert(index);
-            } else if column.eq_ignore_ascii_case("login_totp") {
-                totp.get_or_insert(index);
-            } else if column.eq_ignore_ascii_case("folder") {
-                folder.get_or_insert(index);
-            } else if column.eq_ignore_ascii_case("favorite") {
-                favorite.get_or_insert(index);
-            } else if column.eq_ignore_ascii_case("login_username") {
-                username.get_or_insert(index);
-            }
-        }
-        Ok(Self {
-            name: name.ok_or(OtpError::Damaged)?,
-            totp: totp.ok_or(OtpError::Damaged)?,
-            folder,
-            favorite,
-            username,
-        })
-    }
-
-    fn wanted(&self, index: usize) -> bool {
-        index == self.name
-            || index == self.totp
-            || self.folder == Some(index)
-            || self.favorite == Some(index)
-            || self.username == Some(index)
-    }
-}
-
-/// A field of a CSV record: a part of the file when it had no quotes, or the unquoted text; `Dropped` for a
-/// column that is not read, so that its text never becomes a value in our memory.
-enum Field<'a> {
-    Borrowed(&'a str),
-    Owned(Zeroizing<String>),
-    Dropped,
-}
-
-impl Field<'_> {
-    fn as_str(&self) -> &str {
-        match self {
-            Self::Borrowed(text) => text,
-            Self::Owned(text) => text.as_str(),
-            Self::Dropped => "",
-        }
-    }
-}
-
-/// A small CSV reader: commas, quotes, doubled quotes and line breaks inside quotes. `Damaged` when a quote is
-/// not closed, a quote stands in a plain field, or a character follows a closing quote.
-struct Csv<'a> {
-    bytes: &'a [u8],
-    at: usize,
-}
-
-impl<'a> Csv<'a> {
-    fn new(bytes: &'a [u8]) -> Self {
-        let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
-        Self { bytes, at: 0 }
-    }
-
-    /// The bytes up to the end of the line, or `None` after the last. Between `\r` and `\n` there is an empty line.
-    fn line(&mut self) -> Option<&'a [u8]> {
-        let rest = self.bytes.get(self.at..).filter(|rest| !rest.is_empty())?;
-        let end = rest
-            .iter()
-            .position(|byte| matches!(byte, b'\r' | b'\n'))
-            .unwrap_or(rest.len());
-        self.at += end + 1;
-        rest.get(..end)
-    }
-
-    /// One record, or `None` after the last. Fields for which `keep` is false are checked and left out. A record
-    /// with more than `max` fields is `Damaged` before another one is made.
-    fn record(&mut self, keep: &impl Fn(usize) -> bool, max: usize) -> Result<Option<Vec<Field<'a>>>, OtpError> {
-        if self.at >= self.bytes.len() {
-            return Ok(None);
-        }
-        let mut fields = Vec::new();
-        loop {
-            if fields.len() >= max {
-                return Err(OtpError::Damaged);
-            }
-            let field = self.field(keep(fields.len()))?;
-            fields.push(field);
-            match self.bytes.get(self.at) {
-                Some(b',') => self.at += 1,
-                Some(b'\r') => {
-                    self.at += 1;
-                    if self.bytes.get(self.at) == Some(&b'\n') {
-                        self.at += 1;
-                    }
-                    break;
-                }
-                Some(b'\n') => {
-                    self.at += 1;
-                    break;
-                }
-                None => break,
-                Some(_) => return Err(OtpError::Damaged),
-            }
-        }
-        Ok(Some(fields))
-    }
-
-    fn field(&mut self, keep: bool) -> Result<Field<'a>, OtpError> {
-        let bytes: &'a [u8] = self.bytes;
-        if bytes.get(self.at) == Some(&b'"') {
-            self.at += 1;
-            let mut text = Zeroizing::new(Vec::new());
-            loop {
-                let Some(&byte) = bytes.get(self.at) else {
-                    return Err(OtpError::Damaged);
-                };
-                self.at += 1;
-                if byte == b'"' {
-                    if bytes.get(self.at) == Some(&b'"') {
-                        self.at += 1;
-                        if keep {
-                            text.push(b'"');
-                        }
-                    } else {
-                        match bytes.get(self.at) {
-                            None | Some(b',' | b'\r' | b'\n') => break,
-                            _ => return Err(OtpError::Damaged),
-                        }
-                    }
-                } else if keep {
-                    text.push(byte);
-                }
-            }
-            if !keep {
-                return Ok(Field::Dropped);
-            }
-            return match String::from_utf8(std::mem::take(&mut *text)) {
-                Ok(value) => Ok(Field::Owned(Zeroizing::new(value))),
-                Err(error) => {
-                    let mut bytes = error.into_bytes();
-                    bytes.fill(0);
-                    Err(OtpError::Damaged)
-                }
-            };
-        }
-        let start = self.at;
-        while let Some(&byte) = bytes.get(self.at) {
-            match byte {
-                b',' | b'\r' | b'\n' => break,
-                b'"' => return Err(OtpError::Damaged),
-                _ => self.at += 1,
-            }
-        }
-        if !keep {
-            return Ok(Field::Dropped);
-        }
-        let slice = bytes.get(start..self.at).ok_or(OtpError::Damaged)?;
-        let text = std::str::from_utf8(slice).map_err(|_| OtpError::Damaged)?;
-        Ok(Field::Borrowed(text))
-    }
 }

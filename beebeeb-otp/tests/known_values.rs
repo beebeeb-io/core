@@ -270,6 +270,8 @@ fn a_bad_row_of_bitwarden_authenticator_is_skipped_alone() {
         // The names in the row differ, so the one in the link counts.
         format!(",,1,Not, sure,,{},Not,30,6", link("Sure")),
         format!(",,1,\",,{},\",30,6", link("%22")),
+        // Cut off inside its key: half a key makes wrong codes.
+        ",,1,Half,,otpauth://totp/Half?secret=GEZDGNBV".to_owned(),
     ]
     .join("\n");
     let import = read_file("", file.as_bytes(), None).unwrap();
@@ -278,13 +280,76 @@ fn a_bad_row_of_bitwarden_authenticator_is_skipped_alone() {
         skipped,
         [
             ("Two, links".to_owned(), OtpSkipReason::BadKey),
-            ("\"Cut, off".to_owned(), OtpSkipReason::BadKey)
+            ("\"Cut, off".to_owned(), OtpSkipReason::BadKey),
+            ("Half".to_owned(), OtpSkipReason::BadKey)
         ]
     );
     let folder = Folder::new();
     let vault = OtpVault::open(&folder.vault(), &new_vault_key(), &new_device_id()).unwrap();
     let services: Vec<String> = import.rows(&vault).into_iter().map(|row| row.service).collect();
     assert_eq!(services, ["First", "Sure", "\""]);
+}
+
+/// On the iPhone Bitwarden Authenticator writes the columns of a vault, also without quotes. A row of a vault keeps its
+/// quotes and may run on in the next line.
+#[test]
+fn a_name_with_a_comma_or_a_quote_stays_whole_on_the_iphone() {
+    let link = format!("otpauth://totp/a?secret={KEY}");
+    let file = [
+        "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp".to_owned(),
+        format!(",1,login,Smith, Jones & Co,,,0,,anna@example.com,,{link}"),
+        String::new(),
+        format!(",,login,\"Blue\" Shop,,,0,,Anna, home,,{KEY}"),
+        String::new(),
+        format!(",,login,\",,,0,,,,{link}"),
+        format!(",,login,Two, links {link},,,0,,,,{link}"),
+        format!(",,login,\"Vault, item\",\"a note\nof two lines\",,0,https://example.com,bob,\"not,read\",{KEY}"),
+    ]
+    .join("\n");
+    let import = read_file("", file.as_bytes(), None).unwrap();
+    assert_eq!(import.source(), OtpSource::Bitwarden);
+    let skipped: Vec<_> = import.skipped().into_iter().map(|row| (row.name, row.reason)).collect();
+    assert_eq!(skipped, [("Code without a name".to_owned(), OtpSkipReason::BadKey)]);
+    let folder = Folder::new();
+    let vault = OtpVault::open(&folder.vault(), &new_vault_key(), &new_device_id()).unwrap();
+    let names: Vec<_> = import
+        .rows(&vault)
+        .into_iter()
+        .map(|row| (row.service, row.account))
+        .collect();
+    let expected = [
+        ("Smith, Jones & Co", "anna@example.com"),
+        ("\"Blue\" Shop", "Anna, home"),
+        ("\"", "a"),
+        ("Vault, item", "bob"),
+    ];
+    assert_eq!(
+        names,
+        expected.map(|(service, account)| (service.to_owned(), account.to_owned()))
+    );
+}
+
+/// A right password never says that a good file is damaged, and a file that is damaged does not blame the password.
+#[test]
+fn a_locked_bitwarden_file_tells_wrong_from_damaged() {
+    let text = include_str!("exports/bitwarden-locked.json");
+    let read = |text: &str, password| read_file("", text.as_bytes(), password).err();
+    // One byte of the large sealed text.
+    let damaged = text.replacen("gIvstVCl", "gIvstVCm", 1);
+    assert!(damaged != text);
+    assert!(matches!(read(&damaged, Some(PASSWORD)), Some(OtpError::Damaged)));
+    assert!(matches!(read(&damaged, Some("wrong")), Some(OtpError::WrongPassword)));
+    // Numbers that no phone should count to are refused before a password is asked.
+    for (good, bad) in [
+        ("\"kdfIterations\": 6", "\"kdfIterations\": 21"),
+        ("\"kdfMemory\": 32", "\"kdfMemory\": 1025"),
+        ("\"kdfParallelism\": 4", "\"kdfParallelism\": 17"),
+        ("\"kdfType\": 1", "\"kdfType\": 2"),
+    ] {
+        let changed = text.replacen(good, bad, 1);
+        assert!(changed != text, "{bad}");
+        assert!(matches!(read(&changed, None), Some(OtpError::Damaged)), "{bad}");
+    }
 }
 
 /// The file of FreeOTP+ holds the counter of the next code.

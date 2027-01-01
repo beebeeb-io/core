@@ -173,7 +173,7 @@ object OtpVault {
         // also the codes from Pass and the vault files that were kept as unreadable
 
     fn import(import: Arc<OtpImport>, picks: Vec<u32>, keep_groups: bool) -> Result<OtpImportReport, OtpError>
-        // Hotp from another app: its file holds the counter of the code shown last, so the counter plus one is saved. Not for BeebeebBackup
+        // Hotp from another app: its file holds the counter of the code shown last, so the counter plus one is saved. Not for BeebeebBackup and FreeOtp, whose files hold the next one
 
     fn make_backup(password: String) -> Result<Vec<u8>, OtpError>
     fn backup_saved() -> Result<(), OtpError>                                     // call once the file is really written
