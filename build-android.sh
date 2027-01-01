@@ -71,7 +71,7 @@ cargo ndk \
     -t arm64-v8a \
     -t x86_64 \
     -o jniLibs \
-    build -p beebeeb-uniffi $CARGO_PROFILE_FLAG "${LIBRARY_FEATURE_ARGS[@]}"
+    build -p beebeeb-uniffi $CARGO_PROFILE_FLAG ${LIBRARY_FEATURE_ARGS[@]+"${LIBRARY_FEATURE_ARGS[@]}"}
 
 echo ""
 echo "Built .so files:"
