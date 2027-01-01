@@ -3,16 +3,22 @@
 //! The plain form is a JSON object whose fields start with a capital: the codes in `Authenticators`, the groups in
 //! `Categories` and which code is in which group in `AuthenticatorCategories`. A locked file starts with the 16 bytes
 //! `AUTHENTICATORPRO`, then a salt of 16 and a nonce of 12 bytes, the sealed JSON and a tag of 16 bytes. The key is
-//! Argon2id of the password, 64 MiB, 3 passes and 4 lanes; the cipher AES-256-GCM. The older header
-//! `AuthenticatorPro` belongs to a form that stays out.
+//! Argon2id of the password, 64 MiB, 3 passes and 4 lanes; the cipher AES-256-GCM.
+//!
+//! The older locked file starts with the 16 bytes `AuthenticatorPro`, then a salt of 20 and an IV of 16 bytes and the
+//! sealed JSON. The key is PBKDF2 with SHA-1 of the password, 64,000 rounds; the cipher AES-256-CBC with PKCS#7. It has
+//! no check of its own, so a wrong password and a damaged file look the same there: both are `WrongPassword`.
 
 use std::collections::HashMap;
 
+use pbkdf2::pbkdf2_hmac;
 use serde::Deserialize;
+use sha1::Sha1;
 use zeroize::Zeroizing;
 
 use super::Parsed;
 use super::aegis::{FoundCode, Text, argon2id, from_json, json_start, mentions, open_gcm};
+use super::cbc::open_cbc;
 use crate::OtpError;
 use crate::item::clean_line;
 
@@ -24,6 +30,9 @@ const TAG_BYTES: usize = 16;
 const KEY_KIB: u32 = 65_536;
 const KEY_ROUNDS: u32 = 3;
 const KEY_LANES: u32 = 4;
+const OLD_SALT_BYTES: usize = 20;
+const OLD_IV_BYTES: usize = 16;
+const OLD_ROUNDS: u32 = 64_000;
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -86,10 +95,9 @@ pub(super) fn sniff(bytes: &[u8]) -> bool {
 }
 
 pub(super) fn read(bytes: &[u8], password: Option<&str>) -> Result<Parsed, OtpError> {
-    if bytes.starts_with(OLD_HEADER) {
-        return Err(OtpError::NotRecognized);
-    }
-    let backup: Backup = if bytes.starts_with(HEADER) {
+    let backup: Backup = if bytes.starts_with(OLD_HEADER) {
+        read_old(&bytes[OLD_HEADER.len()..], password)?
+    } else if bytes.starts_with(HEADER) {
         let opened = unlock(&bytes[HEADER.len()..], password)?;
         from_json(&opened)?
     } else {
@@ -108,6 +116,23 @@ fn unlock(rest: &[u8], password: Option<&str>) -> Result<Zeroizing<Vec<u8>>, Otp
     let password = password.ok_or(OtpError::NeedsPassword)?;
     let key = argon2id(password.as_bytes(), salt, KEY_KIB, KEY_ROUNDS, KEY_LANES)?;
     open_gcm(key.as_slice(), nonce, sealed.to_vec(), tag)
+}
+
+/// The older locked file. What is no backup after opening was opened with a wrong password.
+fn read_old(rest: &[u8], password: Option<&str>) -> Result<Backup, OtpError> {
+    if rest.len() <= OLD_SALT_BYTES + OLD_IV_BYTES {
+        return Err(OtpError::Damaged);
+    }
+    let (salt, rest) = rest.split_at(OLD_SALT_BYTES);
+    let (iv, sealed) = rest.split_at(OLD_IV_BYTES);
+    let password = password.ok_or(OtpError::NeedsPassword)?;
+    let mut key = Zeroizing::new([0u8; 32]);
+    pbkdf2_hmac::<Sha1>(password.as_bytes(), salt, OLD_ROUNDS, key.as_mut_slice());
+    let opened = open_cbc(&key, iv, sealed.to_vec())?;
+    from_json(&opened).map_err(|error| match error {
+        OtpError::Damaged => OtpError::WrongPassword,
+        error => error,
+    })
 }
 
 fn collect(backup: Backup) -> Result<Parsed, OtpError> {

@@ -101,7 +101,12 @@ fn time_codes_are_those_of_rfc_6238() {
 ///   no associated data, under the header `AUTHENTICATORPRO` with the salt and the nonce in front.
 /// - `andotp-locked.json.aes`: `crypto.pbkdf2Sync` with SHA-1, 150,000 rounds, 32 bytes, AES-256-GCM with no
 ///   associated data; 4 bytes of rounds, salt and nonce in front.
-const SAMPLES: [(&str, OtpSource, &[u8], Option<&str>); 17] = [
+/// - `bitwarden-locked.json`: `node` `crypto.argon2Sync('argon2id', …)` with 32 MiB, 6 passes, 4 lanes and the SHA-256
+///   of the text of the salt, both keys by hand with `crypto.createHmac` (one block of HKDF-Expand), then
+///   `aes-256-cbc` and HMAC-SHA256 over the IV and the sealed bytes.
+/// - `stratum-old-locked.stratum`: `crypto.pbkdf2Sync` with SHA-1, 64,000 rounds, 32 bytes, `aes-256-cbc`; the header
+///   `AuthenticatorPro`, the salt and the IV in front.
+const SAMPLES: [(&str, OtpSource, &[u8], Option<&str>); 19] = [
     (
         "google",
         OtpSource::GoogleAuthenticator,
@@ -160,6 +165,12 @@ const SAMPLES: [(&str, OtpSource, &[u8], Option<&str>); 17] = [
         None,
     ),
     (
+        "bitwarden, locked",
+        OtpSource::Bitwarden,
+        include_bytes!("exports/bitwarden-locked.json"),
+        Some(PASSWORD),
+    ),
+    (
         "stratum",
         OtpSource::Stratum,
         include_bytes!("exports/stratum.json"),
@@ -169,6 +180,12 @@ const SAMPLES: [(&str, OtpSource, &[u8], Option<&str>); 17] = [
         "stratum, locked",
         OtpSource::Stratum,
         include_bytes!("exports/stratum-locked.stratum"),
+        Some(PASSWORD),
+    ),
+    (
+        "stratum, the older locked file",
+        OtpSource::Stratum,
+        include_bytes!("exports/stratum-old-locked.stratum"),
         Some(PASSWORD),
     ),
     ("andotp", OtpSource::AndOtp, include_bytes!("exports/andotp.json"), None),

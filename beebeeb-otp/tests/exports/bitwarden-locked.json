@@ -1,0 +1,11 @@
+{
+  "encrypted": true,
+  "passwordProtected": true,
+  "salt": "W6bjdd1CuYjNCdmSP/cDQA==",
+  "kdfType": 1,
+  "kdfIterations": 6,
+  "kdfMemory": 32,
+  "kdfParallelism": 4,
+  "encKeyValidation_DO_NOT_EDIT": "2.GeyZcpEq3p9nvNGtLMRxpA==|b3bFAAg7Xo2jbQORm+KRibytbJQZMQdOYZfyIzkGvEp/moW9HMZsm663vi8GoFly|MnsrK9tVAjej2+lSJNatYQqZ7PoaBI07p/1BNtzp3gU=",
+  "data": "2.NJ3curFvVDzqIk+G/olRjQ==|gIvstVClMGDrUWR05JCrKJC8Z0pPr5FxLCVPhWa82izJiUxUGClXYHV1d7gJeHkoBuDbV7/p3GXHzRhqLzyXkMNWLxdxQurMocG2P8a8qAJYty8jf0m1fdj6a1gqQfXJopQmj9bfkh2YeL3+dEFQ6K4284Suo0ujGEiIokiL6WWb8q5bowoNKcAL/2nw5LuuzndmngSncogqnfheLWvmedowGXhkyYUYzl1kEXZZby4ybhdiLKj4jxHKTa90XNh1JuyJD8KQKfZ9i93ktMXwXz81CzwwmxLtiOkZkifeGbtzi1XveAMJMFzWXmn/3tN/5jTdux7+J4cH7Tk82U38w9aLASDE2JyL5aa8aC91W98Qjn2hJDiuI7ct+Ur+QIg9LyWL5M+r+7bbvHFmVAsL+UXwFo2gnzrISr3NbMYBQkCHtu9aBS1GZbH8/MtOmYSt4sVP338ZYODVdlieg4GUd6w5ZzY5dVbYByyuPvKd9NDBt7M5r/zD454TxXI1fu/Y7yGfFEhE4BORkaBpKRjzc3g03U/xFCcgS1hNFITlSAvIYwlg9ZeW+qOaXO6ccRzSbULUbY54hcMXZuwk9fEfAg+GLj29n9H8fcRQ2aOVWMuwzD4PvhcrK2xK9wUtJuQxgMplzem8AZC/LhB7sdEKbz48759KxswGKqOOQIF7ck/aM/alGkVF1UbMTBSe4wlN6XRirz5f8oFleK3YtoqwY6B2miyeWL7tMX12K9IL0bRC/D/xC5KZmyauR05LjhQdTSUW/VxHx19vY1PxGWyodKZxo8K4FzdnRkTq3qnlZ3l/knnbMSZKFr6/0v1eKSqU|hdTy48a0Ej3vBf2AiwvxqMZeWNkqc9j4PhVyADQRlXs="
+}

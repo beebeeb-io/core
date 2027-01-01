@@ -2,18 +2,27 @@
 //!
 //! In the JSON the codes are items whose `login.totp` holds an `otpauth://` link, a key in base32 or a `steam://`
 //! key; the item's `name` and `login.username` are the service and the account, and `folders` give the groups. An
-//! item without `login.totp` is a password and is passed over. An export that says `"encrypted": true` is not read
-//! here: `NotRecognized`.
+//! item without `login.totp` is a password and is passed over.
+//!
+//! An export with a password on it says `"encrypted": true` and `"passwordProtected": true`. The key is PBKDF2 with
+//! SHA-256 of the password and the text of `salt`, or Argon2id with the SHA-256 of that text; HKDF makes two keys of it,
+//! for AES-256-CBC and for HMAC-SHA256. Two texts are sealed with them: a short one that only tells whether the password
+//! is right, and in `data` the JSON as above. An export that is encrypted without a password is bound to the account it
+//! came from, and nothing else can open it: `NotRecognized`.
 //!
 //! In the CSV the first line names the columns; `name`, `login_totp`, `folder`, `favorite` and `login_username` are
 //! read. A row without `login_totp` is passed over, and the fields that are not read are checked and dropped.
 
 use std::collections::{HashMap, HashSet};
 
+use hkdf::Hkdf;
+use pbkdf2::pbkdf2_hmac;
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
-use super::aegis::{FoundCode, Text, contains, from_json, json_start, mentions};
+use super::aegis::{FoundCode, Text, argon2id, contains, from_base64, from_json, json_start, mentions};
+use super::cbc::open_cbc_checked;
 use super::{Parsed, ParsedCode, SkipReason, Skipped};
 use crate::OtpError;
 use crate::item::{MAX_RECORDS, clean_line};
@@ -30,11 +39,39 @@ const MAX_CSV_FIELDS: usize = 100_000;
 /// issuer, the period and the digits once more.
 const AUTHENTICATOR_COLUMNS: [&str; 6] = ["folder", "favorite", "type", "name", "login_uri", "login_totp"];
 const AUTHENTICATOR_WIDTH: usize = 9;
+/// `kdfType` of an export with a password on it.
+const KDF_PBKDF2: u32 = 0;
+const KDF_ARGON2ID: u32 = 1;
+/// AES-256-CBC with HMAC-SHA256: the number in front of a sealed text.
+const SEALED_KIND: &str = "2";
+/// More than Bitwarden lets anybody set, and low enough that a made-up file cannot keep a phone busy for hours.
+const MAX_PBKDF2_ROUNDS: u32 = 10_000_000;
+const MAX_ARGON2_ROUNDS: u32 = 20;
+const MAX_ARGON2_LANES: u32 = 16;
+/// The most that Bitwarden lets anybody set. A phone that says what it has can refuse less.
+const MAX_ARGON2_MIB: u32 = 1024;
+const MAX_SALT_BYTES: usize = 1024;
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct Envelope {
     encrypted: Text,
+}
+
+/// An export with a password on it.
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct Locked {
+    encrypted: Text,
+    password_protected: Text,
+    salt: Text,
+    kdf_type: Text,
+    kdf_iterations: Text,
+    kdf_memory: Text,
+    kdf_parallelism: Text,
+    #[serde(rename = "encKeyValidation_DO_NOT_EDIT")]
+    key_check: Text,
+    data: Text,
 }
 
 #[derive(Default, Deserialize)]
@@ -72,17 +109,115 @@ pub(super) fn sniff(bytes: &[u8]) -> bool {
     is_json(bytes) || sniff_csv(bytes)
 }
 
-pub(super) fn read(bytes: &[u8], _password: Option<&str>) -> Result<Parsed, OtpError> {
-    if is_json(bytes) {
-        read_json(bytes)
-    } else {
-        read_csv(bytes)
+pub(super) fn read(bytes: &[u8], password: Option<&str>) -> Result<Parsed, OtpError> {
+    if !is_json(bytes) {
+        return read_csv(bytes);
+    }
+    if mentions(bytes, "passwordProtected") {
+        let locked: Locked = from_json(bytes)?;
+        if locked.encrypted.is_true() && locked.password_protected.is_true() {
+            return read_json(&unlock(&locked, password)?);
+        }
+    }
+    read_json(bytes)
+}
+
+/// JSON with `encrypted`, and with `items` or the flag of a password. Also when the last part of it is cut off.
+fn is_json(bytes: &[u8]) -> bool {
+    json_start(bytes).starts_with(b"{")
+        && mentions(bytes, "encrypted")
+        && (mentions(bytes, "items") || mentions(bytes, "passwordProtected"))
+}
+
+/// The JSON inside an export with a password on it. What can be seen to be wrong without a password is said first.
+fn unlock(locked: &Locked, password: Option<&str>) -> Result<Zeroizing<Vec<u8>>, OtpError> {
+    let kdf = Kdf::read(locked)?;
+    let key_check = Sealed::read(locked.key_check.as_str())?;
+    let data = Sealed::read(locked.data.as_str())?;
+    let password = password.ok_or(OtpError::NeedsPassword)?;
+    let key = kdf.key(password.as_bytes(), locked.salt.as_str().as_bytes())?;
+    let stretched = Hkdf::<Sha256>::from_prk(key.as_slice()).map_err(|_| OtpError::Damaged)?;
+    let (mut open_key, mut mac_key) = (Zeroizing::new([0u8; 32]), Zeroizing::new([0u8; 32]));
+    for (name, half) in [("enc", &mut open_key), ("mac", &mut mac_key)] {
+        stretched
+            .expand(name.as_bytes(), half.as_mut_slice())
+            .map_err(|_| OtpError::Damaged)?;
+    }
+    key_check.open(&open_key, &mac_key)?;
+    // The password is right by now, so what does not open is damaged.
+    data.open(&open_key, &mac_key).map_err(|_| OtpError::Damaged)
+}
+
+/// How the key is made of the password, with numbers that a phone can count to.
+enum Kdf {
+    Pbkdf2 { rounds: u32 },
+    Argon2id { kib: u32, rounds: u32, lanes: u32 },
+}
+
+impl Kdf {
+    fn read(locked: &Locked) -> Result<Self, OtpError> {
+        let within = |number: &Text, most: u32| {
+            number
+                .number::<u32>()
+                .filter(|number| (1..=most).contains(number))
+                .ok_or(OtpError::Damaged)
+        };
+        if !(1..=MAX_SALT_BYTES).contains(&locked.salt.as_str().len()) {
+            return Err(OtpError::Damaged);
+        }
+        match locked.kdf_type.number() {
+            Some(KDF_PBKDF2) => Ok(Self::Pbkdf2 {
+                rounds: within(&locked.kdf_iterations, MAX_PBKDF2_ROUNDS)?,
+            }),
+            Some(KDF_ARGON2ID) => Ok(Self::Argon2id {
+                kib: within(&locked.kdf_memory, MAX_ARGON2_MIB)? * 1024,
+                rounds: within(&locked.kdf_iterations, MAX_ARGON2_ROUNDS)?,
+                lanes: within(&locked.kdf_parallelism, MAX_ARGON2_LANES)?,
+            }),
+            _ => Err(OtpError::Damaged),
+        }
+    }
+
+    /// The salt is the text as it stands in the file, not the bytes that its base64 stands for.
+    fn key(&self, password: &[u8], salt: &[u8]) -> Result<Zeroizing<[u8; 32]>, OtpError> {
+        match *self {
+            Self::Pbkdf2 { rounds } => {
+                let mut key = Zeroizing::new([0u8; 32]);
+                pbkdf2_hmac::<Sha256>(password, salt, rounds, key.as_mut_slice());
+                Ok(key)
+            }
+            Self::Argon2id { kib, rounds, lanes } => argon2id(password, &Sha256::digest(salt), kib, rounds, lanes),
+        }
     }
 }
 
-/// JSON with `items` and `encrypted`, also when the first part of it is cut off.
-fn is_json(bytes: &[u8]) -> bool {
-    json_start(bytes).starts_with(b"{") && mentions(bytes, "items") && mentions(bytes, "encrypted")
+/// A sealed text, `2.<iv>|<sealed>|<mac>` with the three parts in base64.
+struct Sealed {
+    iv: Vec<u8>,
+    sealed: Vec<u8>,
+    mac: Vec<u8>,
+}
+
+impl Sealed {
+    fn read(text: &str) -> Result<Self, OtpError> {
+        let (kind, parts) = text.split_once('.').ok_or(OtpError::Damaged)?;
+        let parts: Vec<&str> = parts.splitn(4, '|').collect();
+        let [iv, sealed, mac] = parts[..] else {
+            return Err(OtpError::Damaged);
+        };
+        if kind != SEALED_KIND {
+            return Err(OtpError::Damaged);
+        }
+        Ok(Self {
+            iv: from_base64(iv)?,
+            sealed: from_base64(sealed)?,
+            mac: from_base64(mac)?,
+        })
+    }
+
+    fn open(self, key: &[u8; 32], mac_key: &[u8; 32]) -> Result<Zeroizing<Vec<u8>>, OtpError> {
+        open_cbc_checked(key, mac_key, &self.iv, self.sealed, &self.mac)
+    }
 }
 
 /// The first line read as a header record: a column named `login_totp` makes it ours.

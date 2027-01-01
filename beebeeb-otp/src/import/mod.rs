@@ -5,6 +5,7 @@ mod aegis;
 mod andotp;
 mod apply;
 mod bitwarden;
+mod cbc;
 mod ente;
 mod freeotp;
 pub(crate) mod google;
