@@ -106,7 +106,7 @@ fn time_codes_are_those_of_rfc_6238() {
 ///   `aes-256-cbc` and HMAC-SHA256 over the IV and the sealed bytes.
 /// - `stratum-old-locked.stratum`: `crypto.pbkdf2Sync` with SHA-1, 64,000 rounds, 32 bytes, `aes-256-cbc`; the header
 ///   `AuthenticatorPro`, the salt and the IV in front.
-const SAMPLES: [(&str, OtpSource, &[u8], Option<&str>); 19] = [
+const SAMPLES: [(&str, OtpSource, &[u8], Option<&str>); 23] = [
     (
         "google",
         OtpSource::GoogleAuthenticator,
@@ -199,6 +199,30 @@ const SAMPLES: [(&str, OtpSource, &[u8], Option<&str>); 19] = [
         "freeotp",
         OtpSource::FreeOtp,
         include_bytes!("exports/freeotp.json"),
+        None,
+    ),
+    (
+        "apple passwords",
+        OtpSource::ApplePasswords,
+        include_bytes!("exports/apple-passwords.csv"),
+        None,
+    ),
+    (
+        "1password",
+        OtpSource::OnePassword,
+        include_bytes!("exports/1password.csv"),
+        None,
+    ),
+    (
+        "keepassxc",
+        OtpSource::KeePassXc,
+        include_bytes!("exports/keepassxc.csv"),
+        None,
+    ),
+    (
+        "lastpass",
+        OtpSource::LastPass,
+        include_bytes!("exports/lastpass.csv"),
         None,
     ),
 ];
@@ -343,6 +367,120 @@ fn a_password_that_is_cut_off_is_never_read() {
     let file = "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n\
         ,,login,GitHub,,,0,,bob,\"pa,,GEZDGNBV";
     assert!(matches!(read_file("", file.as_bytes(), None), Err(OtpError::Damaged)));
+}
+
+/// The name, the account and the folder of every code, and the names that were left out.
+fn overview(import: &OtpImport) -> (Vec<[String; 3]>, Vec<(String, OtpSkipReason)>) {
+    let folder = Folder::new();
+    let vault = OtpVault::open(&folder.vault(), &new_vault_key(), &new_device_id()).unwrap();
+    let rows = import.rows(&vault).into_iter();
+    (
+        rows.map(|row| [row.service, row.account, row.group.unwrap_or_default()])
+            .collect(),
+        import.skipped().into_iter().map(|row| (row.name, row.reason)).collect(),
+    )
+}
+
+/// The samples have a second row with a link where the password stands, and no code.
+#[test]
+fn a_password_manager_gives_its_folder_and_favourite_and_no_password() {
+    for (source, bytes, group, favorite) in [
+        (
+            OtpSource::ApplePasswords,
+            &include_bytes!("exports/apple-passwords.csv")[..],
+            "",
+            false,
+        ),
+        (
+            OtpSource::OnePassword,
+            &include_bytes!("exports/1password.csv")[..],
+            "",
+            true,
+        ),
+        (
+            OtpSource::KeePassXc,
+            &include_bytes!("exports/keepassxc.csv")[..],
+            "Code",
+            false,
+        ),
+        (
+            OtpSource::LastPass,
+            &include_bytes!("exports/lastpass.csv")[..],
+            "Work",
+            true,
+        ),
+    ] {
+        let import = read_file("", bytes, None).unwrap();
+        assert_eq!(import.source(), source);
+        let (rows, skipped) = overview(&import);
+        assert_eq!(
+            rows,
+            [["GitHub", "anna@example.com", group].map(str::to_owned)],
+            "{source:?}"
+        );
+        assert!(skipped.is_empty(), "{source:?}");
+
+        let folder = Folder::new();
+        let vault = OtpVault::open(&folder.vault(), &new_vault_key(), &new_device_id()).unwrap();
+        vault.import(&import, &all(&import, &vault), true).unwrap();
+        let item = &vault.snapshot().items[0];
+        assert_eq!(item.favorite, favorite, "{source:?}");
+        assert_eq!(item.note, "", "{source:?}");
+    }
+}
+
+/// Capitals, the order and a column more make no difference, and a code is a link or a bare key.
+#[test]
+fn the_columns_of_a_password_manager_stand_in_any_order() {
+    let file = format!(
+        "\u{feff}ARCHIVED,notes,OtpAuth,Password,Colour,Username,Title,Favorite,Url\r\n\
+         false,,{KEY},not-read,red,anna,First,false,\r\n\
+         true,,{KEY},not-read,red,bob,Old,false,\r\n\
+         true,,,not-read,red,carl,Old without a code,false,\r\n\
+         false,,no key!,not-read,red,dora,Broken,false,\r\n\r\n"
+    );
+    let import = read_file("", file.as_bytes(), None).unwrap();
+    assert_eq!(import.source(), OtpSource::OnePassword);
+    let (rows, skipped) = overview(&import);
+    assert_eq!(rows, [["First", "anna", ""].map(str::to_owned)]);
+    assert_eq!(
+        skipped,
+        [
+            ("Old".to_owned(), OtpSkipReason::DeletedThere),
+            ("Broken".to_owned(), OtpSkipReason::BadKey),
+        ]
+    );
+}
+
+#[test]
+fn the_group_of_keepassxc_is_the_last_name_of_its_path() {
+    let file = format!(
+        "Group,Title,Username,Password,URL,Notes,TOTP\n\
+         Root,One,,,,,{KEY}\nRoot/Work,Two,,,,,{KEY}\nRoot/Work/Servers,Three,,,,,{KEY}\n"
+    );
+    let (rows, _) = overview(&read_file("", file.as_bytes(), None).unwrap());
+    let expected = [["One", "", ""], ["Two", "", "Work"], ["Three", "", "Servers"]];
+    assert_eq!(rows, expected.map(|row| row.map(str::to_owned)));
+}
+
+/// A row with a field too few or too many could have its password in the place of the name.
+#[test]
+fn a_password_manager_without_codes_or_with_a_torn_row_gives_nothing() {
+    let header = "url,username,password,totp,extra,name,grouping,fav\n";
+    let read = |rows: &str| read_file("", format!("{header}{rows}").as_bytes(), None).err();
+    assert!(matches!(read(""), Some(OtpError::NothingFound)));
+    assert!(matches!(
+        read(",anna,not-read,,,Example Site,,0\n"),
+        Some(OtpError::NothingFound)
+    ));
+    for row in [
+        format!(",anna,not,read,{KEY},,Example Site,,0\n"),
+        format!(",anna,{KEY},,Example Site,,0\n"),
+        "https://example.com".to_owned(),
+        ",anna,\"not-read".to_owned(),
+    ] {
+        assert!(matches!(read(&row), Some(OtpError::Damaged)), "{row}");
+    }
 }
 
 /// The older file of Stratum has no check, but one that starts well was opened with the right password.

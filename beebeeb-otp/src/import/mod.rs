@@ -11,6 +11,7 @@ mod csv;
 mod ente;
 mod freeotp;
 pub(crate) mod google;
+mod password_csv;
 mod plain;
 mod proton;
 mod raivo;
@@ -47,6 +48,10 @@ pub enum Source {
     Stratum,
     AndOtp,
     FreeOtp,
+    ApplePasswords,
+    OnePassword,
+    KeePassXc,
+    LastPass,
 }
 
 /// The apps in the order of the import screen. The first seven are the rows above the heading "More apps"; the rest
@@ -61,6 +66,10 @@ pub fn sources() -> Vec<Source> {
         Source::PlainLinks,
         Source::BeebeebBackup,
         Source::Bitwarden,
+        Source::ApplePasswords,
+        Source::OnePassword,
+        Source::KeePassXc,
+        Source::LastPass,
         Source::Raivo,
         Source::Stratum,
         Source::AndOtp,
@@ -304,7 +313,7 @@ fn read_file_without_locked(bytes: &[u8], password: Option<&str>) -> Result<Opti
     type Sniff = fn(&[u8]) -> bool;
     type Read = fn(&[u8], Option<&str>) -> Result<Parsed, OtpError>;
     // The narrow ones first: Ente's list also is a list of links, and that is last.
-    const READERS: [(Source, Sniff, Read); 12] = [
+    const READERS: [(Source, Sniff, Read); 16] = [
         (Source::BeebeebBackup, backup::sniff, backup::read),
         (Source::Stratum, stratum::sniff, stratum::read),
         (Source::Aegis, aegis::sniff, aegis::read),
@@ -312,6 +321,26 @@ fn read_file_without_locked(bytes: &[u8], password: Option<&str>) -> Result<Opti
         (Source::Raivo, raivo::sniff, raivo::read),
         (Source::ProtonAuthenticator, proton::sniff, proton::read),
         (Source::Bitwarden, bitwarden::sniff, bitwarden::read),
+        (
+            Source::ApplePasswords,
+            |bytes| password_csv::sniff(bytes, Source::ApplePasswords),
+            |bytes, _| password_csv::read(bytes),
+        ),
+        (
+            Source::OnePassword,
+            |bytes| password_csv::sniff(bytes, Source::OnePassword),
+            |bytes, _| password_csv::read(bytes),
+        ),
+        (
+            Source::KeePassXc,
+            |bytes| password_csv::sniff(bytes, Source::KeePassXc),
+            |bytes, _| password_csv::read(bytes),
+        ),
+        (
+            Source::LastPass,
+            |bytes| password_csv::sniff(bytes, Source::LastPass),
+            |bytes, _| password_csv::read(bytes),
+        ),
         (Source::FreeOtp, freeotp::sniff, freeotp::read),
         (Source::AndOtp, andotp::sniff, andotp::read),
         (Source::GoogleAuthenticator, google::sniff, google::read),

@@ -1,0 +1,4 @@
+url,username,password,totp,extra,name,grouping,fav
+https://github.com/,anna@example.com,not-read,GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ,"Call Mark, or ""the office"".
+Ask for the spare key.",GitHub,Work,1
+https://example.com/,anna@example.com,otpauth://totp/Password:not-read?secret=JBSWY3DPEHPK3PXP,,,Example Site,,0

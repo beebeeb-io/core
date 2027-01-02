@@ -1,0 +1,4 @@
+"Group","Title","Username","Password","URL","Notes","TOTP","Icon","Last Modified","Created"
+"Root/Work/Code","GitHub","anna@example.com","not-read","https://github.com/","Call Mark, or ""the office"".
+Ask for the spare key.","otpauth://totp/GitHub:anna%40example.com?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=GitHub&algorithm=SHA1&digits=6&period=30","0","2026-11-02T09:14:05Z","2025-03-18T16:40:51Z"
+"Root","Example Site","anna@example.com","otpauth://totp/Password:not-read?secret=JBSWY3DPEHPK3PXP","https://example.com/","","","0","2026-11-02T09:15:22Z","2025-03-18T16:42:10Z"

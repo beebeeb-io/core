@@ -168,6 +168,10 @@ pub enum OtpSource {
     Stratum,
     AndOtp,
     FreeOtp,
+    ApplePasswords,
+    OnePassword,
+    KeePassXc,
+    LastPass,
 }
 
 impl From<otp::OtpSource> for OtpSource {
@@ -185,6 +189,10 @@ impl From<otp::OtpSource> for OtpSource {
             otp::OtpSource::Stratum => Self::Stratum,
             otp::OtpSource::AndOtp => Self::AndOtp,
             otp::OtpSource::FreeOtp => Self::FreeOtp,
+            otp::OtpSource::ApplePasswords => Self::ApplePasswords,
+            otp::OtpSource::OnePassword => Self::OnePassword,
+            otp::OtpSource::KeePassXc => Self::KeePassXc,
+            otp::OtpSource::LastPass => Self::LastPass,
         }
     }
 }
