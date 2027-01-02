@@ -481,14 +481,29 @@ fn the_columns_of_a_password_manager_stand_in_any_order() {
     let import = read_file("", file.as_bytes(), None).unwrap();
     assert_eq!(import.source(), OtpSource::OnePassword);
     let (rows, skipped) = overview(&import);
-    assert_eq!(rows, [["First", "anna", ""].map(str::to_owned)]);
-    assert_eq!(
-        skipped,
-        [
-            ("Old".to_owned(), OtpSkipReason::DeletedThere),
-            ("Broken".to_owned(), OtpSkipReason::BadKey),
-        ]
+    // An archived one comes along too.
+    let expected = [["First", "anna", ""], ["Old", "bob", ""]];
+    assert_eq!(rows, expected.map(|row| row.map(str::to_owned)));
+    assert_eq!(skipped, [("Broken".to_owned(), OtpSkipReason::BadKey)]);
+}
+
+#[test]
+fn apple_passwords_gives_a_title_without_the_username_behind_it() {
+    let file = format!(
+        "Title,URL,Username,Password,Notes,OTPAuth\n\
+         example.com (anna),,anna,not-read,,{KEY}\n\
+         Work (shared),,bob,not-read,,{KEY}\n\
+         (carl),,carl,not-read,,{KEY}\n\
+         No name (),,,not-read,,{KEY}\n"
     );
+    let (rows, _) = overview(&read_file("", file.as_bytes(), None).unwrap());
+    let expected = [
+        ["example.com", "anna", ""],
+        ["Work (shared)", "bob", ""],
+        ["(carl)", "carl", ""],
+        ["No name ()", "", ""],
+    ];
+    assert_eq!(rows, expected.map(|row| row.map(str::to_owned)));
 }
 
 #[test]

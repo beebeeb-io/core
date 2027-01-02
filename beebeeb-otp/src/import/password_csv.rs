@@ -4,9 +4,9 @@
 //! addresses are checked and dropped. A row without a code is passed over, and a row with more or fewer fields than the
 //! first line makes the file `Damaged`: its fields could stand in the wrong columns, with a password as a name.
 
-use super::bitwarden::{Entry, add_totp, skip};
+use super::bitwarden::{Entry, add_totp};
 use super::csv::{Csv, Field};
-use super::{Parsed, SkipReason, Source};
+use super::{Parsed, Source};
 use crate::OtpError;
 
 /// More columns than any of these exports has.
@@ -24,10 +24,10 @@ struct App {
     code: &'static str,
     folder: Option<&'static str>,
     favorite: Option<&'static str>,
-    archived: Option<&'static str>,
 }
 
-/// The first app that fits counts. 1Password has every column of Apple Passwords, so it stands before it.
+/// The first app that fits counts. 1Password has every column of Apple Passwords, so it stands before it. What is archived
+/// there comes along like any other code: one too many is better than one that is missed.
 static APPS: [App; 4] = [
     App {
         source: Source::OnePassword,
@@ -37,7 +37,6 @@ static APPS: [App; 4] = [
         code: "otpauth",
         folder: None,
         favorite: Some("favorite"),
-        archived: Some("archived"),
     },
     App {
         source: Source::ApplePasswords,
@@ -47,7 +46,6 @@ static APPS: [App; 4] = [
         code: "otpauth",
         folder: None,
         favorite: None,
-        archived: None,
     },
     App {
         source: Source::KeePassXc,
@@ -57,7 +55,6 @@ static APPS: [App; 4] = [
         code: "totp",
         folder: Some("group"),
         favorite: None,
-        archived: None,
     },
     App {
         source: Source::LastPass,
@@ -67,7 +64,6 @@ static APPS: [App; 4] = [
         code: "totp",
         folder: Some("grouping"),
         favorite: Some("fav"),
-        archived: None,
     },
 ];
 
@@ -124,7 +120,6 @@ struct Columns {
     code: usize,
     folder: Option<usize>,
     favorite: Option<usize>,
-    archived: Option<usize>,
 }
 
 impl Columns {
@@ -136,13 +131,11 @@ impl Columns {
             code: find(app.code).ok_or(OtpError::Damaged)?,
             folder: app.folder.and_then(find),
             favorite: app.favorite.and_then(find),
-            archived: app.archived.and_then(find),
         })
     }
 
     fn wanted(&self, index: usize) -> bool {
-        [self.service, self.account, self.code].contains(&index)
-            || [self.folder, self.favorite, self.archived].contains(&Some(index))
+        [self.service, self.account, self.code].contains(&index) || [self.folder, self.favorite].contains(&Some(index))
     }
 
     fn add(&self, record: &[Field<'_>], source: Source, parsed: &mut Parsed) -> Result<(), OtpError> {
@@ -151,10 +144,9 @@ impl Columns {
         if code.is_empty() {
             return Ok(());
         }
-        let (service, account) = (text(Some(self.service)), text(Some(self.account)));
-        if is_yes(text(self.archived)) {
-            let name = if service.trim().is_empty() { account } else { service };
-            return skip(parsed, name, SkipReason::DeletedThere);
+        let (mut service, account) = (text(Some(self.service)), text(Some(self.account)));
+        if source == Source::ApplePasswords {
+            service = without_account(service, account);
         }
         let group = folder_name(text(self.folder), source).map(str::to_owned);
         parsed.group_order.extend(group.clone());
@@ -165,6 +157,21 @@ impl Columns {
             group,
         };
         add_totp(parsed, entry, code)
+    }
+}
+
+/// Apple Passwords can write the username behind the title, `example.com (anna)`. It has a place of its own here.
+fn without_account<'a>(title: &'a str, account: &str) -> &'a str {
+    let name = title
+        .trim_end()
+        .strip_suffix(')')
+        .and_then(|rest| rest.strip_suffix(account.trim()))
+        .and_then(|rest| rest.strip_suffix('('))
+        .map_or("", str::trim_end);
+    if account.trim().is_empty() || name.is_empty() {
+        title
+    } else {
+        name
     }
 }
 
