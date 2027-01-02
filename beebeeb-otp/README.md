@@ -30,8 +30,9 @@ struct OtpDetails { service: String, account: String, note: String, group_id: Op
 
 struct OtpItem {
     id: String, service: String, account: String, note: String,
-    letter: String,              // one letter for the tile, never empty
-    tone: u8,                    // 1 to 8, the colour of the tile; the same on every phone
+    letter: String,              // what stands on the tile: the chosen letter or emoji, else the letter of the name; never empty
+    tone: u8,                    // 1 to 8, the colour of the tile: the chosen one, else that of the name; the same on every phone
+    tile: OtpTile,               // only what was chosen
     favorite: bool, group_id: Option<String>,
     options: OtpOptions,
     sites: Vec<String>,          // where AutoFill used it, for the suggestion next time
@@ -40,6 +41,9 @@ struct OtpItem {
     earlier: Vec<OtpEarlier>,    // text the other phone changed at the same moment; newest first, at most 5
     is_beebeeb_account: bool,    // this is the code of a Beebeeb account
 }
+struct OtpTile { letter: Option<String>, tone: Option<u8> }
+    // letter: one character as a person sees it. The app cuts the text to one, core does not; at most 32 bytes. tone: 1 to 8, another number
+    // counts as not chosen. A version without this keeps the choice as it came and shows the letter and colour of the name.
 enum OtpTextField { Service, Account, Note }
 struct OtpEarlier { field: OtpTextField, text: String, at_ms: i64 }
 struct OtpGroup { id: String, name: String, count: u32 }                            // count: codes in it, without the Trash
@@ -69,8 +73,9 @@ fn otp_start_over(path: String, key: Vec<u8>, device_id: String, keep_old: bool)
     // For a backup file: only after otp_read_file accepted its password.
 
 enum OtpSource { GoogleAuthenticator, Aegis, TwoFas, EnteAuth, Raivo, PlainLinks, BeebeebBackup,
-                 ProtonAuthenticator, Bitwarden, Stratum, AndOtp, FreeOtp }
-    // otp_import_sources: twelve rows, the first seven above the heading "More apps". A file of any of them is recognised at every row,
+                 ProtonAuthenticator, Bitwarden, Stratum, AndOtp, FreeOtp,
+                 ApplePasswords, OnePassword, KeePassXc, LastPass }
+    // otp_import_sources: sixteen rows, the first seven above the heading "More apps". A file of any of them is recognised at every row,
     // and source() tells which one it was.
 struct OtpPasswordCheck { ok: bool, strength: u8 /* 0 to 4 */, min_length: u32 }
 ```
@@ -149,10 +154,15 @@ object OtpVault {
     fn next_counter_code(id: String) -> Result<OtpCode, OtpError>   // Hotp: saves the new counter first, then answers; valid_until_ms is 0
     fn setup_key(id: String) -> Result<OtpSetupKey, OtpError>       // to show, only after the person proved who they are
 
+    fn export_links() -> Result<Vec<u8>, OtpError>                  // every code outside the Trash as an otpauth link, one a line, in the order of
+        // the list; not locked, so only after the person proved who they are. NothingFound without codes
+
     fn add(code: Arc<OtpNewCode>, details: OtpDetails, even_if_known: bool) -> Result<String, OtpError>   // AlreadyHere { id } otherwise,
         // also when it is in the Trash: the id is then in `trash`, offer `restore`
     fn edit(id: String, details: OtpDetails) -> Result<(), OtpError>
     fn set_favorite(id: String, on: bool) -> Result<(), OtpError>
+    fn set_tile(id: String, tile: OtpTile) -> Result<(), OtpError>                // both None: those of the name again; Internal for a letter of
+        // more than 32 bytes or with a control character, and nothing changes
     fn move_item(id: String, after: Option<String>) -> Result<(), OtpError>       // None: to the top of its part
     fn remember_site(id: String, site: String) -> Result<(), OtpError>            // AutoFill: a host name, lower case
     fn use_earlier(id: String, earlier: OtpEarlier) -> Result<(), OtpError>       // puts this text back in its field, takes only this one off the list
@@ -336,7 +346,7 @@ have not seen for their own and lose it. So the id is kept where no backup and n
 - A field a newer version of the app wrote is kept, also when an older version changes the record. That only works at the top level of a record: a
   newer version never puts a new field inside `options`, `text_times` or `earlier`.
 - A record in a form this version cannot read stays as it is, here and on the account. When this phone could read it before, the code stays on the list
-  in the last form it could read and keeps making codes, a counter code too. `edit`, `set_favorite`, `move_item`, `set_group`, `use_earlier`,
+  in the last form it could read and keeps making codes, a counter code too. `edit`, `set_favorite`, `set_tile`, `move_item`, `set_group`, `use_earlier`,
   `clear_earlier` and `move_to_trash` answer `NewerVersion` for it, until the app is updated; so do `rename_group` and `move_group` for a group.
   With several ids nothing changes when one of them is such a code. A record it never could read is not shown, but does go along in a backup file.
 - What nobody changes here keeps the exact bytes it came with, in the vault file too. So two versions of the app that write their JSON in another way

@@ -231,6 +231,9 @@ impl OtpVault {
 
     /// Every code outside the Trash as its `otpauth://` link, one on each line in the order of the list, for another
     /// app to read. The keys are in it as they are. `NothingFound` without codes.
+    ///
+    /// The counter of a counter code is the one of its next code, as in `setup_key`. Our own import reads a list as that
+    /// of another app and goes one further, so a code that was used is never given again.
     pub fn export_links(&self) -> Result<Zeroizing<Vec<u8>>, OtpError> {
         self.look(|data| {
             let links: Vec<_> = data

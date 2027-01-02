@@ -704,7 +704,8 @@ fn the_list_of_links_is_read_back_with_every_field() {
         kind: OtpKind::Hotp { counter: 7 },
         ..OtpOptions::default()
     };
-    let codes = [
+    let (long_service, long_account) = ("é".repeat(300), "a".repeat(300));
+    let codes: [(&str, OtpOptions, &str, &str, bool); 6] = [
         (KEY, OtpOptions::default(), "Smith, Jones & Co", "anna, work", false),
         (
             "JBSWY3DPEHPK3PXP",
@@ -721,6 +722,8 @@ fn the_list_of_links_is_read_back_with_every_field() {
             true,
         ),
         ("NBSWY3DPFQQHO33S", counter, "Door: back", "", false),
+        // Both names as long as they can be.
+        ("KRUGS4ZANFZSAYJA", OtpOptions::default(), &long_service, &long_account, false),
         ("ORSXG5BAONSWG4TF", OtpOptions::default(), "Thrown away", "anna", false),
     ];
     let mut ids = Vec::new();
@@ -757,7 +760,12 @@ fn the_list_of_links_is_read_back_with_every_field() {
     for (before, after) in before.iter().zip(&after) {
         assert_eq!(after.service, before.service);
         assert_eq!(after.account, before.account);
-        assert_eq!(after.options.kind, before.options.kind);
+        // The list of another app holds the counter of the code it showed last: a list is read one further.
+        let kind = match before.options.kind {
+            OtpKind::Hotp { counter } => OtpKind::Hotp { counter: counter + 1 },
+            kind @ OtpKind::Totp { .. } => kind,
+        };
+        assert_eq!(after.options.kind, kind);
         assert_eq!(after.options.algorithm, before.options.algorithm);
         assert_eq!(after.options.digits, before.options.digits);
         let key = vault.setup_key(&before.id).unwrap().key;

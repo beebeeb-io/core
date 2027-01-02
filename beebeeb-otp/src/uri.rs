@@ -6,7 +6,7 @@ use crate::OtpError;
 use crate::base32;
 use crate::code::{MAX_DIGITS, MAX_PERIOD_SECS, MIN_DIGITS};
 use crate::import::SkipReason;
-use crate::item::{OtpAlgorithm, OtpKind, OtpOptions, clean_line};
+use crate::item::{OtpAlgorithm, OtpKind, OtpOptions, clean_label, clean_line};
 
 const SCHEME: &str = "otpauth://";
 /// A link longer than this is not one.
@@ -159,12 +159,12 @@ pub(crate) fn read(link: &str) -> Result<Link, LinkFailure> {
 /// Issuer and account. The parameter goes before the label; a label that starts with another name than the issuer
 /// (a company at Microsoft, for example) stays whole as the account, so that nothing is lost.
 fn names(label: &str, issuer: Option<&str>) -> (String, String) {
-    let label = clean_line(label);
+    let label = clean_label(label);
     let issuer = clean_line(issuer.unwrap_or_default());
     if issuer.is_empty() {
         return match label.split_once(':') {
             Some((service, account)) => (clean_line(service), clean_line(account)),
-            None => (String::new(), label),
+            None => (String::new(), clean_line(&label)),
         };
     }
     if label.to_lowercase() == issuer.to_lowercase() {
@@ -179,7 +179,7 @@ fn names(label: &str, issuer: Option<&str>) -> (String, String) {
     // "Name : account" where the name only differs in the spaces around it, or an empty name.
     let account = account.unwrap_or_else(|| match label.split_once(':') {
         Some((start, rest)) if start.trim().is_empty() => clean_line(rest),
-        _ => label.clone(),
+        _ => clean_line(&label),
     });
     (issuer, account)
 }

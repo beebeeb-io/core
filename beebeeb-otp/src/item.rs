@@ -1183,6 +1183,11 @@ pub fn clean_line(text: &str) -> String {
     clean(text, MAX_NAME_CHARS, false)
 }
 
+/// As `clean_line`, with room for two names and the colon between them, as in the label of a link.
+pub(crate) fn clean_label(text: &str) -> String {
+    clean(text, 2 * MAX_NAME_CHARS + 1, false)
+}
+
 /// As `clean_line`, with line breaks.
 pub fn clean_note(text: &str) -> String {
     clean(text, MAX_NOTE_CHARS, true)

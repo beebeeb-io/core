@@ -1018,8 +1018,8 @@ WASM export.
 | `OtpScan::new`, `feed` | The camera: one code, or a long export in parts. |
 | `otp_import_sources`, `otp_read_file`, `OtpImport::source`, `rows`, `skipped` | The files of other apps and our own backup file. |
 | `OtpVault::open`, `otp_start_over`, `refresh`, `snapshot` | The encrypted file on the phone. |
-| `OtpVault::codes_at`, `code_at`, `next_counter_code`, `setup_key` | Codes, and the setup key to show. |
-| `OtpVault::add`, `edit`, `set_favorite`, `move_item`, `remember_site`, `use_earlier`, `clear_earlier`, `import` | Changing codes. |
+| `OtpVault::codes_at`, `code_at`, `next_counter_code`, `setup_key`, `export_links` | Codes, the setup key to show, and all codes as links for another app. |
+| `OtpVault::add`, `edit`, `set_favorite`, `set_tile`, `move_item`, `remember_site`, `use_earlier`, `clear_earlier`, `import` | Changing codes. |
 | `OtpVault::add_group`, `rename_group`, `move_group`, `delete_group`, `set_group` | Groups. |
 | `OtpVault::move_to_trash`, `restore`, `delete_forever`, `empty_trash`, `clean_trash`, `erase_all` | The Trash, and everything on this phone. |
 | `OtpVault::make_backup`, `backup_saved`, `backup_state`, `account_risk` | The backup file. |

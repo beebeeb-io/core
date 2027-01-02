@@ -87,7 +87,9 @@ impl<'a> Csv<'a> {
         let bytes: &'a [u8] = self.bytes;
         if bytes.get(self.at) == Some(&b'"') {
             self.at += 1;
-            let mut text = Zeroizing::new(Vec::new());
+            // The full size up front: a vector that grows leaves copies of a key behind.
+            let size = if keep { quoted_len(bytes, self.at) } else { 0 };
+            let mut text = Zeroizing::new(Vec::with_capacity(size));
             loop {
                 let Some(&byte) = bytes.get(self.at) else {
                     return Err(OtpError::Damaged);
@@ -115,8 +117,7 @@ impl<'a> Csv<'a> {
             return match String::from_utf8(std::mem::take(&mut *text)) {
                 Ok(value) => Ok(Field::Owned(Zeroizing::new(value))),
                 Err(error) => {
-                    let mut bytes = error.into_bytes();
-                    bytes.fill(0);
+                    drop(Zeroizing::new(error.into_bytes()));
                     Err(OtpError::Damaged)
                 }
             };
@@ -136,4 +137,19 @@ impl<'a> Csv<'a> {
         let text = std::str::from_utf8(slice).map_err(|_| OtpError::Damaged)?;
         Ok(Field::Borrowed(text))
     }
+}
+
+/// The bytes from `start` to the quote that closes the field, doubled quotes counted as two.
+fn quoted_len(bytes: &[u8], start: usize) -> usize {
+    let mut at = start;
+    while let Some(&byte) = bytes.get(at) {
+        if byte == b'"' {
+            if bytes.get(at + 1) != Some(&b'"') {
+                break;
+            }
+            at += 1;
+        }
+        at += 1;
+    }
+    at - start
 }

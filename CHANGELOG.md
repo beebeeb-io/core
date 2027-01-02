@@ -73,6 +73,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `beebeeb-otp`: reads the codes in the CSV of Apple Passwords, 1Password, KeePassXC and LastPass, and nothing else of those files, and the export of LastPass Authenticator: `Source` and uniffi `OtpSource` have `ApplePasswords`, `OnePassword`, `KeePassXc` and `LastPass`, and `sources()` lists sixteen apps. `OtpVault::export_links` gives all codes outside the Trash as `otpauth://` links. `OtpVault::set_tile`, `OtpTile` and `OtpItem.tile` keep a letter or an emoji and a colour the person chose for a code.
+- `auth_flow::step_up`: `StepUpPurpose::AccountRequest { request_id }` and uniffi `StepUpFlow::for_account_request` prove one sign-in request that gets no key. `from_parts` refuses `device_approval` by name alone.
 - `beebeeb-otp`: `Source` and uniffi `OtpSource` have the five more sources `ProtonAuthenticator`, `Bitwarden`, `Stratum`, `AndOtp` and `FreeOtp` for the exports of those apps; `sources()` lists all twelve, the first seven for above the heading "More apps", and a file of any of them is recognised at every row.
 - `beebeeb-otp`: reads the exports of Bitwarden with a password on them and the older locked file of Stratum (`AuthenticatorPro`), and names with a comma or a quote in the CSV of Bitwarden Authenticator. A row of that CSV that is cut off is skipped with `BadKey`.
 - `beebeeb-otp`: reads the one-time codes a person keeps in Beebeeb Pass, to see and copy: `OtpVault::pass_run` with `OtpPassRun`, `OtpPassStep` and `OtpPassOutcome`, `OtpVault::forget_pass`, and `from_pass` and `pass_user_id` on `OtpSnapshot`; the same in uniffi behind `otp`.
