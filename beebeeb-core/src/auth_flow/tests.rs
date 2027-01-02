@@ -236,6 +236,34 @@ fn step_up_binds_the_device_approval_purpose_and_code() {
 }
 
 #[test]
+fn step_up_binds_the_request_without_a_key() {
+    const ID: &str = "7d0c2f4e-5b1a-4c3d-9e8f-0a1b2c3d4e5f";
+    let (body, consumer) = drive_step_up(StepUpPurpose::AccountRequest {
+        request_id: format!(" {} ", ID.to_uppercase()),
+    });
+    assert_eq!(
+        body,
+        json!({
+            "client_message": body["client_message"],
+            "server_state": body["server_state"],
+            "purpose": "device_approval",
+            "request_id": ID,
+        })
+    );
+    assert!(body["client_message"].is_string() && body["server_state"].is_string());
+    assert_eq!(consumer.confirm_token.as_deref().map(String::as_str), Some("ct-1"));
+}
+
+#[test]
+fn step_up_refuses_an_empty_or_odd_request_id() {
+    for odd in ["", "  ", "K7QM-4WTD", "../approve", "7d0c2f4e-5b1a-4c3d-9e8f"] {
+        let purpose = StepUpPurpose::AccountRequest { request_id: odd.into() };
+        let err = StepUp::start(PASSWORD, purpose).err();
+        assert_eq!(err.map(|e| e.code()), Some("invalid_input"), "{odd:?}");
+    }
+}
+
+#[test]
 fn step_up_never_falls_back_to_a_plaintext_password() {
     let (mut flow, _) = StepUp::start(PASSWORD, StepUpPurpose::Generic).unwrap();
     let err = flow
@@ -494,6 +522,12 @@ fn a_cli_code_never_silently_replaces_another_purpose() {
         P::from_parts(s("cli_device_approval"), None).unwrap_err().code(),
         "invalid_input"
     );
+    for code in [None, s("K7QM-4WTD")] {
+        assert_eq!(
+            P::from_parts(s("device_approval"), code).unwrap_err().code(),
+            "invalid_input"
+        );
+    }
 }
 
 /// A request under review, looked up on the approving device.

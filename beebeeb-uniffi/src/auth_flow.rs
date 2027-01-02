@@ -210,6 +210,17 @@ pub struct StepUpFlow {
     token: Mutex<Option<ConfirmToken>>,
 }
 
+impl StepUpFlow {
+    fn begin(password: &str, purpose: af::step_up::StepUpPurpose) -> Result<Arc<Self>, AuthFlowFfiError> {
+        let (flow, first) = af::step_up::StepUp::start(password.as_bytes(), purpose)?;
+        Ok(Arc::new(Self {
+            flow: Mutex::new(Some(flow)),
+            first: Mutex::new(Some(first)),
+            token: Mutex::new(None),
+        }))
+    }
+}
+
 #[uniffi::export]
 impl StepUpFlow {
     /// `purpose` empty: the generic grant; `cli_code` set: a device approval for that code. A
@@ -221,13 +232,16 @@ impl StepUpFlow {
         cli_code: Option<String>,
     ) -> Result<Arc<Self>, AuthFlowFfiError> {
         let password = zeroize::Zeroizing::new(password);
-        let purpose = af::step_up::StepUpPurpose::from_parts(purpose, cli_code)?;
-        let (flow, first) = af::step_up::StepUp::start(password.as_bytes(), purpose)?;
-        Ok(Arc::new(Self {
-            flow: Mutex::new(Some(flow)),
-            first: Mutex::new(Some(first)),
-            token: Mutex::new(None),
-        }))
+        Self::begin(&password, af::step_up::StepUpPurpose::from_parts(purpose, cli_code)?)
+    }
+
+    /// The proof for one sign-in request that gets no key. The token is good for that request alone:
+    /// `take_confirm_token` gives it for `approve_without_key`. An id that is no request id is refused
+    /// (`invalid_input`).
+    #[uniffi::constructor]
+    pub fn for_account_request(password: String, request_id: String) -> Result<Arc<Self>, AuthFlowFfiError> {
+        let password = zeroize::Zeroizing::new(password);
+        Self::begin(&password, af::step_up::StepUpPurpose::AccountRequest { request_id })
     }
 
     pub fn start(&self) -> Result<AuthHttpRequest, AuthFlowFfiError> {
