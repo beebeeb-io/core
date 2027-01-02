@@ -60,6 +60,13 @@ impl OtpVault {
         Ok(self.inner.setup_key(&id)?.into())
     }
 
+    /// Every code outside the Trash as a list of `otpauth://` links, for another app. The list is not locked and holds
+    /// the keys: call it only after the person proved who they are.
+    pub fn export_links(&self) -> Result<Vec<u8>, OtpError> {
+        // Moved out, not copied.
+        Ok(std::mem::take(&mut *self.inner.export_links()?))
+    }
+
     // ── Changing codes ───────────────────────────────────────────────────────
 
     /// The id of the new code. `AlreadyHere` when it is on the list, unless `even_if_known`.

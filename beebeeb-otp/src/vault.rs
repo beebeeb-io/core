@@ -229,6 +229,32 @@ impl OtpVault {
         })?
     }
 
+    /// Every code outside the Trash as its `otpauth://` link, one on each line in the order of the list, for another
+    /// app to read. The keys are in it as they are. `NothingFound` without codes.
+    pub fn export_links(&self) -> Result<Zeroizing<Vec<u8>>, OtpError> {
+        self.look(|data| {
+            let links: Vec<_> = data
+                .listed()
+                .into_iter()
+                .map(|item| {
+                    let body = &item.body;
+                    uri::write(&body.service, &body.account, &body.options, body.secret.bytes())
+                })
+                .collect();
+            if links.is_empty() {
+                return Err(OtpError::NothingFound);
+            }
+            // Large enough for all lines, so that the text with the keys never moves.
+            let size = links.iter().map(|link| link.len() + 1).sum();
+            let mut list = Zeroizing::new(Vec::with_capacity(size));
+            for link in &links {
+                list.extend_from_slice(link.as_bytes());
+                list.push(b'\n');
+            }
+            Ok(list)
+        })?
+    }
+
     /// `account_email` is the account that is signed in here. The address of an account can change and the text of its
     /// code does not, so a Beebeeb code with another address is of somebody else only when another one in here carries
     /// the address that is signed in. One without an address always counts as the person's own.

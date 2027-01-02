@@ -464,3 +464,79 @@ fn the_vault_and_a_backup_file_give_back_what_went_in() {
     assert_eq!(services, ["Bank", "GitHub"]);
     assert_eq!(vault.next_counter_code(&bank).unwrap().code, "359152");
 }
+
+#[test]
+fn the_list_of_links_is_read_back_with_every_field() {
+    let folder = Folder::new();
+    let vault = OtpVault::open(&folder.vault(), &new_vault_key(), &new_device_id()).unwrap();
+    assert!(matches!(vault.export_links(), Err(OtpError::NothingFound)));
+
+    let time = |period_secs, algorithm, digits| OtpOptions {
+        kind: OtpKind::Totp { period_secs },
+        algorithm,
+        digits,
+    };
+    let counter = OtpOptions {
+        kind: OtpKind::Hotp { counter: 7 },
+        ..OtpOptions::default()
+    };
+    let codes = [
+        (KEY, OtpOptions::default(), "Smith, Jones & Co", "anna, work", false),
+        (
+            "JBSWY3DPEHPK3PXP",
+            time(60, OtpAlgorithm::Sha256, 8),
+            "Bank: savings",
+            "anna: joint",
+            false,
+        ),
+        (
+            "MFRGGZDFMZTWQ2LK",
+            time(15, OtpAlgorithm::Sha512, 7),
+            "Bees 🐝",
+            "🐝 anna+bees@example.com",
+            true,
+        ),
+        ("NBSWY3DPFQQHO33S", counter, "Door: back", "", false),
+        ("ORSXG5BAONSWG4TF", OtpOptions::default(), "Thrown away", "anna", false),
+    ];
+    let mut ids = Vec::new();
+    for (key, options, service, account, favorite) in codes {
+        let code = OtpNewCode::from_key(key, options).unwrap();
+        let details = OtpDetails {
+            service: service.to_owned(),
+            account: account.to_owned(),
+            favorite,
+            ..OtpDetails::default()
+        };
+        ids.push(vault.add(&code, &details, false).unwrap());
+    }
+    let thrown_away = ids.pop().unwrap();
+    vault.move_to_trash(std::slice::from_ref(&thrown_away)).unwrap();
+
+    let list = vault.export_links().unwrap();
+    assert_eq!(list.last(), Some(&b'\n'));
+    assert_eq!(list.iter().filter(|&&byte| byte == b'\n').count(), ids.len());
+
+    let phone = Folder::new();
+    let other = OtpVault::open(&phone.vault(), &new_vault_key(), &new_device_id()).unwrap();
+    let import = read_file("", &list, None).unwrap();
+    assert_eq!(import.source(), OtpSource::PlainLinks);
+    assert!(import.skipped().is_empty());
+    let added = other.import(&import, &all(&import, &other), false).unwrap().added;
+    assert_eq!(added as usize, ids.len());
+
+    let before = vault.snapshot().items;
+    let after = other.snapshot().items;
+    assert_eq!(after.len(), before.len());
+    // The favourite stands first in the list, so also first in the file.
+    assert_eq!(before[0].service, "Bees 🐝");
+    for (before, after) in before.iter().zip(&after) {
+        assert_eq!(after.service, before.service);
+        assert_eq!(after.account, before.account);
+        assert_eq!(after.options.kind, before.options.kind);
+        assert_eq!(after.options.algorithm, before.options.algorithm);
+        assert_eq!(after.options.digits, before.options.digits);
+        let key = vault.setup_key(&before.id).unwrap().key;
+        assert_eq!(other.setup_key(&after.id).unwrap().key, key);
+    }
+}
