@@ -723,7 +723,13 @@ fn the_list_of_links_is_read_back_with_every_field() {
         ),
         ("NBSWY3DPFQQHO33S", counter, "Door: back", "", false),
         // Both names as long as they can be.
-        ("KRUGS4ZANFZSAYJA", OtpOptions::default(), &long_service, &long_account, false),
+        (
+            "KRUGS4ZANFZSAYJA",
+            OtpOptions::default(),
+            &long_service,
+            &long_account,
+            false,
+        ),
         ("ORSXG5BAONSWG4TF", OtpOptions::default(), "Thrown away", "anna", false),
     ];
     let mut ids = Vec::new();
