@@ -5,7 +5,7 @@ use std::sync::Arc;
 use beebeeb_otp::{backup, vault};
 
 use super::import::{OtpImport, OtpImportReport, OtpNewCode};
-use super::types::{OtpCode, OtpDetails, OtpEarlier, OtpError, OtpSnapshot, list};
+use super::types::{OtpCode, OtpDetails, OtpEarlier, OtpError, OtpSnapshot, OtpTile, list};
 use crate::{SecretBytes, SecretString};
 
 /// The open vault. Every call blocks; call from a background thread.
@@ -80,6 +80,12 @@ impl OtpVault {
 
     pub fn set_favorite(&self, id: String, on: bool) -> Result<(), OtpError> {
         Ok(self.inner.set_favorite(&id, on)?)
+    }
+
+    /// The letter and the colour of the tile; both nil gives those of the name back. A letter of more than 32 bytes or
+    /// with a control character is refused with `Internal`, and nothing changes.
+    pub fn set_tile(&self, id: String, tile: OtpTile) -> Result<(), OtpError> {
+        Ok(self.inner.set_tile(&id, &tile.into())?)
     }
 
     /// `after` nil: to the top of its part.

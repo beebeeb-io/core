@@ -30,7 +30,7 @@ pub use import::{
 };
 pub use item::{
     OtpAlgorithm, OtpCode, OtpDetails, OtpEarlier, OtpGroup, OtpItem, OtpKind, OtpOptions, OtpSnapshot, OtpSyncOutcome,
-    OtpSyncReport, OtpSyncState, OtpTextField,
+    OtpSyncReport, OtpSyncState, OtpTextField, OtpTile,
 };
 pub use new_code::OtpNewCode;
 pub use pass::{OtpPassOutcome, OtpPassRun, OtpPassStep};

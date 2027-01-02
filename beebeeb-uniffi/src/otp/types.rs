@@ -204,16 +204,45 @@ impl From<OtpDetails> for otp::OtpDetails {
     }
 }
 
+/// What somebody chose for the tile of a code. Nothing chosen: the letter and the colour of the name.
+#[derive(uniffi::Record)]
+pub struct OtpTile {
+    /// One character as a person sees it, a letter or an emoji: cut the text before handing it over. At most 32 bytes.
+    pub letter: Option<String>,
+    /// 1 to 8; another number counts as not chosen.
+    pub tone: Option<u8>,
+}
+
+impl From<otp::OtpTile> for OtpTile {
+    fn from(tile: otp::OtpTile) -> Self {
+        Self {
+            letter: tile.letter,
+            tone: tile.tone,
+        }
+    }
+}
+
+impl From<OtpTile> for otp::OtpTile {
+    fn from(tile: OtpTile) -> Self {
+        Self {
+            letter: tile.letter,
+            tone: tile.tone,
+        }
+    }
+}
+
 #[derive(uniffi::Record)]
 pub struct OtpItem {
     pub id: String,
     pub service: String,
     pub account: String,
     pub note: String,
-    /// One letter for the tile, never empty.
+    /// What stands on the tile: the chosen letter or emoji, else the letter of the name. Never empty.
     pub letter: String,
-    /// 1 to 8, the colour of the tile; the same on every phone.
+    /// 1 to 8, the colour of the tile: the chosen one, else that of the name. The same on every phone.
     pub tone: u8,
+    /// Only what was chosen, for the screen where it is chosen.
+    pub tile: OtpTile,
     pub favorite: bool,
     pub group_id: Option<String>,
     pub options: OtpOptions,
@@ -237,6 +266,7 @@ impl From<otp::OtpItem> for OtpItem {
             note: item.note,
             letter: item.letter,
             tone: item.tone,
+            tile: item.tile.into(),
             favorite: item.favorite,
             group_id: item.group_id,
             options: item.options.into(),

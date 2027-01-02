@@ -28,6 +28,12 @@ pub const MAX_NAME_CHARS: usize = 300;
 pub const MAX_NOTE_CHARS: usize = 2_000;
 pub const MAX_SITES: usize = 20;
 pub const MAX_EARLIER: usize = 5;
+/// Bytes in the letter somebody chose for a tile: an emoji of several parts is one character to a person.
+pub const MAX_LETTER_BYTES: usize = 32;
+/// The colours of a tile are 1 to this.
+const TONES: u8 = 8;
+/// Where the chosen tile stands in `ItemBody::extra`.
+const TILE: &str = "tile";
 
 // ---- What the apps see ----
 
@@ -129,14 +135,66 @@ impl OtpDetails {
     }
 }
 
+/// What somebody chose for the tile of a code. Nothing chosen: the letter and the colour of the name.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct OtpTile {
+    /// One character as a person sees it, a letter or an emoji.
+    pub letter: Option<String>,
+    /// 1 to 8.
+    pub tone: Option<u8>,
+}
+
+impl OtpTile {
+    /// The same choice without spaces and characters that are not seen. An empty letter and a tone that does not exist
+    /// count as not chosen; a letter that is too long or has a control character is an error.
+    pub(crate) fn cleaned(&self) -> Result<Self, OtpError> {
+        let letter = match &self.letter {
+            Some(letter) => tile_letter(letter)?,
+            None => None,
+        };
+        Ok(Self {
+            letter,
+            tone: self.tone.filter(|tone| (1..=TONES).contains(tone)),
+        })
+    }
+
+    /// What stands in a record. Anything in another form counts as not chosen.
+    fn read(value: &Value) -> Self {
+        let letter = value.get("letter").and_then(Value::as_str);
+        let tone = value.get("tone").and_then(Value::as_u64);
+        Self {
+            letter: letter.and_then(|letter| tile_letter(letter).ok().flatten()),
+            tone: tone
+                .and_then(|tone| u8::try_from(tone).ok())
+                .filter(|tone| (1..=TONES).contains(tone)),
+        }
+    }
+
+    /// As it stands in a record: only what was chosen, and `None` when that is nothing.
+    fn to_value(&self) -> Option<Value> {
+        let mut fields = Map::new();
+        if let Some(letter) = &self.letter {
+            fields.insert("letter".to_owned(), Value::from(letter.as_str()));
+        }
+        if let Some(tone) = self.tone {
+            fields.insert("tone".to_owned(), Value::from(tone));
+        }
+        (!fields.is_empty()).then_some(Value::Object(fields))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OtpItem {
     pub id: String,
     pub service: String,
     pub account: String,
     pub note: String,
+    /// The chosen one, else that of the name.
     pub letter: String,
+    /// The chosen one, else that of the name.
     pub tone: u8,
+    /// Only what was chosen.
+    pub tile: OtpTile,
     pub favorite: bool,
     pub group_id: Option<String>,
     pub options: OtpOptions,
@@ -456,6 +514,25 @@ impl ItemBody {
         }
     }
 
+    /// The letter and the colour somebody chose. They stand among the fields that older versions keep as they came.
+    pub fn tile(&self) -> OtpTile {
+        self.extra.0.get(TILE).map(OtpTile::read).unwrap_or_default()
+    }
+
+    /// Puts the choice in place, or takes the field away when nothing is chosen; false when that changes nothing.
+    /// `tile` is cleaned already.
+    pub(crate) fn set_tile(&mut self, tile: &OtpTile) -> bool {
+        let value = tile.to_value();
+        if self.extra.0.get(TILE) == value.as_ref() {
+            return false;
+        }
+        match value {
+            Some(value) => self.extra.0.insert(TILE.to_owned(), value),
+            None => self.extra.0.remove(TILE),
+        };
+        true
+    }
+
     pub fn is_beebeeb_account(&self) -> bool {
         is_beebeeb(&self.issuer) || is_beebeeb(&self.service)
     }
@@ -701,13 +778,18 @@ impl Stored<ItemBody> {
     /// As the apps see it. `group_exists` answers whether the group is still there.
     pub fn view(&self, now_ms: i64, group_exists: impl Fn(&str) -> bool) -> OtpItem {
         let body = &self.body;
+        let tile = body.tile();
         OtpItem {
             id: self.id.clone(),
             service: body.service.clone(),
             account: body.account.clone(),
             note: body.note.clone(),
-            letter: letter(&body.service, &body.account),
-            tone: tone(&body.service, &body.account),
+            letter: tile
+                .letter
+                .clone()
+                .unwrap_or_else(|| letter(&body.service, &body.account)),
+            tone: tile.tone.unwrap_or_else(|| tone(&body.service, &body.account)),
+            tile,
             favorite: body.favorite,
             group_id: body.group_id.clone().filter(|id| group_exists(id)),
             options: body.options,
@@ -1118,7 +1200,17 @@ fn clean(text: &str, max_chars: usize, lines: bool) -> String {
     cut.trim().to_owned()
 }
 
-/// The letter on the tile: the first letter or digit of the service, else of the account. Never empty.
+/// The letter somebody chose, cleaned as a name is and without any space; `None` when nothing is left. The app hands over
+/// one character as a person sees it: what is longer than that can be is refused here.
+fn tile_letter(text: &str) -> Result<Option<String>, OtpError> {
+    if text.len() > MAX_LETTER_BYTES || text.chars().any(char::is_control) {
+        return Err(OtpError::internal("letter of a tile"));
+    }
+    let letter: String = clean_line(text).chars().filter(|c| !c.is_whitespace()).collect();
+    Ok((!letter.is_empty()).then_some(letter))
+}
+
+/// The letter of a name: the first letter or digit of the service, else of the account. Never empty.
 pub fn letter(service: &str, account: &str) -> String {
     service
         .chars()
@@ -1129,7 +1221,7 @@ pub fn letter(service: &str, account: &str) -> String {
         .to_string()
 }
 
-/// The colour of the tile, 1 to 8: from the name alone, so that it is the same on every phone.
+/// The colour of a name, 1 to 8: from the name alone, so that it is the same on every phone.
 pub fn tone(service: &str, account: &str) -> u8 {
     let name = if service.trim().is_empty() { account } else { service };
     // FNV-1a, 32 bits.
@@ -1153,4 +1245,117 @@ pub fn trash_days_left(trashed_at_ms: i64, now_ms: i64) -> u32 {
     let days = left / DAY_MS + i64::from(left % DAY_MS > 0);
     // A clock that was set back must not show more than the whole time.
     u32::try_from(days).unwrap_or(TRASH_DAYS).min(TRASH_DAYS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::OtpNewCode;
+    use crate::merge::merge_records;
+
+    fn body() -> ItemBody {
+        let details = OtpDetails {
+            service: "GitHub".to_owned(),
+            ..OtpDetails::default()
+        };
+        let secret = OtpNewCode::from_key("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", OtpOptions::default())
+            .unwrap()
+            .secret()
+            .clone();
+        ItemBody::new(&details, "", OtpOptions::default(), secret, "a0".to_owned(), 1_000)
+    }
+
+    fn tile(letter: Option<&str>, tone: Option<u8>) -> OtpTile {
+        OtpTile {
+            letter: letter.map(str::to_owned),
+            tone,
+        }
+    }
+
+    /// The same code with another tile, changed at that time.
+    fn with_tile(body: &ItemBody, tile: &OtpTile, at_ms: i64) -> ItemBody {
+        let mut body = body.clone();
+        assert!(body.set_tile(tile));
+        body.changed_at_ms = at_ms;
+        body
+    }
+
+    /// What two phones make of it, and that both make the same.
+    fn joined(base: &ItemBody, a: &ItemBody, b: &ItemBody) -> ItemBody {
+        let [base, a, b] = [base, a, b].map(|body| body.to_record().unwrap());
+        let joined = merge_records(uuid::Uuid::nil(), Some(&*base), &a, &b).unwrap();
+        assert_eq!(merge_records(uuid::Uuid::nil(), Some(&*base), &b, &a).unwrap(), joined);
+        ItemBody::of(Record::read(&joined)).unwrap()
+    }
+
+    #[test]
+    fn a_record_without_a_tile_keeps_its_bytes() {
+        let mut body = body();
+        body.extra.0.insert("later".to_owned(), Value::from("kept"));
+        let record = body.to_record().unwrap();
+        let mut read = ItemBody::of(Record::read(&record)).unwrap();
+        assert_eq!(read.tile(), OtpTile::default());
+        assert!(!read.set_tile(&OtpTile::default()));
+        assert_eq!(*read.to_record().unwrap(), *record);
+        // Chosen and taken back leaves nothing behind.
+        assert!(read.set_tile(&tile(Some("G"), Some(3))));
+        assert_ne!(*read.to_record().unwrap(), *record);
+        assert!(read.set_tile(&OtpTile::default()));
+        assert_eq!(*read.to_record().unwrap(), *record);
+    }
+
+    #[test]
+    fn a_tile_goes_through_a_merge() {
+        let base = body();
+        let chosen = with_tile(&base, &tile(Some("G"), Some(3)), 2_000);
+        // The other phone changed something else.
+        let mut other = base.clone();
+        other.favorite = true;
+        other.changed_at_ms = 3_000;
+        let both = joined(&base, &chosen, &other);
+        assert!(both.favorite);
+        assert_eq!(both.tile(), chosen.tile());
+
+        // Both chose a letter and a colour: the later choice stands.
+        let later = with_tile(&base, &tile(Some("W"), Some(5)), 3_000);
+        assert_eq!(joined(&base, &chosen, &later).tile(), later.tile());
+
+        // From one tile, one phone changed the letter and the other the colour: both changes stand.
+        let letter = with_tile(&chosen, &tile(Some("W"), Some(3)), 3_000);
+        let tone = with_tile(&chosen, &tile(Some("G"), Some(5)), 4_000);
+        assert_eq!(joined(&chosen, &letter, &tone).tile(), tile(Some("W"), Some(5)));
+
+        // Taken away on one phone, untouched on the other.
+        let gone = with_tile(&chosen, &OtpTile::default(), 3_000);
+        assert_eq!(joined(&chosen, &gone, &chosen), gone);
+    }
+
+    #[test]
+    fn nonsense_in_the_field_counts_as_not_chosen() {
+        let long = "G".repeat(MAX_LETTER_BYTES + 1);
+        for nonsense in [
+            Value::Null,
+            Value::from("G"),
+            serde_json::json!([1, 2]),
+            serde_json::json!({}),
+            serde_json::json!({ "letter": 7, "tone": "3" }),
+            serde_json::json!({ "letter": " ", "tone": 0 }),
+            serde_json::json!({ "letter": "\u{7}", "tone": 9 }),
+            serde_json::json!({ "letter": long, "tone": 259 }),
+            serde_json::json!({ "letter": null, "tone": -1 }),
+        ] {
+            let mut body = body();
+            body.extra.0.insert(TILE.to_owned(), nonsense);
+            let item = StoredItem::new("id".to_owned(), body).view(0, |_| false);
+            assert_eq!(item.tile, OtpTile::default());
+            assert_eq!(item.letter, "G");
+            assert_eq!(item.tone, tone("GitHub", ""));
+        }
+        // One half of it is good.
+        let mut body = body();
+        body.extra
+            .0
+            .insert(TILE.to_owned(), serde_json::json!({ "letter": "W", "tone": 9 }));
+        assert_eq!(body.tile(), tile(Some("W"), None));
+    }
 }

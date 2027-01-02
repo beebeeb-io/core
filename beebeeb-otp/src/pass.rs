@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use self::read::Found;
 use crate::OtpError;
-use crate::item::{OtpItem, OtpOptions, Secret, letter, tone};
+use crate::item::{OtpItem, OtpOptions, OtpTile, Secret, letter, tone};
 use crate::vault::OtpVault;
 
 pub use self::run::{OtpPassOutcome, OtpPassRun, OtpPassStep};
@@ -79,6 +79,7 @@ impl PassCode {
             note: String::new(),
             letter: letter(&self.service, &self.account),
             tone: tone(&self.service, &self.account),
+            tile: OtpTile::default(),
             favorite: false,
             group_id: None,
             options: self.options,

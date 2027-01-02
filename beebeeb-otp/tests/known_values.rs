@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use beebeeb_otp::code::{code_at, hotp};
 use beebeeb_otp::vault::OtpVault;
 use beebeeb_otp::{
-    OtpAlgorithm, OtpDetails, OtpError, OtpImport, OtpKind, OtpNewCode, OtpOptions, OtpSkipReason, OtpSource,
+    OtpAlgorithm, OtpDetails, OtpError, OtpImport, OtpKind, OtpNewCode, OtpOptions, OtpSkipReason, OtpSource, OtpTile,
     new_device_id, new_vault_key, read_file,
 };
 
@@ -640,6 +640,53 @@ fn the_vault_and_a_backup_file_give_back_what_went_in() {
     services.sort();
     assert_eq!(services, ["Bank", "GitHub"]);
     assert_eq!(vault.next_counter_code(&bank).unwrap().code, "359152");
+}
+
+#[test]
+fn a_chosen_tile_is_kept_and_goes_along_in_a_backup_file() {
+    let folder = Folder::new();
+    let (path, key) = (folder.vault(), new_vault_key());
+    let vault = OtpVault::open(&path, &key, &new_device_id()).unwrap();
+    let code = OtpNewCode::from_key(KEY, OtpOptions::default()).unwrap();
+    let id = vault.add(&code, &details("GitHub"), false).unwrap();
+    let of_name = vault.snapshot().items.remove(0);
+    assert_eq!((of_name.letter.as_str(), &of_name.tile), ("G", &OtpTile::default()));
+    vault.make_backup("a long enough passphrase 2031").unwrap();
+    vault.backup_saved().unwrap();
+    assert_eq!(vault.backup_state().changed_since, 0);
+
+    let tile = |letter: &str, tone: u8| OtpTile {
+        letter: Some(letter.to_owned()),
+        tone: Some(tone),
+    };
+    let family = "👨\u{200d}👩\u{200d}👧";
+    vault.set_tile(&id, &tile(&format!(" {family} "), 8)).unwrap();
+    assert_eq!(vault.backup_state().changed_since, 1);
+    let file = vault.make_backup("a long enough passphrase 2031").unwrap();
+    // Refused, and the choice stays.
+    assert!(vault.set_tile(&id, &tile(&"G".repeat(33), 1)).is_err());
+    assert!(vault.set_tile(&id, &tile("\u{7}", 1)).is_err());
+    drop(vault);
+
+    let vault = OtpVault::open(&path, &key, &new_device_id()).unwrap();
+    let item = vault.snapshot().items.remove(0);
+    assert_eq!((item.letter.as_str(), item.tone), (family, 8));
+    assert_eq!(item.tile, tile(family, 8));
+
+    // The backup file on a new phone.
+    let phone = Folder::new();
+    let other = OtpVault::open(&phone.vault(), &new_vault_key(), &new_device_id()).unwrap();
+    let backup = read_file("", &file, Some("a long enough passphrase 2031")).unwrap();
+    other.import(&backup, &all(&backup, &other), true).unwrap();
+    assert_eq!(other.snapshot().items.remove(0).tile, tile(family, 8));
+
+    // Nothing chosen: those of the name again. A colour that does not exist counts as not chosen.
+    vault.set_tile(&id, &tile("", 9)).unwrap();
+    let item = vault.snapshot().items.remove(0);
+    assert_eq!(
+        (item.letter, item.tone, item.tile),
+        (of_name.letter, of_name.tone, OtpTile::default())
+    );
 }
 
 #[test]

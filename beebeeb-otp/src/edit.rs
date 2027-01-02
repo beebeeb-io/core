@@ -6,8 +6,8 @@ use crate::OtpError;
 use crate::import::ParsedCode;
 use crate::item::{
     Bytes, Deletion, GroupBody, ItemBody, MAX_EARLIER, MAX_RECORDS, MAX_SITES, OtpDetails, OtpEarlier, OtpOptions,
-    OtpTextField, Secret, StoredGroup, StoredItem, TextTimes, VaultData, clean_line, clean_note, key_between, keys,
-    new_id,
+    OtpTextField, OtpTile, Secret, StoredGroup, StoredItem, TextTimes, VaultData, clean_line, clean_note, key_between,
+    keys, new_id,
 };
 use crate::new_code::OtpNewCode;
 use crate::time::now_ms;
@@ -77,6 +77,18 @@ impl OtpVault {
             item.body.favorite = on;
             item.body.position = position;
             item.edited(now);
+            Ok(())
+        })
+    }
+
+    /// The letter and the colour of the tile; nothing chosen gives those of the name back.
+    pub fn set_tile(&self, id: &str, tile: &OtpTile) -> Result<(), OtpError> {
+        let tile = tile.cleaned()?;
+        self.with_data(|data| {
+            let item = changeable(data, id)?;
+            if item.body.set_tile(&tile) {
+                item.edited(now_ms());
+            }
             Ok(())
         })
     }
