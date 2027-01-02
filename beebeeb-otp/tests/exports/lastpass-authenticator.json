@@ -1,0 +1,25 @@
+{
+  "deviceId": "",
+  "deviceSecret": "",
+  "localDeviceId": "00000000-0000-4000-8000-000000000001",
+  "deviceName": "Phone",
+  "version": 3,
+  "accounts": [
+    {
+      "accountID": "00000000-0000-4000-8000-000000000002",
+      "issuerName": "GitHub",
+      "originalIssuerName": "github.com",
+      "userName": "anna@example.com",
+      "originalUserName": "anna",
+      "pushNotification": false,
+      "secret": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+      "timeStep": 30,
+      "digits": 6,
+      "creationTimestamp": 1700000000000,
+      "isFavorite": true,
+      "algorithm": "SHA1",
+      "folderData": { "folderId": 1, "position": 0 }
+    }
+  ],
+  "folders": [{ "id": 1, "name": "Work", "isOpened": true }]
+}

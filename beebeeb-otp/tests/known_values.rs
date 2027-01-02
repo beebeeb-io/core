@@ -106,7 +106,7 @@ fn time_codes_are_those_of_rfc_6238() {
 ///   `aes-256-cbc` and HMAC-SHA256 over the IV and the sealed bytes.
 /// - `stratum-old-locked.stratum`: `crypto.pbkdf2Sync` with SHA-1, 64,000 rounds, 32 bytes, `aes-256-cbc`; the header
 ///   `AuthenticatorPro`, the salt and the IV in front.
-const SAMPLES: [(&str, OtpSource, &[u8], Option<&str>); 23] = [
+const SAMPLES: [(&str, OtpSource, &[u8], Option<&str>); 24] = [
     (
         "google",
         OtpSource::GoogleAuthenticator,
@@ -223,6 +223,12 @@ const SAMPLES: [(&str, OtpSource, &[u8], Option<&str>); 23] = [
         "lastpass",
         OtpSource::LastPass,
         include_bytes!("exports/lastpass.csv"),
+        None,
+    ),
+    (
+        "lastpass authenticator",
+        OtpSource::LastPass,
+        include_bytes!("exports/lastpass-authenticator.json"),
         None,
     ),
 ];
@@ -427,6 +433,39 @@ fn a_password_manager_gives_its_folder_and_favourite_and_no_password() {
         assert_eq!(item.favorite, favorite, "{source:?}");
         assert_eq!(item.note, "", "{source:?}");
     }
+}
+
+#[test]
+fn the_authenticator_of_lastpass_gives_its_folder_favourite_digits_and_period() {
+    let sample = include_str!("exports/lastpass-authenticator.json");
+    let changed = sample
+        .replace("\"digits\": 6", "\"digits\": 8")
+        .replace("\"timeStep\": 30", "\"timeStep\": 60");
+    for (file, digits, period_secs) in [(sample, 6, 30), (changed.as_str(), 8, 60)] {
+        let import = read_file("", file.as_bytes(), None).unwrap();
+        let (rows, skipped) = overview(&import);
+        assert_eq!(rows, [["GitHub", "anna@example.com", "Work"].map(str::to_owned)]);
+        assert!(skipped.is_empty());
+
+        let folder = Folder::new();
+        let vault = OtpVault::open(&folder.vault(), &new_vault_key(), &new_device_id()).unwrap();
+        vault.import(&import, &all(&import, &vault), true).unwrap();
+        let item = &vault.snapshot().items[0];
+        assert!(item.favorite);
+        assert_eq!(item.options.digits, digits);
+        assert_eq!(item.options.kind, OtpKind::Totp { period_secs });
+    }
+
+    // The names from the QR code count when the others are empty, and an unknown algorithm is left out.
+    let renamed = sample
+        .replace("\"issuerName\": \"GitHub\"", "\"issuerName\": \"\"")
+        .replace("\"userName\": \"anna@example.com\"", "\"userName\": \"\"");
+    let (rows, _) = overview(&read_file("", renamed.as_bytes(), None).unwrap());
+    assert_eq!(rows, [["github.com", "anna", "Work"].map(str::to_owned)]);
+    let unknown = sample.replace("\"SHA1\"", "\"MD5\"");
+    let (rows, skipped) = overview(&read_file("", unknown.as_bytes(), None).unwrap());
+    assert!(rows.is_empty());
+    assert_eq!(skipped, [("GitHub".to_owned(), OtpSkipReason::UnknownAlgorithm)]);
 }
 
 /// Capitals, the order and a column more make no difference, and a code is a link or a bare key.

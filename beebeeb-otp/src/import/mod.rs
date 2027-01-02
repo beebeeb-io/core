@@ -11,6 +11,7 @@ mod csv;
 mod ente;
 mod freeotp;
 pub(crate) mod google;
+mod lastpass;
 mod password_csv;
 mod plain;
 mod proton;
@@ -313,7 +314,7 @@ fn read_file_without_locked(bytes: &[u8], password: Option<&str>) -> Result<Opti
     type Sniff = fn(&[u8]) -> bool;
     type Read = fn(&[u8], Option<&str>) -> Result<Parsed, OtpError>;
     // The narrow ones first: Ente's list also is a list of links, and that is last.
-    const READERS: [(Source, Sniff, Read); 16] = [
+    const READERS: [(Source, Sniff, Read); 17] = [
         (Source::BeebeebBackup, backup::sniff, backup::read),
         (Source::Stratum, stratum::sniff, stratum::read),
         (Source::Aegis, aegis::sniff, aegis::read),
@@ -341,6 +342,8 @@ fn read_file_without_locked(bytes: &[u8], password: Option<&str>) -> Result<Opti
             |bytes| password_csv::sniff(bytes, Source::LastPass),
             |bytes, _| password_csv::read(bytes),
         ),
+        // The app of the same name writes another file than the password manager.
+        (Source::LastPass, lastpass::sniff, |bytes, _| lastpass::read(bytes)),
         (Source::FreeOtp, freeotp::sniff, freeotp::read),
         (Source::AndOtp, andotp::sniff, andotp::read),
         (Source::GoogleAuthenticator, google::sniff, google::read),
